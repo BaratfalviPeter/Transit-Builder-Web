@@ -41,6 +41,7 @@ import { Checklist, Intro, resetTutorial, useTutorial } from './Tutorial';
 import { IndustryPanel } from './IndustryPanel';
 import { setSound, useSoundSettings } from '../audio/soundSettings';
 import { StatsWindow } from './StatsWindow';
+import { useHudFit } from './useHudFit';
 import './financePanel.css';
 import './gameUI.css';
 
@@ -255,15 +256,19 @@ export function GameUI() {
     };
   }
 
+  const rootRef = useRef<HTMLDivElement>(null), topRef = useRef<HTMLDivElement>(null), bottomRef = useRef<HTMLDivElement>(null);
+  useHudFit(rootRef, topRef, bottomRef);
+
   const active = snap.activeTool;
 
   return (
-    <div className="ui">
+    <div className="ui" ref={rootRef}>
       {snap.bankrupt && <Bankrupt />}
       {stats && <StatsWindow onClose={() => setStats(false)} />}
       {goalWin && <GoalReached onClose={() => setGoalWin(false)} />}
       {tut.introOpen && !snap.bankrupt && <Intro onClose={tut.closeIntro} />}
       {tut.listOn && !tut.introOpen && <Checklist done={tut.done} onDone={tut.markDone} onClose={tut.closeList} />}
+      <div className="ui-top" ref={topRef}>
       {/* Top-left: money, date, speed, counters */}
       <div className="ui-bar">
         <div className={'ui-bar__money' + (snap.money < 0 ? ' is-minus' : '')} title={snap.loan > 0 ? `Egyenleg (hitel: ${money(snap.loan)})` : 'Egyenleg'}>
@@ -329,9 +334,11 @@ export function GameUI() {
           </button>
         ))}
         <button type="button" className={'ui-menu__btn' + (help ? ' is-active' : '')} onClick={() => setHelp((h) => !h)} title="Gyorsbillentyűk (H)">
+          <span aria-hidden>❔</span>
           <span className="ui-menu__label">Súgó</span>
           <kbd>H</kbd>
         </button>
+      </div>
       </div>
 
       {/* Side panel */}
@@ -368,11 +375,11 @@ export function GameUI() {
       )}
 
       {/* Bottom: hint + tool dock */}
-      <div className="ui-bottom">
+      <div className="ui-bottom" ref={bottomRef}>
         <div className="ui-hint">{HINT[active]}</div>
         <div className="ui-dock">
           {GROUPS.map((g) => (
-            <div key={g.title || 'main'} className="ui-dock__group">
+            <div key={g.title || 'main'} className={'ui-dock__group' + (g.tools.length > 6 ? ' ui-dock__group--wide' : '')}>
               {g.title && <div className="ui-dock__title">{g.title}</div>}
               <div className="ui-dock__tools">
                 {g.tools.map((id) => {
@@ -384,9 +391,9 @@ export function GameUI() {
                       type="button"
                       className={'ui-tool' + (active === id ? ' is-active' : '') + (poor ? ' is-poor' : '')}
                       onClick={() => pickTool(id)}
-                      title={`${t.label}${t.cost ? ` · $${t.cost}${id === 'road' || id === 'dirtroad' || id === 'highway' || id === 'rail' || id === 'raise' || id === 'lower' ? ' / cella' : ''}` : ''} (${KEY_OF[id]})`}
+                      title={`${t.label}${t.cost ? ` · $${t.cost}${id === 'road' || id === 'dirtroad' || id === 'highway' || id === 'rail' || id === 'raise' || id === 'lower' ? ' / cella' : ''}` : ''}${KEY_OF[id] ? ` (${KEY_OF[id]})` : ''}`}
                     >
-                      <kbd className="ui-tool__key">{KEY_OF[id]}</kbd>
+                      {KEY_OF[id] && <kbd className="ui-tool__key">{KEY_OF[id]}</kbd>}
                       <span className="ui-tool__icon" aria-hidden>
                         {ICON[id]}
                       </span>

@@ -1,8 +1,8 @@
 .vt {
   position: absolute;
   left: 16px;
-  top: 64px;
-  bottom: 150px;
+  top: calc(var(--hud-top, 56px) + 8px);
+  bottom: calc(var(--hud-bottom, 140px) + 8px);
   z-index: 20;
   width: 330px;
   display: flex;

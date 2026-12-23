@@ -374,6 +374,11 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   fatelepet hivatkozás szerint hasonlította, gyakran ugyanazt választotta): 6 térképből 6 eléri az 5000 lakost a
   648–791. napon (3: 648, 4: 651, 5: 666, 7: 791, 9: 699, 11: 734), csőd nélkül. Embernek kb. 2× ennyi.
   Futtatás: `node bot.cjs <seed> <napok> <tőke>`; a `botd.ts` járatonkénti bontást ad (`diag`).
+- HUD MÉRETEZÉS (2026-12, a felhasználó kérte: mindig teljesen látszódjon; `src/ui/useHudFit.ts`): MÉR, nem ablakszélesség szerint dönt. Felső
+  sor `data-fit` 0–3 (minden / billentyűjelek nélkül / csak ikonok / a menü a pénzsáv alá); eszköztár: `--tool-w` 74–56 px egy sorban, alatta
+  két 11-es sor (`data-rows="wrap"`, Építés alul); alacsony ablak (`data-low`, < 720 px): alacsonyabb gombok. A `--hud-top` / `--hud-bottom` változó
+  adja a helyet a paneleknek, feladatlistának, építési kártyáknak — új lebegő elem ezeket használja, ne fix px-et. A súgósor több sorba törik.
+  `.ui` z-index 11 (a térkép feliratai fölött). Teszt: scratchpad `hud.cjs 1440x700 …` (kilógás / átfedés / levágott felirat, minden panellel).
 - BEÁLLÍTÁSOK + VISSZAJELZÉS: a Játék panelen (M, ⚙️) grafika, kamera-érzékenység, „Görgővel az egér felé
   zoomol” (`cameraSettings.ts` `setZoomToCursor`, localStorage `tb.zoomToCursor`, a `CameraRig` `zoomToCursor`).
   Visszajelzés (`src/ui/feedback.ts` `feedbackUrl`): GitHub issue (issues/new) előre kitöltve a játék
@@ -606,7 +611,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
-- Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Nyitott PR: FINOMÍTÓ új modellje + állapota + holtpont-javítás.
+- Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Nyitott PR: #122 FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). Következő jelölt: a bánya, a fatelep vagy a raktár. Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a

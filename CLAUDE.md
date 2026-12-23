@@ -369,6 +369,12 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   (`useTutorial`, közös modul-tároló). A Súgóból (H) mindkettő újra előhozható. ÚJ JÁTÉK (Játék panel,
   csőd ablak) → `resetTutorial()`: újra feljön a bemutató, üres feladatlista. Cél: `GOAL_POPULATION` 5000
   (`CityDevelopment.ts`).
+- ERŐMŰ MODELL (2026-12): `CoalPlantModel.tsx` (szénudvar + portáldaru → törőház → ferde szállítóhíd → kazánház villám-táblával →
+  tégla turbinacsarnok → trafók → távvezetékoszlop; füstgázszűrő, pernyesiló, kémény, 2 hiperbolikus hűtőtorony). A
+  `Kit` osztály csúcsszínes részeket von össze 3 anyagba (matt / fém / világító), egyszer az összes erőműhöz: ~21 000
+  háromszög, de kevés rajzolási hívás (26 / képkocka a nézőben, a réginél 190). Ezért a dev modellszerkesztő nem tudja
+  részenként szerkeszteni. A régi `PowerPlantModel.tsx` a nézőben maradt („Erőmű (régi)”), és a közös segédei (`Box`,
+  `Pipe`, `Elbow`, `Steam`) miatt NEM törölhető.
 - `StaticBatch` megtartja a csúcsszínt (vertexColors anyagnál) — e nélkül a
   lowPoly-modellek feketék.
 - Víz emelése: az első emelés a part szintjére (0) tölti fel szárazföldnek
@@ -462,7 +468,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   - Valódi FPS itt nem mérhető (nincs GPU); a rajzolási hívások száma igen
     (Dev fül, `.dev__perf`).
 - Modellnéző: `/?model=MineModel&view=iso&ui=0` (id a `VIEWER_MODELS`-ből, `src/dev/ModelViewer.tsx`:
-  MineModel, LumberMillModel, PowerPlantModel, FactoryModel, OilRigModel, StationModel, TruckStopModel,
+  MineModel, LumberMillModel, CoalPlantModel (az erőmű), PowerPlantModel (a régi), FactoryModel, OilRigModel, StationModel, TruckStopModel,
   Truck, Tanker, Train, Loco, Wagons, Depot, Crossing, OilDepotModel, Refinery, RefineryMax; view = iso | front | side | back | top; ui=0 = panel
   nélkül; kész: `body[data-viewer-ready="<id>:<view>"]`; ismeretlen id → csendben az első modell).
 - MODELLKÉSZÍTŐ FOLYAMAT (a felhasználó hozta, 2026-11): `/new-model <Név>Model <ref/kép.png> [leírás]`
@@ -539,7 +545,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
-- Folyamatban (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
+- Folyamatban: ÚJ ERŐMŰ-MODELL (`CoalPlantModel.tsx`; a felhasználó az új Claude-modell 3D-tudását akarta látni; ha tetszik,
+  jöhet a többi is, a leggyengébbektől: vasútállomás, kamionrakodó, gyár).
+- Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
   felhasználó szerint lehet, hogy jobb volt nélküle (nehezítés) — `ötletek.md`, döntés később.
 - Mergelve: #103 (a 0 billentyű magyar billentyűzeten), #104 (olajdepó javításai: U alakú kamionforgalom, hátul be
   és ki, elöl forduló, töltőállás-lámpák). Mergelve: #105 (tartálykamion: `Trailer kind="tank"`, paraméteres olajdepó).

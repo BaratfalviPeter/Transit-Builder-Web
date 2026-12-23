@@ -230,9 +230,9 @@ export function getSlopeKind(map: TerrainMap, x: number, z: number): SlopeKind {
  * it's a Hill the slope must be flat or a single straight ramp (not a corner
  * or peak). Flat ground (height 0) is always allowed.
  */
-export function canBuildRoadAt(map: TerrainMap, x: number, z: number): boolean {
+export function canBuildRoadAt(map: TerrainMap, x: number, z: number, /** Trees may be felled for it. */ clear = false): boolean {
   if (x < 0 || z < 0 || x >= map.size || z >= map.size) return false;
-  if (!canBuildRoad(map.cells[x][z])) return false;
+  if (!canBuildRoad(map.cells[x][z]) && !(clear && map.cells[x][z] === CellType.Forest)) return false;
   // Slope rule is driven by the cell's corner heights (which reflect the
   // surrounding terrain), not the cell's nominal center height — so a cell at
   // the foot of a corner ramp is still rejected. Flat, slopeX and slopeZ are

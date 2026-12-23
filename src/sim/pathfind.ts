@@ -19,7 +19,7 @@
  * `blocked: true`, so the UI can show it red.
  */
 
-import { groundStepOk, structureStep } from './structures';
+import { groundStepOk, MAX_SPAN, structureProblem, structureStep, UNDERPASS_MAX, type PlannedSpan } from './structures';
 import {
   canBuildRailAt,
   canBuildRoadAt,
@@ -43,6 +43,19 @@ export interface PathResult {
   path: GridCell[];
   /** True if the goal itself could not be reached. */
   blocked: boolean;
+  /** Bridges / underpasses the route needs (only with `spans`). */
+  spans: PlannedSpan[];
+}
+
+export interface PathOptions {
+  /** Build bridges over water and underpasses under a motorway where that is the way. */
+  spans?: boolean;
+  /** Extra cost of a cell (≥ 0), e.g. off the line the player drew. */
+  extra?: (x: number, z: number) => number;
+  /** Only along this axis (straight on). */
+  axis?: 'x' | 'z';
+  /** Every cell will do (dearer where nothing can be built): the caller checks the route itself (motorway). */
+  free?: boolean;
 }
 
 /** Cost of stepping onto a fresh (to-be-built) cell. */
@@ -53,6 +66,14 @@ const REUSE_COST = 0.8;
 const TURN_COST = 0.9;
 /** Extra cost for a height change between cells (prefer flat routes). */
 const CLIMB_COST = 0.35;
+/** Extra cost of felling trees for a road. */
+const FOREST_COST = 0.6;
+/** Cost of a bridge / underpass (+ per cell): a small detour is better, a big one isn't. */
+const SPAN_COST = 8;
+const SPAN_CELL_COST = 2;
+/** `free`: extra cost of a cell nothing can be built on, and of a bend. */
+const FREE_BAD = 1.5;
+const FREE_TURN = 4;
 /** Hard cap on expanded states (performance guard, ~70% of 4 × 121²). */
 const MAX_EXPANSIONS = 40_000;
 
@@ -126,7 +147,7 @@ export function isTrackPassable(map: TerrainMap, x: number, z: number, type: Tra
   if (type === CellType.Road) {
     // A road may cross a single, roughly axis-aligned track (level crossing).
     if (map.cells[x][z] === CellType.Rail) return roadCrossingAxis(map, x, z) !== null;
-    return canBuildRoadAt(map, x, z);
+    return canBuildRoadAt(map, x, z, true);
   }
   return canBuildRailAt(map, x, z);
 }
@@ -156,10 +177,11 @@ export function findTrackPath(
   start: GridCell,
   goal: GridCell,
   type: TrackType,
+  opts: PathOptions = {},
 ): PathResult {
   const n = map.size;
-  if (!isTrackPassable(map, start.x, start.z, type)) return { path: [], blocked: true };
-  if (start.x === goal.x && start.z === goal.z) return { path: [{ ...start }], blocked: false };
+  if (!opts.free && !isTrackPassable(map, start.x, start.z, type)) return { path: [], blocked: true, spans: [] };
+  if (start.x === goal.x && start.z === goal.z) return { path: [{ ...start }], blocked: false, spans: [] };
 
   const cellCount = n * n;
   // Per-cell passability / slope cache (lazy: 0 = unknown, 1 = no, 2 = yes).
@@ -167,7 +189,7 @@ export function findTrackPath(
   const kinds: (SlopeKind | undefined)[] = new Array(cellCount);
   const passable = (x: number, z: number): boolean => {
     const c = x * n + z;
-    if (pass[c] === 0) pass[c] = isTrackPassable(map, x, z, type) ? 2 : 1;
+    if (pass[c] === 0) pass[c] = isTrackPassable(map, x, z, type) && !(opts.spans && map.highway?.has(c)) ? 2 : 1;
     return pass[c] === 2;
   };
   const kindOf = (x: number, z: number): SlopeKind => {
@@ -193,7 +215,8 @@ export function findTrackPath(
   const startCell = start.x * n + start.z;
   const startKind = kindOf(start.x, start.z);
   for (let d = 0; d < 4; d++) {
-    if (!axisOk(startKind, d)) continue;
+    if (!opts.free && !axisOk(startKind, d)) continue;
+    if (opts.axis && isXDir(d) !== (opts.axis === 'x')) continue;
     const s = startCell * 4 + d;
     g[s] = 0;
     f[s] = h(start.x, start.z);
@@ -206,6 +229,16 @@ export function findTrackPath(
   let bestG = 0;
   let found = -1;
   let expansions = 0;
+  // Bridges / underpasses taken: arriving state → the span.
+  const spanInto = new Map<number, PlannedSpan>();
+  const relax = (s: number, ns: number, ng: number, x: number, z: number): boolean => {
+    if (ng >= g[ns]) return false;
+    g[ns] = ng;
+    f[ns] = ng + h(x, z);
+    from[ns] = s;
+    heap.push(ns);
+    return true;
+  };
 
   while (heap.size > 0) {
     const s = heap.pop();
@@ -237,6 +270,22 @@ export function findTrackPath(
       const nx = x + DX[nd];
       const nz = z + DZ[nd];
       if (nx < 0 || nz < 0 || nx >= n || nz >= n) continue;
+      if (opts.axis && isXDir(nd) !== (opts.axis === 'x')) continue;
+      if (opts.free) {
+        const cost = STEP_COST + (passable(nx, nz) ? 0 : FREE_BAD) + (!isStart && nd !== d ? FREE_TURN : 0) + (opts.extra?.(nx, nz) ?? 0);
+        relax(s, (nx * n + nz) * 4 + nd, g[s] + cost, nx, nz);
+        continue;
+      }
+      const turn = !isStart && nd !== d ? TURN_COST : 0;
+      // (Two spans never share an end.)
+      if (opts.spans && !spanInto.has(s) && axisOk(kindOf(x, z), nd)) {
+        const span = spanFrom(map, x, z, nd, passable);
+        if (span) {
+          const ns = (span.x * n + span.z) * 4 + nd;
+          const ng = g[s] + turn + SPAN_COST + SPAN_CELL_COST * span.cells;
+          if (!closed[ns] && relax(s, ns, ng, span.x, span.z)) spanInto.set(ns, span.span);
+        }
+      }
       // Along a bridge / through a tunnel: on the structure, whatever is below.
       const onSpan = structureStep(map, { x, z }, { x: nx, z: nz }, type === CellType.Rail ? 'rail' : 'road') !== null;
       if (!onSpan && !passable(nx, nz)) continue;
@@ -254,29 +303,70 @@ export function findTrackPath(
       if (dh > HILL_STEP + 1e-6) continue; // max one level per step
 
       let cost = map.cells[nx][nz] === type ? REUSE_COST : STEP_COST;
-      if (!isStart && nd !== d) cost += TURN_COST;
+      cost += turn;
       if (dh > 1e-6) cost += CLIMB_COST;
+      if (map.cells[nx][nz] === CellType.Forest) cost += FOREST_COST;
+      if (opts.extra) cost += opts.extra(nx, nz);
 
       const ns = (nx * n + nz) * 4 + nd;
-      const ng = g[s] + cost;
-      if (ng < g[ns]) {
-        g[ns] = ng;
-        f[ns] = ng + h(nx, nz);
-        from[ns] = s;
-        heap.push(ns);
-      }
+      if (relax(s, ns, g[s] + cost, nx, nz)) spanInto.delete(ns);
     }
   }
 
   const end = found >= 0 ? found : best;
   const path: GridCell[] = [];
+  const spans: PlannedSpan[] = [];
   for (let s = end; s >= 0; s = from[s]) {
     const cell = s >> 2;
-    const x = (cell / n) | 0;
-    path.push({ x, z: cell - x * n });
+    const x = (cell / n) | 0, z = cell - x * n;
+    const last = path[path.length - 1];
+    // Over a span: the cells between too.
+    if (last) for (let a = last.x + Math.sign(x - last.x), b = last.z + Math.sign(z - last.z); a !== x || b !== z; a += Math.sign(x - a), b += Math.sign(z - b)) path.push({ x: a, z: b });
+    path.push({ x, z });
+    const span = spanInto.get(s);
+    if (span) spans.push(span);
   }
   path.reverse();
-  return { path, blocked: found < 0 };
+  return { path, blocked: found < 0, spans: spans.reverse() };
+}
+
+/**
+ * From cell (x, z) heading `nd` onto a new bridge over the water just ahead,
+ * or down a new underpass under the motorway two cells ahead (its ramp starts
+ * here): the span and the cell it leads to, or null.
+ */
+function spanFrom(
+  map: TerrainMap,
+  x: number,
+  z: number,
+  nd: number,
+  passable: (x: number, z: number) => boolean,
+): { x: number; z: number; cells: number; span: PlannedSpan } | null {
+  const n = map.size, dx = DX[nd], dz = DZ[nd];
+  const inside = (k: number) => x + dx * k >= 0 && z + dz * k >= 0 && x + dx * k < n && z + dz * k < n;
+  const type = (k: number) => map.cells[x + dx * k][z + dz * k];
+  const at = (k: number): [number, number] => [x + dx * k, z + dz * k];
+  if (!inside(1)) return null;
+  if (type(1) === CellType.Water) {
+    let isle: ReturnType<typeof spanFrom> = null;
+    for (let k = 2; k <= MAX_SPAN + 1 && inside(k); k++) {
+      if (type(k) === CellType.Water || !passable(...at(k))) continue;
+      if (structureProblem(map, 'bridge', at(0), at(k))) continue;
+      const r = { x: x + dx * k, z: z + dz * k, cells: k - 1, span: { kind: 'bridge' as const, a: at(0), b: at(k) } };
+      // A one-cell islet: rather over it, to the shore (no room there for the next bridge's end).
+      if (inside(k + 1) && type(k + 1) === CellType.Water) isle ??= r;
+      else return r;
+    }
+    return isle;
+  }
+  const motorway = (k: number) => !!map.highway?.has((x + dx * k) * n + z + dz * k);
+  if (!map.highway?.size || !inside(2) || !motorway(2) || motorway(1) || !passable(...at(1))) return null;
+  for (let len = 1; len <= UNDERPASS_MAX && inside(3 + len); len++) {
+    if (motorway(2 + len) || !passable(...at(2 + len)) || !passable(...at(3 + len))) continue;
+    if (structureProblem(map, 'tunnel', at(1), at(2 + len))) continue;
+    return { x: x + dx * (3 + len), z: z + dz * (3 + len), cells: len + 3, span: { kind: 'tunnel', a: at(1), b: at(2 + len) } };
+  }
+  return null;
 }
 
 /**

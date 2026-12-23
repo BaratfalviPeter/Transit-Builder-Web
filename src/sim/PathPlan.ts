@@ -9,9 +9,14 @@
  *   - `rail`: RAIL plan — a smooth centre-line (railRoute.ts).
  * Both are drawn as the green (or red, if `blocked`) hologram.
  *
- * DRAWING ('drawing'): instead of two clicks the player drags — the road
- * follows the cursor cell by cell (dragging back over it takes it off), and
- * is built on release.
+ * DRAWING ('drawing'): instead of two clicks the player drags, and it is
+ * built on release.
+ *
+ * ROAD: the shortest route to the cursor with few bends, round obstacles
+ * (pathfind.ts), bridging water and going under motorways by itself. A drag
+ * steers it: cells further than TRAIL_NEAR from where the cursor went cost
+ * extra, so of the many equally short routes it takes the one that was drawn.
+ * Shift: straight on only. Clicking builds it and goes on from its end.
  *
  * RAIL (Voxel Tycoon-like): from its start the shortest track to the cursor,
  * any length — straight on from the start heading, then curves (swinging the
@@ -24,7 +29,8 @@
  * done by the canvas (TerrainStore + GameState).
  */
 
-import { cellsToBuild, findTrackPath, isTrackPassable, trackStepOk, type GridCell, type TrackType } from './pathfind';
+import { cellsToBuild, findTrackPath, isTrackPassable, type GridCell, type TrackType } from './pathfind';
+import { interiorOf, type PlannedSpan } from './structures';
 import { canRailCell, EMPTY_NET, snapToNet } from './railNet';
 import { planRail, type RailPlan } from './railRoute';
 import { CellType, type TerrainMap } from './terrain';
@@ -73,6 +79,23 @@ export function canStartRoute(map: TerrainMap, p: GridPoint, type: TrackType): b
   return isTrackPassable(map, c.x, c.z, type);
 }
 
+/** How far from the drawn line a road may run at no extra cost (cells), and the cost beyond. */
+const TRAIL_NEAR = 2;
+const TRAIL_COST = 0.4;
+/** The cursor on something no road can be on: the route goes to a free cell this near instead. */
+const GOAL_NEAR = 2;
+
+/** Why no road gets to cell `c` — Hungarian, for the plan card. */
+function roadObstacle(map: TerrainMap, c: GridCell): string {
+  const t = map.cells[c.x]?.[c.z];
+  if (t === undefined) return 'A térkép szélén túl';
+  if (t === CellType.Water) return 'Víz — húzd egyenesen a túlsó partig, és híd lesz belőle';
+  if (map.highway?.has(c.x * map.size + c.z)) return 'Autópálya — húzd egyenesen a túloldalára: aluljáró lesz (vagy tegyél mellé felhajtót)';
+  if (t === CellType.Rail) return 'Sín — csak egyenes szakaszon, merőlegesen lehet átmenni rajta';
+  if (t === CellType.Empty || t === CellType.Hill || t === CellType.Forest) return 'Túl meredek — szintezd el (R / F), vagy kerüld meg';
+  return 'Épület áll itt — kerüld meg';
+}
+
 export type PathBuildingState = 'idle' | 'selecting_end' | 'drawing';
 
 export interface PathPlanSnapshot {
@@ -86,6 +109,10 @@ export interface PathPlanSnapshot {
   type: TrackType;
   /** Goal not reachable / not buildable — red hologram, click refused. */
   blocked: boolean;
+  /** Bridges / underpasses a road plan builds on the way. */
+  spans: PlannedSpan[];
+  /** Why a road plan is blocked (Hungarian). */
+  why: string | null;
   /** Cost units: new road cells, or rail length in cells. */
   newCells: number;
 }
@@ -100,6 +127,8 @@ const IDLE: PathPlanSnapshot = {
   rail: null,
   type: CellType.Road,
   blocked: false,
+  spans: [],
+  why: null,
   newCells: 0,
 };
 
@@ -109,15 +138,23 @@ export class PathPlan {
   /** Last hovered goal key, to skip recomputing while the cursor stays put. */
   private lastGoal: string | null = null;
   private goalPt: GridPoint | null = null;
-  /** Shift held: rail straight on only. */
+  /** Shift held: straight on only. */
   private straight = false;
+  /** Drawing a motorway: its own rules check the route (highway.ts). */
+  private free = false;
+  /** Road drawing: the cells near the cursor's way so far, and where it is now. */
+  private near = new Set<number>();
+  private pen: GridCell | null = null;
 
   getSnapshot(): PathPlanSnapshot {
     return this.snap;
   }
 
   /** First click: fix A and enter 'selecting_end'. */
-  begin(map: TerrainMap, start: GridPoint, type: TrackType): void {
+  begin(map: TerrainMap, start: GridPoint, type: TrackType, free = false): void {
+    this.free = free;
+    this.near.clear();
+    this.pen = null;
     const cell = { x: Math.round(start.x), z: Math.round(start.z) };
     this.snap = {
       ...IDLE,
@@ -148,14 +185,69 @@ export class PathPlan {
       this.snap = { ...s, rail, blocked: rail.blocked || rail.pts.length < 4, newCells: Math.ceil(rail.length) };
     } else {
       const gc = { x: Math.round(goal.x), z: Math.round(goal.z) };
-      const { path, blocked } = findTrackPath(map, s.startNode, gc, s.type);
-      this.snap = { ...s, previewPath: path, blocked, newCells: cellsToBuild(map, path, s.type).length };
+      this.snap = { ...s, ...this.planRoad(map, s.startNode, gc) };
     }
     this.emit();
   }
 
+  /** The road from `start` to `goal` (see the top). */
+  private planRoad(map: TerrainMap, start: GridCell, goal: GridCell): Pick<PathPlanSnapshot, 'previewPath' | 'blocked' | 'spans' | 'why' | 'newCells'> {
+    const n = map.size;
+    const usable = (c: GridCell) => c.x >= 0 && c.z >= 0 && c.x < n && c.z < n && (this.free || (isTrackPassable(map, c.x, c.z, CellType.Road) && !map.highway?.has(c.x * n + c.z)));
+    let to = goal;
+    let axis: 'x' | 'z' | undefined;
+    if (this.straight) {
+      const dx = goal.x - start.x, dz = goal.z - start.z;
+      axis = Math.abs(dx) >= Math.abs(dz) ? 'x' : 'z';
+      to = axis === 'x' ? { x: goal.x, z: start.z } : { x: start.x, z: goal.z };
+    }
+    if (!usable(to)) {
+      let bd = Infinity;
+      const from = to;
+      for (let a = -GOAL_NEAR; a <= GOAL_NEAR; a++)
+        for (let b = -GOAL_NEAR; b <= GOAL_NEAR; b++) {
+          if (axis === 'x' ? b : axis === 'z' ? a : false) continue;
+          const c = { x: from.x + a, z: from.z + b };
+          // (Of equally near ones the one on the start's side.)
+          const d = Math.hypot(a, b) + 1e-3 * Math.hypot(c.x - start.x, c.z - start.z);
+          if (d < bd && usable(c)) {
+            bd = d;
+            to = c;
+          }
+        }
+    }
+    const near = this.near;
+    const extra = near.size && !axis ? (x: number, z: number) => (near.has(x * n + z) ? 0 : TRAIL_COST) : undefined;
+    const r = findTrackPath(map, start, to, CellType.Road, { spans: !this.free, free: this.free, axis, extra });
+    const over = new Set(r.spans.flatMap((sp) => interiorOf(sp).map(([x, z]) => x * n + z)));
+    const newCells = r.path.filter((c) => over.has(c.x * n + c.z) || map.cells[c.x][c.z] !== CellType.Road).length;
+    let why: string | null = null;
+    if (r.blocked) {
+      // What is in the way: the goal itself, or (straight on) the cell after the last one reached.
+      const last = r.path[r.path.length - 1] ?? start;
+      const next = axis ? { x: last.x + Math.sign(to.x - last.x), z: last.z + Math.sign(to.z - last.z) } : to;
+      why = usable(next) ? 'Ide nem vezet járható út' : roadObstacle(map, next);
+    }
+    return { previewPath: r.path, blocked: r.blocked, spans: r.spans, why, newCells };
+  }
+
+  /** Drawing a road: the cursor went on to cell `t` (remember its way). */
+  private trail(map: TerrainMap, t: GridCell): void {
+    const from = this.pen ?? t;
+    const k = Math.max(Math.abs(t.x - from.x), Math.abs(t.z - from.z), 1);
+    for (let i = 0; i <= k; i++) {
+      const cx = Math.round(from.x + ((t.x - from.x) * i) / k), cz = Math.round(from.z + ((t.z - from.z) * i) / k);
+      for (let a = Math.max(0, cx - TRAIL_NEAR); a <= Math.min(map.size - 1, cx + TRAIL_NEAR); a++)
+        for (let b = Math.max(0, cz - TRAIL_NEAR); b <= Math.min(map.size - 1, cz + TRAIL_NEAR); b++) this.near.add(a * map.size + b);
+    }
+    this.pen = t;
+  }
+
   /** Start drawing (drag) at grid point `p`. False if no track can start there. */
-  drawBegin(map: TerrainMap, p: GridPoint, type: TrackType): boolean {
+  drawBegin(map: TerrainMap, p: GridPoint, type: TrackType, free = false): boolean {
+    this.free = free;
+    this.near.clear();
+    this.pen = null;
     this.lastGoal = null;
     this.goalPt = null;
     if (type === CellType.Rail) {
@@ -165,6 +257,7 @@ export class PathPlan {
       const c = { x: Math.round(p.x), z: Math.round(p.z) };
       if (!isTrackPassable(map, c.x, c.z, type)) return false;
       this.snap = { ...IDLE, pathbuildingState: 'drawing', type, startNode: c, startPt: { ...p }, previewPath: [c], newCells: cellsToBuild(map, [c], type).length };
+      this.trail(map, c);
     }
     this.emit();
     return true;
@@ -184,40 +277,26 @@ export class PathPlan {
       const rail = planRail(map, s.startPt, g);
       this.snap = { ...s, rail, blocked: rail.blocked || rail.pts.length < 4, newCells: Math.ceil(rail.length) };
     } else {
-      const t = { x: Math.round(p.x), z: Math.round(p.z) };
-      let cells = s.previewPath.slice();
-      for (let guard = 0; guard < 400; guard++) {
-        const last = cells[cells.length - 1];
-        if (last.x === t.x && last.z === t.z) break;
-        // Back over the drawn road: cut it there.
-        const back = cells.findIndex((c) => c.x === t.x && c.z === t.z);
-        if (back >= 0) {
-          cells = cells.slice(0, back + 1);
-          break;
-        }
-        const dx = t.x - last.x, dz = t.z - last.z;
-        const prev = cells[cells.length - 2];
-        const alongX = prev ? prev.z === last.z : true;
-        // Step along the longer axis (keeping the current one on a tie).
-        const stepX = Math.abs(dx) > Math.abs(dz) || (Math.abs(dx) === Math.abs(dz) && alongX);
-        const next = stepX ? { x: last.x + Math.sign(dx), z: last.z } : { x: last.x, z: last.z + Math.sign(dz) };
-        if (prev && prev.x === next.x && prev.z === next.z) cells.pop();
-        else cells.push(next);
-      }
-      let blocked = cells.length < 2;
-      for (let i = 1; i < cells.length && !blocked; i++) if (!trackStepOk(map, cells[i - 1], cells[i], s.type)) blocked = true;
-      this.snap = { ...s, previewPath: cells, blocked, newCells: cellsToBuild(map, cells, s.type).length };
+      if (!s.startNode) return;
+      this.goalPt = { ...p };
+      const clamp = (v: number) => Math.min(map.size - 1, Math.max(0, Math.round(v)));
+      const t = { x: clamp(p.x), z: clamp(p.z) };
+      const key = `${t.x},${t.z}`;
+      if (key === this.lastGoal) return;
+      this.lastGoal = key;
+      this.trail(map, t);
+      this.snap = { ...s, ...this.planRoad(map, s.startNode, t) };
     }
     this.emit();
   }
 
-  /** Shift pressed / released: rail straight on only (re-plans at once). */
+  /** Shift pressed / released: straight on only (re-plans at once). */
   setStraight(map: TerrainMap, on: boolean): void {
     if (this.straight === on) return;
     this.straight = on;
     this.lastGoal = null;
     const s = this.snap;
-    if (s.type !== CellType.Rail || !this.goalPt) return;
+    if (!this.goalPt) return;
     if (s.pathbuildingState === 'selecting_end') this.preview(map, this.goalPt, true);
     else if (s.pathbuildingState === 'drawing') this.drawTo(map, this.goalPt);
   }
@@ -236,6 +315,13 @@ export class PathPlan {
     this.emit();
   }
 
+  /** Road (clicks): the next piece starts at `c`, the end of the one just built. */
+  continueRoad(map: TerrainMap, c: GridCell): void {
+    const goal = this.goalPt;
+    this.begin(map, c, CellType.Road, this.free);
+    if (goal) this.preview(map, goal, true);
+  }
+
   /** The map changed under an active plan: re-route to the same goal. */
   refresh(map: TerrainMap): void {
     const s = this.snap;
@@ -244,6 +330,9 @@ export class PathPlan {
         const rail = planRail(map, s.startPt, railGoal(s.startPt, this.goalPt, this.straight, s.rail));
         this.snap = { ...s, rail, blocked: rail.blocked || rail.pts.length < 4, newCells: Math.ceil(rail.length) };
         this.emit();
+      } else if (s.type === CellType.Road && s.startNode && this.goalPt) {
+        this.lastGoal = null;
+        this.drawTo(map, this.goalPt);
       }
       return;
     }

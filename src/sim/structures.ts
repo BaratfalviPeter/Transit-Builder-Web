@@ -45,6 +45,13 @@ export interface Structure {
   readonly carries?: 'road' | 'rail';
 }
 
+/** A bridge / tunnel a road plan would build. */
+export interface PlannedSpan {
+  kind: StructureKind;
+  a: [number, number];
+  b: [number, number];
+}
+
 /** Longest span (interior cells). */
 export const MAX_SPAN = 14;
 /** Steps of ground a hill tunnel's tube needs above it: lower hill over it is raised to this. */
@@ -114,7 +121,7 @@ const minCorner = (map: TerrainMap, x: number, z: number) =>
 const maxCorner = (map: TerrainMap, x: number, z: number) =>
   Math.max(cornerHeightAt(map, x, z), cornerHeightAt(map, x + 1, z), cornerHeightAt(map, x, z + 1), cornerHeightAt(map, x + 1, z + 1));
 
-const ABUTMENT_OK = new Set<CellType>([CellType.Empty, CellType.Hill, CellType.Road, CellType.Rail]);
+const ABUTMENT_OK = new Set<CellType>([CellType.Empty, CellType.Hill, CellType.Forest, CellType.Road, CellType.Rail]);
 const UNDER_BRIDGE_OK = new Set<CellType>([CellType.Water, CellType.Empty, CellType.Hill, CellType.Road, CellType.Rail]);
 const OVER_TUNNEL_OK = new Set<CellType>([CellType.Empty, CellType.Hill, CellType.Forest, CellType.Road, CellType.Rail]);
 

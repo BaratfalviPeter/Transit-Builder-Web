@@ -14,12 +14,15 @@
 import { CellType, type TerrainMap } from './terrain';
 import type { ToolId } from './tools';
 import type { PathPlanSnapshot } from './PathPlan';
+import { structurePrice } from './structures';
 import { HIGHWAY_PRICE, highwayPlan, spansPrice } from './highway';
 
 export type RoadKind = 'dirt' | 'main';
 
 /** Build price per cell ($). */
 export const ROAD_PRICE: Record<RoadKind, number> = { dirt: 4, main: 10 };
+/** Felling the trees of a forest cell for a road ($). */
+export const CLEAR_PRICE = 6;
 /** Rail per cell ($; the rail tool's price). */
 export const RAIL_PRICE = 20;
 /** Dirt → main per cell ($): the difference, so dirt + upgrade = main. */
@@ -51,6 +54,11 @@ export function dirtOnPath(map: TerrainMap, path: ReadonlyArray<{ x: number; z: 
   return n;
 }
 
+/** The forest cells of a planned route (felled for it). */
+export function forestOnPath(map: TerrainMap, path: ReadonlyArray<{ x: number; z: number }>): number {
+  return path.reduce((n, { x, z }) => n + (map.cells[x][z] === CellType.Forest ? 1 : 0), 0);
+}
+
 /** Cost of a planned road route: new cells + (main) the dirt cells it upgrades. */
 export function roadPlanCost(map: TerrainMap, path: ReadonlyArray<{ x: number; z: number }>, newCells: number, kind: RoadKind): number {
   return newCells * ROAD_PRICE[kind] + (kind === 'main' ? dirtOnPath(map, path) * UPGRADE_PRICE : 0);
@@ -61,7 +69,11 @@ export function planCost(map: TerrainMap, p: PathPlanSnapshot, kind: RoadKind | 
   if (p.type === CellType.Rail) return p.newCells * RAIL_PRICE;
   if (kind === 'highway') {
     const h = highwayPlan(map, p.previewPath);
-    return h.newCells * HIGHWAY_PRICE + h.caps.length * ROAD_PRICE.main + spansPrice(h);
+    return h.newCells * HIGHWAY_PRICE + h.caps.length * ROAD_PRICE.main + spansPrice(h) + forestOnPath(map, [...h.cells, ...h.caps]) * CLEAR_PRICE;
   }
-  return roadPlanCost(map, p.previewPath, p.newCells, kind);
+  return (
+    roadPlanCost(map, p.previewPath, p.newCells, kind) +
+    forestOnPath(map, p.previewPath) * CLEAR_PRICE +
+    p.spans.reduce((s, sp) => s + structurePrice(sp.kind, sp.a, sp.b), 0)
+  );
 }

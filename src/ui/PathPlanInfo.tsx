@@ -6,7 +6,7 @@
  * hologram is red (blocked / not enough money), plus the cancel hint.
  */
 
-import { CellType, TOOLS, dirtOnPath, highwayPlan, planCost, roadOverHighway, roadKindOf, useGameSnapshot, usePathPlanSnapshot, useTerrainMap } from '../sim';
+import { CellType, TOOLS, dirtOnPath, forestOnPath, highwayPlan, planCost, roadOverHighway, roadKindOf, useGameSnapshot, usePathPlanSnapshot, useTerrainMap } from '../sim';
 import './pathPlanInfo.css';
 
 export function PathPlanInfo() {
@@ -22,19 +22,24 @@ export function PathPlanInfo() {
   const tool = TOOLS[rail ? 'rail' : hw ? 'highway' : kind === 'dirt' ? 'dirtroad' : 'road'];
   const cost = planCost(map, snap, hw ? 'highway' : kind);
   const upgrades = !rail && !hw && kind === 'main' ? dirtOnPath(map, snap.previewPath) : 0;
-  const hwProblem = hw?.problem ?? (!rail && !hw ? roadOverHighway(map, snap.previewPath) : null);
+  const hwProblem = hw?.problem ?? (!rail && !hw ? roadOverHighway(map, snap.previewPath, snap.spans) : null);
+  const trees = rail ? 0 : forestOnPath(map, hw ? [...hw.cells, ...hw.caps] : snap.previewPath);
+  const spans = hw ? hw.spans : snap.spans;
+  const bridges = spans.filter((s) => s.kind === 'bridge').length, unders = spans.length - bridges;
   const poor = money < cost;
   const status = hwProblem
     ? hwProblem
     : snap.blocked
-    ? snap.rail?.reason ?? 'Akadály – ide nem vezethető'
+    ? snap.rail?.reason ?? snap.why ?? 'Akadály – ide nem vezethető'
     : poor
       ? 'Nincs elég pénz'
       : drawing
-        ? snap.rail?.reason ?? (snap.type === CellType.Rail ? 'Engedd el az építéshez · Shift: egyenesen' : 'Engedd el az építéshez · visszahúzva törlődik')
+        ? snap.rail?.reason ?? (snap.type === CellType.Rail ? 'Engedd el az építéshez · Shift: egyenesen' : 'Engedd el az építéshez · Shift: egyenesen')
         : snap.type === CellType.Rail
           ? 'Kattints: lerakja, és innen folytatod · Esc: vége'
-          : 'Kattints a célpontra az építéshez';
+          : hw
+            ? 'Kattints a célpontra az építéshez'
+            : 'Kattints: megépül, és innen folytatod · Shift: egyenesen · Esc: vége';
 
   return (
     <div className={`ppi ${snap.blocked || poor || hwProblem ? 'ppi--red' : ''}`}>
@@ -42,6 +47,9 @@ export function PathPlanInfo() {
         <span className="ppi__title">
           {tool.label} · {hw ? hw.newCells : snap.newCells} {rail ? 'cella hosszú' : 'új cella'}
           {upgrades > 0 && ` · ${upgrades} felújítás`}
+          {trees > 0 && ` · ${trees} mező irtás`}
+          {bridges > 0 && ` · ${bridges} híd`}
+          {unders > 0 && ` · ${unders} ${hw ? 'alagút' : 'aluljáró'}`}
         </span>
         <span className="ppi__cost">${cost}</span>
       </div>

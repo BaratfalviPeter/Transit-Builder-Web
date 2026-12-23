@@ -17,7 +17,7 @@ import { CellType, canBuildRoadAt, type TerrainMap } from './terrain';
 import { hasRailAt } from './railNet';
 import { trackStepOk } from './pathfind';
 import { yardFront } from './stations';
-import { interiorAt, MAX_TUNNEL, structurePrice, structureProblem, type StructureKind } from './structures';
+import { interiorAt, interiorOf, MAX_TUNNEL, type PlannedSpan, structurePrice, structureProblem, type StructureKind } from './structures';
 
 const hasCrossing = (map: TerrainMap, x: number, z: number) => hasRailAt(map, x, z);
 
@@ -96,10 +96,11 @@ export function roadLinked(map: TerrainMap, x: number, z: number, nx: number, nz
 }
 
 /** Why an ordinary road route can't be built (it runs onto a motorway), or null. */
-export function roadOverHighway(map: TerrainMap, path: ReadonlyArray<{ x: number; z: number }>): string | null {
+export function roadOverHighway(map: TerrainMap, path: ReadonlyArray<{ x: number; z: number }>, spans: ReadonlyArray<PlannedSpan> = []): string | null {
   if (!map.highway?.size) return null;
+  const under = new Set(spans.flatMap((s) => interiorOf(s).map(([x, z]) => x * map.size + z)));
   // Under it (an underpass) is fine.
-  for (const c of path) if (hwAt(map, c.x, c.z) >= 0 && !interiorAt(map, c.x, c.z)) return 'Autópályán át csak aluljáróval (vagy felhajtóval rá)';
+  for (const c of path) if (hwAt(map, c.x, c.z) >= 0 && !interiorAt(map, c.x, c.z) && !under.has(c.x * map.size + c.z)) return 'Autópályán át csak aluljáróval (vagy felhajtóval rá)';
   return null;
 }
 
@@ -217,7 +218,7 @@ function cellProblem(map: TerrainMap, x: number, z: number, d: HwDir, plan: Read
     return null;
   }
   if (map.cells[x][z] === CellType.Rail) return 'Sínbe ütközik — keresztezni hídon / aluljáróval lehet';
-  if (!canBuildRoadAt(map, x, z)) return 'Akadály — ide nem építhető';
+  if (!canBuildRoadAt(map, x, z, true)) return 'Akadály — ide nem építhető';
   return null;
 }
 
@@ -309,7 +310,7 @@ export function highwayPlan(map: TerrainMap, path: ReadonlyArray<{ x: number; z:
       ]) {
         if (keys.has(x * map.size + z) || hwAt(map, x, z) >= 0) continue;
         if (map.cells[x]?.[z] === CellType.Road) continue;
-        if (!canBuildRoadAt(map, x, z)) {
+        if (!canBuildRoadAt(map, x, z, true)) {
           problem = 'A vége nem köthető be (útvég: 2 szabad cella kell a pálya végén)';
           break;
         }
@@ -342,7 +343,7 @@ export function rampProblem(map: TerrainMap, x: number, z: number): string | nul
   if (hwAt(map, x, z) >= 0) return 'Az autópálya mellé, a külső oldalára tedd';
   if (isRamp(map, x, z)) return 'Itt már van felhajtó';
   const cur = map.cells[x][z];
-  if (cur !== CellType.Road && !canBuildRoadAt(map, x, z)) return 'Akadály — ide nem építhető';
+  if (cur !== CellType.Road && !canBuildRoadAt(map, x, z, true)) return 'Akadály — ide nem építhető';
   let found = 0;
   for (let d = 0 as HwDir; d < 4; d = (d + 1) as HwDir) {
     const [vx, vz] = HW_VEC[d];

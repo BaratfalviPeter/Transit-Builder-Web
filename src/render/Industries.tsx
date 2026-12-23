@@ -21,7 +21,7 @@ import {
   type TerrainMap,
 } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
-import { PowerPlantModel } from './PowerPlantModel';
+import { CoalPlantModel } from './CoalPlantModel';
 import { MineModel } from './MineModel';
 import { LumberMillModel } from './LumberMillModel';
 import { FactoryModel } from './FactoryModel';
@@ -93,7 +93,7 @@ export function Industries({ map, cellSize }: IndustriesProps) {
             );
           case CellType.PowerPlant:
             return (
-              <PowerPlantModel
+              <CoalPlantModel
                 key={key}
                 position={[wx, wy, wz]}
                 scale={ms}

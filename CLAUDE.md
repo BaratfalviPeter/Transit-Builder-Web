@@ -146,18 +146,18 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   vonalig fékez, szabadon JUNCTION_SPEED). Kereszteződési várakozásnál a vonalig fékez
   (`toJunctionLine`), nem helyben áll meg. Megállóból a parkoló helyéről indul (`startS`),
   a `startBlocked` a mögötte érkezőket is nézi.
-- KAMIONRAKODÓ UDVARA (`src/sim/truckYard.ts`, 2026-12; a felhasználó kérte, mint a raktárnál): az új rakodó 3 sor mély (rámpa + épület,
-  beállók, út; `Station.yard`, `StationGeom.yard`, `geomOf(st)`), 4 számozott kapu (`YARD_BAY_LX`, a modell ajtói is ebből). A mentett régi
-  (2 soros, `yard` nélküli) megállókon a kamion továbbra is az úton áll meg. A raktár helyi rendszerét használja (`frame`), de az út KÖZÚT:
-  átmenő forgalom is mehet rajta. Utat CSAK A KÉT VÉGÉN lehet bekötni (a felhasználó kérte; `stations.ts` `yardFront`, a `groundStepOk` és a
-  `roadStep` használja). A felhasználó választása: ELŐBB TOLAT, AZTÁN FORDUL — rakodás után továbbmegy a túlsó végére; ha arra visz az útja,
-  egyenesen ki, különben a FORDULÓN (`yardLoop`, mindkét végén, a szélső kapu mellett) vissza a másik sávba (`yardWayOut(…, came)`). Kivétel: a −1
-  irányból érkező, 0. kapunál álló kamion helyben fordul ki. Menet (`transport.ts` `tickYard`): a sor előtt (`gateHold`)
-  `enterYard` kaput foglal (a legtávolabbit), a sávot a kapun túlig meghosszabbítja (még 'drive' állapot, `depot.phase` 'in') → 'back' → 'load'
-  → `yardWayOut`: egyből 'drive' (`t.leaving`: a kapu csak utána szabad; `t.head`: a rámpától induló sávdarab, `joinLanes`). Szabályok:
-  `yardWayFree` (ki manőverezhet egyszerre), `zones` (a tolató helyét a forgalom kihagyja; 7 s után a kihajtani akarót kiengedi,
-  `courtesy`), `YARD_PATIENCE` (4 s után nem jöhet be újabb). Új kamion a kapunál áll elő. Teszt (scratchpad `t/yard.ts`): 21 elrendezés 6–21
-  kamionnal — ütközés / ugrás / beállás 0. A kiengedésnél az EGÉSZ sor zárva a kívülről jövőknek (különben a fordulóból jövőkkel holtpont).
+- KAMIONRAKODÓ UDVARA (`src/sim/truckYard.ts`, 2026-12). A felhasználó így kéri: NINCS TOLATÁS (a tolatós kapus változatot kétszer
+  elvetette), utat CSAK A KÉT VÉGÉN lehet bekötni (`stations.ts` `yardFront`, a `groundStepOk` és a `roadStep` használja). A kamion előre
+  behajt, a rámpa mellett, azzal párhuzamosan sorban megáll (3 hely, `STAND_X`, oldalról rakodják), továbbgurul, a túlsó végén megfordul, és a
+  külső sávon kimegy; ha a túlsó végén van az útja, ott egyenesen ki. 3 sor mély: rámpa + épület, rakodósáv, út (`Station.yard`,
+  `geomOf(st)`); az út KÖZÚT, átmenő forgalom is mehet rajta. A mentett régi (2 soros, `yard` nélküli) megállókon a kamion az úton áll meg.
+  Egyszerre mindenki egy irányban áll a sávban (`yardHeading`: a bent lévőké, üresen `yardDir`: a bekötött végétől előre); a másik végről jövő
+  előbb elmegy a hely mellett és visszafordul. Menet (`transport.ts`): a sor előtt (`gateHold`) `enterYard` a legelső olyan helyet foglalja,
+  ami mögött nem áll senki → 'drive' / `depot.phase` 'in' → `tickYard` 'load' → `yardWayOut`: 'drive' (`t.leaving`, `t.head`, `joinLanes`).
+  Szabályok: be és ki egyszerre nem (`yardList`), kihajtás csak ha a kanyar után is elfér (`yardExitBlocked`), a belső sáv keresztezése
+  `inYardCrossing` zóna, 7 s után a forgalom kiengedi (`courtesy`), új kamion a sorban állók után áll elő (`NEW_TRUCK_WAIT`). Kapuk a
+  modellen: `YARD_DOOR_LX` (3). Teszt (scratchpad `t/yard.ts`): 2 rakodó 2–20 kamionnal minden irányban, 3 rakodó egy úton 9 és 15
+  kamionnal: ütközés / ugrás / beállás 0; 3 rakodó egyetlen úton 18+ kamionnal BEÁLL (ismert korlát, túl rövid az út a sornak).
 - ÚTTÍPUSOK (`src/sim/roads.ts`, 2026-11): FÖLDÚT (eszköz `dirtroad`, E, $4 / cella, fenntartás 0,3) és FŐÚT
   (`road`, 1, $10, fenntartás 1). Mindkettő `CellType.Road`; a földút-cellák a `map.dirt` halmazban (mentve tömbként;
   régi mentés: minden főút). FELÚJÍTÁS: főutat húzva a földútra `UPGRADE_PRICE` ($6) / cella (`dirtOnPath`,
@@ -611,7 +611,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ TOLATÓS BEÁLLÁSSAL: KÉSZ (a felhasználó teszteli).
+- 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (rámpa mellett sorban, végén forduló): KÉSZ (a felhasználó teszteli).
 - Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
   új árulánc (farm → malom → élelmiszergyár → város), maradék modellek (bánya, fatelep, raktár, olajfúró).
 - A gazdaság hangolása játék közben (díjak, kereslet, növekedési ütem, PAY_SPEED, LEVEL_RATE)

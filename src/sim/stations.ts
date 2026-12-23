@@ -7,7 +7,7 @@
  * the side — for a RAIL station a through-track (an ordinary rail-network
  * edge, so the rail planner can join it at either end), for a TRUCK stop a
  * road (ordinary Road cells, so it joins the road network) with a yard row
- * between: trucks back in to the ramp there (truckYard.ts). At most one stop
+ * between: trucks stop alongside the ramp there (truckYard.ts). At most one stop
  * per side; each is a gate of the industry's interior.
  *
  * The CITY works the same way: a stop takes a 6×6 window of the city square

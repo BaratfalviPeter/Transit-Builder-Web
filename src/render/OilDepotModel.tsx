@@ -36,6 +36,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BOX, Box, Pipe, Steam } from './PowerPlantModel';
 import { patchCloudShadows } from './cloudShadows';
+import { RefineryPlant } from './RefineryModel';
 import {
   CAN_Z,
   CONN,
@@ -56,6 +57,8 @@ import {
   WALL_BEND_Z,
   oilLayout,
 } from '../sim/oilDepot';
+import { Kit, Parts, type Geoms } from './modelKit';
+import { C, gable, gridWindow, tree } from './modelParts';
 
 type V3 = [number, number, number];
 
@@ -83,6 +86,10 @@ export interface OilDepotModelProps {
    */
   plant?: 'depot' | 'refinery';
   units?: number;
+  /** Leave the refinery's process part out (the game draws it beside the batch: RefineryPlant). */
+  noPlant?: boolean;
+  /** How hard it works, 0–1 (read every frame): the pump house's fan and smoke stop with it. Default: works. */
+  working?: () => number;
 }
 
 export interface OilDepotStatus {
@@ -112,18 +119,18 @@ const M = {
   rail: std('#a3a9b0', { roughness: 0.5, metalness: 0.3 }),
   tank: std('#626b7c', { roughness: 0.85, metalness: 0.1 }),
   tankRoof: std('#535b6b', { roughness: 0.85, metalness: 0.1 }),
-  rust: std('#8f4a2f', { roughness: 0.95 }),
-  rustDark: std('#6a3420', { roughness: 0.95 }),
+  rust: std('#c65f2c', { roughness: 0.95 }),
+  rustDark: std('#8c4522', { roughness: 0.95 }),
   wall: std('#4a5262'),
   wallDark: std('#2f3540'),
   wallBack: std('#3f4655'),
   roof: std('#5a5c61', { roughness: 0.6, metalness: 0.3 }),
   roofRib: std('#6b5244'),
-  canopy: std('#5a5c61', { roughness: 0.85 }),
-  frame: std('#2f333a', { roughness: 0.6, metalness: 0.4 }),
-  girder: std('#7d828b', { roughness: 0.65, metalness: 0.3 }),
+  canopy: std('#d9772f', { roughness: 0.85 }),
+  frame: std('#343a44', { roughness: 0.6, metalness: 0.4 }),
+  girder: std('#3b7d7a', { roughness: 0.65, metalness: 0.3 }),
   steel: std('#7d828b', { roughness: 0.5, metalness: 0.5 }),
-  pipe: std('#8f959c', { roughness: 0.5, metalness: 0.35 }),
+  pipe: std('#a9afb6', { roughness: 0.5, metalness: 0.35 }),
   dark: std('#2a2c31', { roughness: 0.7 }),
   rubber: std('#1f2125', { roughness: 0.9 }),
   lens: std('#a8641e', { roughness: 0.4 }),
@@ -132,14 +139,14 @@ const M = {
   yellow: std('#e8b82e', { roughness: 0.5 }),
   red: std('#c23a2b', { roughness: 0.5 }),
   blue: std('#4f7fae', { roughness: 0.6 }),
-  door: std('#8a3f26'),
+  door: std('#2b5c5b'),
   brick: std('#8f4a36'),
   office: std('#bdb6aa'),
   glass: std('#3d4a55', { roughness: 0.35 }),
   crate: std('#a8794a'),
   crateDark: std('#7d5634'),
   pallet: std('#b48a5a'),
-  barrel: std('#3f5a78', { roughness: 0.6 }),
+  barrel: std('#4f7fae', { roughness: 0.6 }),
   fence: std('#7d828b', { roughness: 0.6, metalness: 0.4, transparent: true, opacity: 0.45 }),
 };
 Object.values(M).forEach((m) => patchCloudShadows(m));
@@ -300,6 +307,8 @@ export function OilDepotModel({
   status,
   plant = 'depot',
   units = 1,
+  noPlant = false,
+  working,
 }: OilDepotModelProps) {
   const bays = Math.max(1, Math.min(MAX_TRUCK_BAYS, Math.round(truckBays)));
   const tracks = Math.max(1, Math.min(MAX_RAIL_TRACKS, Math.round(railTracks)));
@@ -314,17 +323,22 @@ export function OilDepotModel({
         <Ground x0={x0} x1={x1} />
         <RailSiding rail={rail} noTracks={noTracks} />
         <LoadingGantry rail={rail} phase={phase} />
-        {plant === 'refinery' ? <Refinery units={units} phase={phase} /> : <TankFarm />}
-        <PumpHouse phase={phase} />
-        <Piping truck={truck} refinery={plant === 'refinery' ? units : 0} />
+        {plant === 'depot' ? <TankFarm /> : !noPlant && <RefineryPlant units={units} phase={phase} />}
+        <PumpHouse phase={phase} working={working} />
+        <Piping truck={truck} refinery={plant === 'refinery'} />
         <TruckLane truck={truck} phase={phase} status={status} />
-        <Office />
-        <Yard />
+        <Yard refinery={plant === 'refinery'} />
         <SharedBatches />
       </group>
     </group>
   );
 }
+
+/** Where the lot's design x = 0 is in the model (it is centred whatever its width). */
+export const oilLotShift = (truckBays: number, railTracks: number): number => {
+  const { x0, x1 } = oilDepotBounds(truckBays, railTracks);
+  return -(x0 + x1) / 2;
+};
 
 /**
  * Lot size of a depot in design units (×2 in the game): x from x0 to x1
@@ -542,13 +556,6 @@ const TANKS: Array<{ x: number; z: number; h: number; ladder: number }> = [
   { x: -0.1, z: -0.5, h: 0.7, ladder: Math.PI / 4 },
 ];
 const TANK_BASE = Y0 + 0.03;
-/** Rust patches per tank: angle, width, top-band height and drip length (× tank height). */
-const RUST_PATCHES: Array<{ a: number; w: number; top: number; drip: number; off: number }> = [
-  { a: 0.3, w: 0.13, top: 0.16, drip: 0.34, off: 0.02 },
-  { a: 1.25, w: 0.1, top: 0.24, drip: 0.22, off: -0.015 },
-  { a: 2.4, w: 0.12, top: 0.12, drip: 0.4, off: 0.025 },
-  { a: 4.6, w: 0.11, top: 0.2, drip: 0.28, off: 0 },
-];
 const tankTop = (h: number) => TANK_BASE + h;
 
 /** Posts holding the yellow roof railing ring of every tank. */
@@ -583,9 +590,7 @@ function TankFarm() {
       <Box p={[cx, Y0 + h / 2, z1 - t / 2]} s={[x1 - x0, h, t]} m={M.curb} cast />
       <Box p={[x0 + t / 2, Y0 + h / 2, cz]} s={[t, h, z1 - z0]} m={M.curb} cast />
       <Box p={[x1 - t / 2, Y0 + h / 2, cz]} s={[t, h, z1 - z0]} m={M.curb} cast />
-      {TANKS.map((tk, i) => (
-        <Tank key={i} {...tk} seed={i} />
-      ))}
+      <Parts g={tankGeoms()} />
       <Batch items={RUNGS} m={M.yellow} cast={false} />
       <Batch items={RAIL_POSTS} m={M.yellow} cast={false} />
       {/* Catwalk bridges between the tank roofs */}
@@ -596,51 +601,42 @@ function TankFarm() {
   );
 }
 
-function Tank({ x, z, h, ladder, seed }: { x: number; z: number; h: number; ladder: number; seed: number }) {
-  const top = tankTop(h);
-  const nx = Math.sin(ladder);
-  const nz = Math.cos(ladder);
-  const tx = Math.cos(ladder);
-  const tz = -Math.sin(ladder);
-  const d = TANK_R + 0.02;
-  // Rust patches: a wide piece under the roof edge with a narrower run dripping down.
-  const patches = RUST_PATCHES.map((rp) => ({ ...rp, a: rp.a + seed * 1.3 }));
-  return (
-    <group>
-      <Cyl p={[x, Y0 + 0.015, z]} r={TANK_R + 0.025} h={0.03} m={M.slab} seg={12} />
-      <Cyl p={[x, TANK_BASE + h / 2, z]} r={TANK_R} h={h} m={M.tank} seg={14} open />
-      <mesh material={M.tankRoof} position={[x, top + 0.03, z]} castShadow>
-        <coneGeometry args={[TANK_R + 0.008, 0.06, 14, 1, true]} />
-      </mesh>
-      {/* Rust: dark bottom course + irregular patches running down from the roof edge */}
-      <Cyl p={[x, TANK_BASE + 0.03, z]} r={TANK_R + 0.004} h={0.05} m={M.rustDark} seg={14} open />
-      {patches.map((rp, i) => {
-        const cx = x + Math.sin(rp.a) * (TANK_R + 0.002);
-        const cz = z + Math.cos(rp.a) * (TANK_R + 0.002);
-        const hTop = h * rp.top;
-        const hDrip = h * rp.drip;
-        return (
-          <group key={i} position={[cx, top, cz]} rotation={[0, rp.a, 0]}>
-            <Box p={[0, -hTop / 2, 0]} s={[rp.w, hTop, 0.012]} m={M.rust} />
-            <Box p={[rp.off, -hTop - (hDrip * 0.55) / 2 + 0.01, -0.001]} s={[rp.w * 0.5, hDrip * 0.55, 0.01]} m={M.rust} />
-            <Box p={[rp.off * 1.4, -hTop - hDrip * 0.55 - (hDrip * 0.45) / 2 + 0.02, -0.002]} s={[rp.w * 0.22, hDrip * 0.45, 0.008]} m={i % 2 ? M.rustDark : M.rust} />
-          </group>
-        );
-      })}
-      {/* Roof railing ring + vent */}
-      <mesh material={M.yellow} position={[x, top + 0.07, z]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[TANK_R - 0.02, 0.005, 3, 12]} />
-      </mesh>
-      <Cyl p={[x, top + 0.08, z]} r={0.025} h={0.05} m={M.steel} seg={6} />
-      {/* Ladder side rails (rungs are instanced) */}
-      {[-0.025, 0.025].map((o) => (
-        <group key={o} position={[x + nx * d + tx * o, TANK_BASE + h / 2 + 0.04, z + nz * d + tz * o]} rotation={[0, ladder, 0]}>
-          <Box p={[0, 0, 0]} s={[0.007, h + 0.08, 0.007]} m={M.yellow} />
-        </group>
-      ))}
-    </group>
-  );
+/** The four tanks: white shells, an orange band with a drop on it, roof ribs, a ladder. */
+function tankParts(k: Kit): void {
+  for (const { x, z, h, ladder } of TANKS) {
+    const top = tankTop(h), r = TANK_R;
+    k.cyl(C.slab, [x, Y0, z], r + 0.025, r + 0.03, 0.03, 26);
+    k.add(new THREE.CylinderGeometry(r, r, h, 28, 1, true).translate(x, TANK_BASE + h / 2, z), C.white, undefined, (_x, y) => 0.84 + 0.16 * Math.min(1, (y - TANK_BASE) / 0.2));
+    k.cyl(C.orange, [x, TANK_BASE + h * 0.6, z], r + 0.003, r + 0.003, 0.13, 28);
+    k.cyl(C.tealDark, [x, TANK_BASE, z], r + 0.003, r + 0.003, 0.035, 28);
+    for (const f of [0.2, 0.4, 0.58, 0.79]) k.cyl('#d2cbbb', [x, TANK_BASE + h * f, z], r + 0.005, r + 0.005, 0.01, 28);
+    k.cyl('#d8d1c1', [x, top, z], 0.03, r + 0.01, 0.06, 28);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      k.bar('#c3bbaa', [x + Math.cos(a) * 0.03, top + 0.062, z + Math.sin(a) * 0.03], [x + Math.cos(a) * r, top + 0.004, z + Math.sin(a) * r], 0.008);
+    }
+    // White drops on the band.
+    for (let i = 0; i < 4; i++) k.at([x, TANK_BASE + h * 0.6 + 0.058, z], ladder + Math.PI / 4 + (i * Math.PI) / 2, () => {
+      k.add(new THREE.CylinderGeometry(0.026, 0.026, 0.006, 12).rotateX(Math.PI / 2).translate(0, 0, r + 0.004), C.white);
+      k.plate(C.white, [[-0.0235, 0.011], [0.0235, 0.011], [0, 0.052]], 0.006, [0, 0, r + 0.004]);
+    });
+    k.as('metal', () => {
+      k.ring(C.yellow, [x, top + 0.07, z], r - 0.02, 0.005, 24);
+      k.cyl(C.steel, [x, top + 0.055, z], 0.025, 0.025, 0.05, 10);
+      k.at([x, 0, z], ladder, () => {
+        for (const o of [-0.025, 0.025]) k.bar(C.yellow, [o, TANK_BASE, r + 0.02], [o, TANK_BASE + h + 0.08, r + 0.02], 0.007);
+      });
+    });
+  }
 }
+
+let tankCache: Geoms | null = null;
+const tankGeoms = (): Geoms => {
+  if (tankCache) return tankCache;
+  const k = new Kit();
+  tankParts(k);
+  return (tankCache = k.build());
+};
 
 /** A catwalk from a to b: grating deck, two yellow handrails, end posts. */
 function Catwalk({ a, b }: { a: V3; b: V3 }) {
@@ -666,453 +662,36 @@ function Catwalk({ a, b }: { a: V3; b: V3 }) {
   );
 }
 
-// --- Refinery (the same lot: distillation columns in place of the tank farm) -------------------
-
-/** The process area (where the depot's bund is). */
-const PAD = { x0: -0.95, x1: 0.2, z0: -1.45, z1: -0.2 };
-/** Distillation columns, the first always there, the others with the upgrades. */
-const COLUMNS: Array<{ x: number; z: number; r: number; h: number; ladder: number }> = [
-  { x: -0.37, z: -0.84, r: 0.12, h: 1.5, ladder: Math.PI / 2 },
-  { x: -0.1, z: -1.2, r: 0.095, h: 1.15, ladder: Math.PI / 2 },
-  { x: -0.63, z: -1.2, r: 0.1, h: 1.28, ladder: -Math.PI / 2 },
-];
-/** A slim stripper column beside the main one (always there). */
-const STRIPPER = { x: -0.17, z: -0.8, r: 0.05, h: 0.85, ladder: Math.PI / 2 };
-/** The fired heater (furnace) that heats the crude before the columns. */
-const FURNACE = { x0: -0.9, x1: -0.62, z0: -0.78, z1: -0.5, h: 0.24 };
-const FLARE = { x: -0.84, z: -1.34, h: 1.85 };
-const RACK_Z = -0.32;
-const colBase = Y0 + 0.03;
-
-/** Ladder rungs of a column (instanced). */
-function columnRungs(c: { x: number; z: number; r: number; h: number; ladder: number }): Inst[] {
-  const out: Inst[] = [];
-  const nx = Math.sin(c.ladder), nz = Math.cos(c.ladder);
-  const d = c.r + 0.02;
-  for (let y = colBase + 0.08; y < colBase + c.h - 0.02; y += 0.055) out.push(rbox([c.x + nx * d, y, c.z + nz * d], [0.045, 0.006, 0.006], [0, c.ladder, 0]));
-  return out;
-}
-
-function Refinery({ units, phase }: { units: number; phase: number }) {
-  const n = Math.max(1, Math.min(COLUMNS.length, units));
-  const cols = COLUMNS.slice(0, n);
-  const rungs = useMemo(() => [...COLUMNS.slice(0, n), STRIPPER].flatMap(columnRungs), [n]);
-  const { x0, x1, z0, z1 } = PAD;
-  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-  return (
-    <group>
-      {/* Process pad: darker floor with a drain line, a low curb */}
-      <Box p={[cx, 0.103, cz]} s={[x1 - x0, 0.006, z1 - z0]} m={M.joint} />
-      <Box p={[cx, 0.107, -0.42]} s={[x1 - x0 - 0.1, 0.004, 0.02]} m={M.dark} />
-      <Box p={[cx, Y0 + 0.025, z0 + 0.0175]} s={[x1 - x0, 0.05, 0.035]} m={M.curb} />
-      <Box p={[cx, Y0 + 0.025, z1 - 0.0175]} s={[x1 - x0, 0.05, 0.035]} m={M.curb} />
-      <Box p={[x0 + 0.0175, Y0 + 0.025, cz]} s={[0.035, 0.05, z1 - z0]} m={M.curb} />
-      <Box p={[x1 - 0.0175, Y0 + 0.025, cz]} s={[0.035, 0.05, z1 - z0]} m={M.curb} />
-      {cols.map((c, i) => (
-        <Column key={i} {...c} big={i === 0} />
-      ))}
-      <Column {...STRIPPER} big={false} />
-      <Batch items={rungs} m={M.yellow} cast={false} />
-      <Furnace phase={phase} />
-      <Exchangers />
-      <RefluxDrum />
-      <Pumps cols={cols} />
-      <PipeRack cols={cols} />
-      <Flare phase={phase} />
-    </group>
-  );
-}
-
-/**
- * A distillation column: skirt, dark insulated foot, body with rust bands and
- * side nozzles, ring platforms with railings, ladder rails, a domed top with a
- * vapour nozzle and a small davit.
- */
-function Column({ x, z, r, h, ladder, big }: { x: number; z: number; r: number; h: number; ladder: number; big: boolean }) {
-  const top = colBase + h;
-  const nx = Math.sin(ladder), nz = Math.cos(ladder);
-  const tx = Math.cos(ladder), tz = -Math.sin(ladder);
-  const d = r + 0.02;
-  const decks = big ? [0.32, 0.6, 0.86, 1.0] : [0.45, 0.8, 1.0];
-  // Nozzles round the body (not on the ladder side).
-  const nozzles: Array<[number, number]> = big
-    ? [
-        [0.22, ladder + Math.PI],
-        [0.5, ladder + Math.PI * 0.7],
-        [0.72, ladder - Math.PI * 0.6],
-      ]
-    : [[0.35, ladder + Math.PI]];
-  return (
-    <group>
-      <Cyl p={[x, Y0 + 0.02, z]} r={r + 0.035} h={0.04} m={M.slab} seg={12} />
-      <Cyl p={[x, colBase + 0.06, z]} r={r + 0.01} h={0.12} m={M.dark} seg={14} />
-      <Cyl p={[x, colBase + h / 2 + 0.06, z]} r={r} h={h - 0.12} m={M.tank} seg={14} />
-      {[0.16, 0.38, 0.6, 0.82].map((f) => (
-        <Cyl key={f} p={[x, colBase + h * f, z]} r={r + 0.006} h={0.04} m={M.rust} seg={14} open />
-      ))}
-      <mesh material={M.tankRoof} position={[x, top, z]} castShadow>
-        <sphereGeometry args={[r, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2]} />
-      </mesh>
-      <Cyl p={[x, top + r * 0.9, z]} r={0.018} h={0.06} m={M.steel} seg={8} />
-      {big && (
-        <group>
-          <Box p={[x - tx * (r * 0.4), top + r * 0.7 + 0.08, z - tz * (r * 0.4)]} s={[0.012, 0.16, 0.012]} m={M.yellow} />
-          <Box p={[x - tx * (r * 0.4) + tx * 0.05, top + r * 0.7 + 0.16, z - tz * (r * 0.4) + tz * 0.05]} s={[Math.abs(tx) * 0.1 + 0.012, 0.012, Math.abs(tz) * 0.1 + 0.012]} m={M.yellow} />
-        </group>
-      )}
-      {nozzles.map(([f, a]) => (
-        <group key={f} position={[x + Math.sin(a) * (r + 0.03), colBase + h * f, z + Math.cos(a) * (r + 0.03)]} rotation={[0, a, 0]}>
-          <mesh material={M.steel} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <cylinderGeometry args={[0.016, 0.016, 0.06, 8]} />
-          </mesh>
-          <mesh material={M.rust} position={[0, 0, 0.032]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.024, 0.024, 0.01, 8]} />
-          </mesh>
-        </group>
-      ))}
-      {/* Ring platforms with railings */}
-      {decks.map((f) => (
-        <group key={f}>
-          <Cyl p={[x, colBase + h * f - (f === 1 ? 0.02 : 0), z]} r={r + 0.055} h={0.012} m={M.dark} seg={14} />
-          <mesh material={M.yellow} position={[x, colBase + h * f + 0.055 - (f === 1 ? 0.02 : 0), z]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[r + 0.05, 0.005, 3, 14]} />
-          </mesh>
-        </group>
-      ))}
-      {[-0.022, 0.022].map((o) => (
-        <group key={o} position={[x + nx * d + tx * o, colBase + h / 2 + 0.03, z + nz * d + tz * o]} rotation={[0, ladder, 0]}>
-          <Box p={[0, 0, 0]} s={[0.007, h + 0.06, 0.007]} m={M.yellow} />
-        </group>
-      ))}
-    </group>
-  );
-}
-
-/** The fired heater: a box with a brick-red firebox band, burner doors, two stacks with smoke. */
-function Furnace({ phase }: { phase: number }) {
-  const { x0, x1, z0, z1, h } = FURNACE;
-  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-  const w = x1 - x0, dd = z1 - z0;
-  const stacks: Array<[number, number]> = [
-    [cx - w * 0.22, cz],
-    [cx + w * 0.22, cz],
-  ];
-  return (
-    <group>
-      <Box p={[cx, Y0 + 0.02, cz]} s={[w + 0.04, 0.04, dd + 0.04]} m={M.slab} />
-      <Box p={[cx, Y0 + 0.04 + h / 2, cz]} s={[w, h, dd]} m={M.wallDark} cast />
-      <Box p={[cx, Y0 + 0.09, cz]} s={[w + 0.006, 0.07, dd + 0.006]} m={M.brick} />
-      <Box p={[cx, Y0 + 0.05 + h, cz]} s={[w + 0.02, 0.025, dd + 0.02]} m={M.dark} cast />
-      {/* Burner doors (glowing) on the front */}
-      {[-0.08, 0, 0.08].map((o) => (
-        <Box key={o} p={[cx + o, Y0 + 0.09, z1 + 0.005]} s={[0.035, 0.035, 0.006]} m={GLOW.flame} />
-      ))}
-      {/* Convection section: a narrower box on top, then the stacks */}
-      <Box p={[cx, Y0 + 0.06 + h + 0.06, cz]} s={[w * 0.7, 0.1, dd * 0.6]} m={M.wall} cast />
-      {stacks.map(([sx, sz], i) => (
-        <group key={i}>
-          <Cyl p={[sx, Y0 + h + 0.35, sz]} r={0.028} rTop={0.022} h={0.5} m={M.rust} seg={8} />
-          <Cyl p={[sx, Y0 + h + 0.6, sz]} r={0.03} h={0.02} m={M.dark} seg={8} />
-          <Steam origin={[sx, Y0 + h + 0.62, sz]} count={4} rise={0.6} spread={0.12} size={0.07} phase={phase + i * 1.3} color="#d9dbde" />
-        </group>
-      ))}
-      {/* Inspection ladder up the side */}
-      <Box p={[x0 - 0.01, Y0 + 0.04 + h / 2, cz - 0.05]} s={[0.006, h, 0.006]} m={M.yellow} />
-      <Box p={[x0 - 0.01, Y0 + 0.04 + h / 2, cz + 0.05]} s={[0.006, h, 0.006]} m={M.yellow} />
-      {/* Hot line from the heater to the main column's foot */}
-      <PipeRun
-        pts={[
-          [x1, Y0 + 0.16, cz],
-          [COLUMNS[0].x - COLUMNS[0].r - 0.03, Y0 + 0.16, cz],
-          [COLUMNS[0].x - COLUMNS[0].r - 0.03, Y0 + 0.16, COLUMNS[0].z],
-        ]}
-        r={0.022}
-        m={M.rust}
-      />
-    </group>
-  );
-}
-
-/** A bank of shell-and-tube heat exchangers on saddles. */
-function Exchangers() {
-  const xs = [0.075, 0.155];
-  return (
-    <group>
-      {xs.map((x, i) => (
-        <group key={x}>
-          {[0, 1].map((k) => {
-            const y = Y0 + 0.07 + k * 0.11;
-            return (
-              <group key={k}>
-                <mesh material={k ? M.steel : M.tank} position={[x, y, -0.8]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-                  <cylinderGeometry args={[0.04, 0.04, 0.34, 10]} />
-                </mesh>
-                <mesh material={M.rust} position={[x, y, -0.97]} rotation={[Math.PI / 2, 0, 0]}>
-                  <cylinderGeometry args={[0.046, 0.046, 0.03, 10]} />
-                </mesh>
-                <mesh material={M.rust} position={[x, y, -0.63]} rotation={[Math.PI / 2, 0, 0]}>
-                  <cylinderGeometry args={[0.046, 0.046, 0.03, 10]} />
-                </mesh>
-              </group>
-            );
-          })}
-          {[-0.9, -0.7].map((z) => (
-            <Box key={z} p={[x, Y0 + 0.08, z]} s={[0.09, 0.16, 0.03]} m={M.girder} />
-          ))}
-          <Pipe from={[x, Y0 + 0.18 + 0.04, -0.75 + i * 0.05]} to={[x, Y0 + 0.43, -0.75 + i * 0.05]} r={0.012} m={M.pipe} />
-        </group>
-      ))}
-    </group>
-  );
-}
-
-/** The reflux drum, on saddles by the main column. */
-function RefluxDrum() {
-  return (
-    <group position={[-0.12, Y0 + 0.11, -0.56]}>
-      <mesh material={M.tank} rotation={[0, 0, Math.PI / 2]} castShadow>
-        <capsuleGeometry args={[0.055, 0.2, 4, 10]} />
-      </mesh>
-      {[-0.08, 0.08].map((x) => (
-        <Box key={x} p={[x, -0.06, 0]} s={[0.03, 0.06, 0.09]} m={M.slab} />
-      ))}
-      <Cyl p={[-0.12, 0.0, 0]} r={0.058} h={0.012} m={M.rust} seg={10} open />
-      <Cyl p={[0.0, 0.07, 0]} r={0.014} h={0.04} m={M.steel} seg={6} />
-    </group>
-  );
-}
-
-/** A pump (motor + casing on a skid) at each column's foot. */
-function Pumps({ cols }: { cols: Array<{ x: number; z: number; r: number }> }) {
-  return (
-    <group>
-      {cols.map((c, i) => {
-        // Beside each column's foot, clear of its neighbours.
-        const x = i === 0 ? c.x + c.r + 0.09 : c.x + (i === 1 ? -1 : 1) * (c.r + 0.09);
-        const z = i === 0 ? c.z - 0.18 : c.z + 0.1;
-        return (
-          <group key={i}>
-            <Box p={[x, Y0 + 0.012, z]} s={[0.1, 0.024, 0.05]} m={M.girder} />
-            <mesh material={M.blue} position={[x - 0.02, Y0 + 0.05, z]} rotation={[0, 0, Math.PI / 2]} castShadow>
-              <cylinderGeometry args={[0.022, 0.022, 0.06, 8]} />
-            </mesh>
-            <Box p={[x + 0.032, Y0 + 0.05, z]} s={[0.03, 0.045, 0.04]} m={M.red} />
-            <Pipe from={[x + 0.032, Y0 + 0.075, z]} to={[x + 0.032, Y0 + 0.16, z]} r={0.01} m={M.pipe} />
-          </group>
-        );
-      })}
-    </group>
-  );
-}
-
-/** A two-level pipe rack along the front of the pad; vapour lines drop in from the column tops. */
-function PipeRack({ cols }: { cols: Array<{ x: number; z: number; r: number; h: number }> }) {
-  const posts = [-0.85, -0.55, -0.25, 0.05, 0.17];
-  const xa = posts[0] - 0.05, xb = posts[posts.length - 1] + 0.04;
-  const levels = [Y0 + 0.3, Y0 + 0.45];
-  const lines: Array<[number, number, number, THREE.Material]> = [
-    [0, -0.045, 0.02, M.rust],
-    [0, 0, 0.024, M.pipe],
-    [0, 0.045, 0.018, M.steel],
-    [1, -0.04, 0.026, M.pipe],
-    [1, 0.01, 0.02, M.rust],
-    [1, 0.05, 0.016, M.yellow],
-  ];
-  return (
-    <group>
-      {posts.map((x) => (
-        <group key={x}>
-          <Box p={[x, Y0 + 0.24, RACK_Z - 0.07]} s={[0.025, 0.48, 0.025]} m={M.girder} cast />
-          <Box p={[x, Y0 + 0.24, RACK_Z + 0.07]} s={[0.025, 0.48, 0.025]} m={M.girder} cast />
-          {levels.map((y) => (
-            <Box key={y} p={[x, y - 0.015, RACK_Z]} s={[0.03, 0.02, 0.17]} m={M.girder} />
-          ))}
-          <Box p={[x, Y0 + 0.012, RACK_Z]} s={[0.05, 0.024, 0.2]} m={M.slab} />
-        </group>
-      ))}
-      {levels.map((y) =>
-        [-0.07, 0.07].map((dz) => <Box key={`${y}${dz}`} p={[(xa + xb) / 2, y - 0.015, RACK_Z + dz]} s={[xb - xa, 0.018, 0.018]} m={M.girder} />),
-      )}
-      {lines.map(([lv, dz, r, m], i) => (
-        <Pipe key={i} from={[xa, levels[lv] + r, RACK_Z + dz]} to={[xb + 0.02, levels[lv] + r, RACK_Z + dz]} r={r} m={m} />
-      ))}
-      {/* Vapour lines from the column tops down to the rack */}
-      {cols.map((c, i) => {
-        const top = colBase + c.h;
-        const out = c.x + (i === 2 ? -1 : 1) * (c.r + 0.07);
-        return (
-          <PipeRun
-            key={i}
-            pts={[
-              [c.x, top + c.r * 0.9 + 0.03, c.z],
-              [c.x, top + c.r + 0.1, c.z],
-              [out, top + c.r + 0.1, c.z],
-              [out, levels[1] + 0.05, c.z],
-              [out, levels[1] + 0.05, RACK_Z - 0.04],
-            ]}
-            r={0.018}
-            m={M.rust}
-          />
-        );
-      })}
-    </group>
-  );
-}
-
-/** The flare stack: a guyed steel mast with a flickering flame on top, a small fenced yard round its foot. */
-function Flare({ phase }: { phase: number }) {
-  const flame = useRef<THREE.Group>(null);
-  useFrame((state) => {
-    const t = state.clock.getElapsedTime() + phase;
-    const g = flame.current;
-    if (!g) return;
-    const k = 1 + Math.sin(t * 9) * 0.12 + Math.sin(t * 23 + 1) * 0.08;
-    g.scale.set(1 + Math.sin(t * 13) * 0.08, k, 1 + Math.cos(t * 11) * 0.08);
-  });
-  const { x, z, h } = FLARE;
-  const legs: Inst[] = [0, 1, 2].map((i) => {
-    const a = (i / 3) * Math.PI * 2 + 0.4;
-    return rod([x + Math.cos(a) * 0.09, Y0, z + Math.sin(a) * 0.09], [x, Y0 + h * 0.45, z], 0.012);
-  });
-  // Lattice bracing between the legs (a few rings).
-  const ring: Inst[] = [0.12, 0.25, 0.38].flatMap((f) => {
-    const rr = 0.09 * (1 - f / 0.45);
-    return [0, 1, 2].map((i) => {
-      const a = (i / 3) * Math.PI * 2 + 0.4, b = ((i + 1) / 3) * Math.PI * 2 + 0.4;
-      return rod([x + Math.cos(a) * rr, Y0 + h * f, z + Math.sin(a) * rr], [x + Math.cos(b) * rr, Y0 + h * f, z + Math.sin(b) * rr], 0.008);
-    });
-  });
-  const fx0 = x - 0.1, fx1 = x + 0.1, fz0 = z - 0.1, fz1 = z + 0.1;
-  return (
-    <group>
-      <Cyl p={[x, Y0 + 0.02, z]} r={0.05} h={0.04} m={M.slab} seg={8} />
-      <Cyl p={[x, Y0 + h / 2, z]} r={0.02} rTop={0.015} h={h} m={M.steel} seg={8} />
-      {[0.5, 0.75, 0.95].map((f) => (
-        <Cyl key={f} p={[x, Y0 + h * f, z]} r={0.028} h={0.012} m={M.dark} seg={8} />
-      ))}
-      <Batch items={[...legs, ...ring]} m={M.girder} />
-      <Cyl p={[x, Y0 + h + 0.02, z]} r={0.028} h={0.05} m={M.dark} seg={8} />
-      <group ref={flame} position={[x, Y0 + h + 0.05, z]}>
-        <mesh material={GLOW.flame} position={[0, 0.1, 0]}>
-          <coneGeometry args={[0.07, 0.22, 7]} />
-        </mesh>
-        <mesh material={GLOW.flameCore} position={[0, 0.06, 0]}>
-          <coneGeometry args={[0.035, 0.12, 6]} />
-        </mesh>
-      </group>
-      {/* Knock-out drum feeding the flare */}
-      <mesh material={M.tank} position={[x - 0.02, Y0 + 0.05, z + 0.3]} rotation={[0, 0, Math.PI / 2]} castShadow>
-        <capsuleGeometry args={[0.04, 0.08, 4, 8]} />
-      </mesh>
-      {/* Wire fence round the foot */}
-      {(
-        [
-          [fx0, fz0, fx1, fz0],
-          [fx1, fz0, fx1, fz1],
-          [fx1, fz1, fx0, fz1],
-          [fx0, fz1, fx0, fz0],
-        ] as const
-      ).map(([ax, az, bx, bz], i) => (
-        <group key={i}>
-          <Box p={[(ax + bx) / 2, Y0 + 0.06, (az + bz) / 2]} s={[Math.abs(bx - ax) + 0.004, 0.11, Math.abs(bz - az) + 0.004]} m={M.fence} />
-          <Box p={[ax, Y0 + 0.065, az]} s={[0.008, 0.13, 0.008]} m={M.steel} />
-        </group>
-      ))}
-    </group>
-  );
-}
-
-/** The refinery's feeds: from each column's foot to the manifold. */
-function ColumnFeeds({ units }: { units: number }) {
-  const cols = COLUMNS.slice(0, Math.max(1, Math.min(COLUMNS.length, units)));
-  return (
-    <group>
-      {cols.map((c, i) => (
-        <group key={i}>
-          <Pipe from={[c.x, MAN_Y, c.z + c.r + 0.01]} to={[c.x, MAN_Y, MAN_Z]} r={0.02} m={M.pipe} />
-          <Joint p={[c.x, MAN_Y, MAN_Z]} r={0.024} m={M.pipe} />
-          <Valve p={[c.x, MAN_Y, MAN_Z - 0.06]} axis="z" />
-        </group>
-      ))}
-    </group>
-  );
-}
-
 // --- Pump house ---------------------------------------------------------------------------------
-
-/** Triangular gable prism: width w (x), height h (y), depth d (z), base y=0. */
-function prismGeom(w: number, h: number, d: number): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, 0);
-  s.lineTo(w / 2, 0);
-  s.lineTo(0, h);
-  s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
-  g.translate(0, 0, -d / 2);
-  return g;
-}
 
 const PH = { x: 0.39, w: 0.34, hallZ0: -1.21, hallZ1: -0.86, h: 0.34, rise: 0.12, backZ0: -1.38, backH: 0.5 };
 
-function PumpHouse({ phase }: { phase: number }) {
+function PumpHouse({ phase, working }: { phase: number; working?: () => number }) {
+  const smoke = useRef<THREE.Group>(null);
+  const turned = useRef(phase);
   const fan = useRef<THREE.Group>(null);
-  const hallD = PH.hallZ1 - PH.hallZ0;
-  // Ridge along X: the gable prism spans the hall depth (Z) and is turned by 90°.
-  const gable = useMemo(() => prismGeom(hallD, PH.rise, PH.w), [hallD]);
-  const slope = Math.atan2(PH.rise, hallD / 2);
-  const panelW = Math.hypot(hallD / 2, PH.rise) + 0.04;
-  const hallZ = (PH.hallZ0 + PH.hallZ1) / 2;
-  const backD = PH.hallZ0 - PH.backZ0;
   const backZ = (PH.hallZ0 + PH.backZ0) / 2;
   const roofY = Y0 + PH.backH;
-  useFrame((state) => {
-    if (fan.current) fan.current.rotation.y = (state.clock.getElapsedTime() + phase) * 4;
+  useFrame((_, dt) => {
+    const on = (working?.() ?? 1) > 0.08;
+    if (on) turned.current += Math.min(dt, 0.1) * 4;
+    if (fan.current) fan.current.rotation.y = turned.current;
+    if (smoke.current) smoke.current.visible = on;
   });
   return (
     <group>
-      {/* Gabled hall */}
-      <Box p={[PH.x, Y0 + PH.h / 2, hallZ]} s={[PH.w, PH.h, hallD]} m={M.wall} cast />
-      <Box p={[PH.x, Y0 + 0.025, hallZ]} s={[PH.w + 0.015, 0.05, hallD + 0.015]} m={M.wallDark} />
-      {/* Symmetric gable roof, ridge along X, small overhang, roof ribs */}
-      <group position={[PH.x, Y0 + PH.h, hallZ]} rotation={[0, Math.PI / 2, 0]}>
-        <mesh geometry={gable} material={M.wall} castShadow />
-        {[-1, 1].map((side) => (
-          <group key={side} position={[(side * hallD) / 4, PH.rise / 2 + 0.012, 0]} rotation={[0, 0, -side * slope]}>
-            <Box p={[0, 0, 0]} s={[panelW, 0.022, PH.w + 0.05]} m={M.roof} cast />
-            {[-0.1, 0, 0.1].map((rz) => (
-              <Box key={rz} p={[0, 0.013, rz]} s={[panelW, 0.006, 0.014]} m={M.roofRib} />
-            ))}
-          </group>
-        ))}
-        <Box p={[0, PH.rise + 0.022, 0]} s={[0.03, 0.025, PH.w + 0.05]} m={M.wallDark} />
-      </group>
-      {/* Front: door + windows; side windows */}
-      <Box p={[PH.x - 0.06, Y0 + 0.11, PH.hallZ1 + 0.004]} s={[0.1, 0.2, 0.008]} m={M.door} />
-      <Box p={[PH.x + 0.09, Y0 + 0.2, PH.hallZ1 + 0.004]} s={[0.08, 0.07, 0.008]} m={M.glass} />
-      {[-1.14, -0.96].map((z) => (
-        <Box key={z} p={[PH.x - PH.w / 2 - 0.004, Y0 + 0.22, z]} s={[0.008, 0.07, 0.1]} m={M.glass} />
-      ))}
-      {/* Taller back block with flat roof, roof fan and chimney */}
-      <Box p={[PH.x, Y0 + PH.backH / 2, backZ]} s={[PH.w, PH.backH, backD]} m={M.wallBack} cast />
-      <Box p={[PH.x, roofY + 0.012, backZ]} s={[PH.w + 0.02, 0.024, backD + 0.02]} m={M.roof} cast />
-      {/* Back face: louvred vent (frame + slats), door, barrels */}
-      <Box p={[PH.x + 0.07, Y0 + 0.3, PH.backZ0 - 0.004]} s={[0.13, 0.11, 0.008]} m={M.wallDark} />
-      {[-0.03, 0, 0.03].map((dy) => (
-        <Box key={dy} p={[PH.x + 0.07, Y0 + 0.3 + dy, PH.backZ0 - 0.01]} s={[0.12, 0.012, 0.012]} m={M.steel} />
-      ))}
-      <Box p={[PH.x - 0.08, Y0 + 0.11, PH.backZ0 - 0.004]} s={[0.09, 0.2, 0.008]} m={M.door} />
+      <Parts g={houseGeoms()} />
       <Barrel x={PH.x + 0.03} z={PH.backZ0 - 0.045} />
       <Barrel x={PH.x + 0.1} z={PH.backZ0 - 0.045} m={M.rust} />
-      <Box p={[PH.x - PH.w / 2 - 0.004, Y0 + 0.12, backZ]} s={[0.008, 0.2, 0.09]} m={M.door} />
       <Box p={[PH.x - 0.06, roofY + 0.08, backZ]} s={[0.16, 0.12, 0.16]} m={M.steel} cast />
       <Cyl p={[PH.x - 0.06, roofY + 0.145, backZ]} r={0.065} h={0.012} m={M.dark} seg={12} />
       <group ref={fan} name="fan" position={[PH.x - 0.06, roofY + 0.155, backZ]}>
         <Box p={[0, 0, 0]} s={[0.11, 0.006, 0.02]} m={M.pipe} />
         <Box p={[0, 0, 0]} s={[0.02, 0.006, 0.11]} m={M.pipe} />
       </group>
-      <Cyl p={[PH.x + 0.1, roofY + 0.27, PH.backZ0 + 0.06]} r={0.035} h={0.52} m={M.brick} seg={10} />
-      <Cyl p={[PH.x + 0.1, roofY + 0.54, PH.backZ0 + 0.06]} r={0.044} h={0.03} m={M.dark} seg={10} />
-      <Steam origin={[PH.x + 0.1, roofY + 0.57, PH.backZ0 + 0.06]} count={5} rise={0.9} spread={0.14} size={0.065} color="#cfcfcf" phase={phase} />
+      <group ref={smoke}>
+        <Steam origin={[PH.x + 0.1, roofY + 0.57, PH.backZ0 + 0.06]} count={5} rise={0.9} spread={0.14} size={0.065} color="#cfcfcf" phase={phase} />
+      </group>
     </group>
   );
 }
@@ -1155,10 +734,10 @@ function DepotFeeds() {
 const MAN_Z = -0.12; // manifold in front of the bund
 const MAN_Y = 0.18;
 
-function Piping({ truck, refinery = 0 }: { truck: TruckLayout; refinery?: number }) {
+function Piping({ truck, refinery }: { truck: TruckLayout; refinery: boolean }) {
   return (
     <group>
-      {refinery > 0 ? <ColumnFeeds units={refinery} /> : <DepotFeeds />}
+      {!refinery && <DepotFeeds />}
       {/* Manifold along X: to the rail gantry (left) and the pump house (right) */}
       {/* One run: gantry top → riser → manifold → pump house */}
       <PipeRun
@@ -1596,7 +1175,7 @@ function TruckLane({ truck, phase, status }: { truck: TruckLayout; phase: number
       <group ref={exit} name="exitBarrier" position={[STUB.c + STUB.h + 0.03, 0.17, -1.4]}>
         <Barrier dir={-1} len={STUB.h + 0.01} />
       </group>
-      <GateHouse />
+      
       {/* Blue "oil depot / trucks this way" sign */}
       <Box p={[STUB.c - STUB.h - 0.08, 0.2, -1.46]} s={[0.012, 0.2, 0.012]} m={M.steel} />
       <Box p={[STUB.c - STUB.h - 0.08, 0.28, -1.468]} s={[0.08, 0.08, 0.01]} m={M.blue} cast />
@@ -1626,65 +1205,65 @@ function Barrier({ dir, len = 0.8 }: { dir: 1 | -1; len?: number }) {
 }
 
 /** Small gatehouse left of the IN lane: lit window toward the lane, flat roof. */
-function GateHouse() {
-  const x = 0.66;
-  const z = -1.12;
-  return (
-    <group>
-      <Box p={[x, Y0 + 0.09, z]} s={[0.13, 0.18, 0.16]} m={M.office} cast />
-      <Box p={[x, Y0 + 0.19, z]} s={[0.16, 0.02, 0.19]} m={M.roof} cast />
-      <mesh material={GLOW.window} position={[x + 0.066, Y0 + 0.12, z]}>
-        <boxGeometry args={[0.004, 0.06, 0.1]} />
-      </mesh>
-      <Box p={[x, Y0 + 0.08, z + 0.081]} s={[0.05, 0.14, 0.004]} m={M.door} />
-    </group>
-  );
-}
-
 // --- Office --------------------------------------------------------------------------------
 
 const OF = { x: -0.15, z: 0.95, w: 0.46, d: 0.36, h1: 0.2, h2: 0.19 };
 
-function Office() {
-  const { x, z, w, d, h1, h2 } = OF;
-  const top = Y0 + h1 + h2;
-  const fz = z + d / 2 + 0.004;
-  const rx = x + w / 2 + 0.004;
-  const lx = x - w / 2 - 0.004;
-  return (
-    <group>
-      <Box p={[x, Y0 + h1 / 2, z]} s={[w, h1, d]} m={M.office} cast />
-      <Box p={[x, Y0 + h1 + h2 / 2, z]} s={[w, h2, d]} m={M.office} cast />
-      <Box p={[x, Y0 + h1, z]} s={[w + 0.012, 0.016, d + 0.012]} m={M.slab} />
-      {/* Flat roof with parapet, AC unit and antenna */}
-      <Box p={[x, top + 0.02, z]} s={[w + 0.02, 0.04, d + 0.02]} m={M.slab} cast />
-      <Box p={[x, top + 0.041, z]} s={[w - 0.03, 0.004, d - 0.03]} m={M.joint} />
-      <Box p={[x + 0.1, top + 0.08, z - 0.05]} s={[0.1, 0.07, 0.08]} m={M.steel} cast />
-      <Cyl p={[x + 0.1, top + 0.116, z - 0.05]} r={0.025} h={0.004} m={M.dark} seg={10} />
-      <Box p={[x - 0.15, top + 0.12, z - 0.1]} s={[0.008, 0.16, 0.008]} m={M.steel} />
-      {/* Front: door with canopy, lit windows on both floors */}
-      <Box p={[x + 0.12, Y0 + 0.08, fz]} s={[0.08, 0.16, 0.008]} m={M.glass} />
-      <Box p={[x + 0.12, Y0 + 0.175, fz + 0.03]} s={[0.13, 0.012, 0.07]} m={M.wallDark} cast />
-      {[-0.15, -0.03].map((wx) => (
-        <Box key={wx} p={[x + wx, Y0 + 0.11, fz]} s={[0.08, 0.07, 0.008]} m={GLOW.window} />
-      ))}
-      {[-0.15, -0.03, 0.09, 0.19].map((wx, i) => (
-        <Box key={wx} p={[x + wx, Y0 + h1 + 0.095, fz]} s={[0.07, 0.07, 0.008]} m={i === 2 ? M.glass : GLOW.window} />
-      ))}
-      {/* Side and back windows */}
-      {[-0.08, 0.08].map((wz) => (
-        <group key={wz}>
-          <Box p={[rx, Y0 + 0.11, z + wz]} s={[0.008, 0.07, 0.08]} m={M.glass} />
-          <Box p={[rx, Y0 + h1 + 0.095, z + wz]} s={[0.008, 0.07, 0.08]} m={GLOW.window} />
-          <Box p={[lx, Y0 + h1 + 0.095, z + wz]} s={[0.008, 0.07, 0.08]} m={wz < 0 ? GLOW.window : M.glass} />
-        </group>
-      ))}
-      {[-0.12, 0.12].map((wx) => (
-        <Box key={wx} p={[x + wx, Y0 + h1 + 0.095, z - d / 2 - 0.004]} s={[0.08, 0.07, 0.008]} m={M.glass} />
-      ))}
-      <Box p={[lx, Y0 + 0.09, z]} s={[0.008, 0.16, 0.07]} m={M.door} />
-    </group>
-  );
+let houseCache: Geoms | null = null;
+/** The brick buildings: pump house (its fan and smoke: PumpHouse), gatehouse, office. */
+function houseGeoms(): Geoms {
+  if (houseCache) return houseCache;
+  const k = new Kit();
+  // Pump house: a gabled hall and the taller boiler block behind it, a banded chimney.
+  const hz = (PH.hallZ0 + PH.hallZ1) / 2, hd = PH.hallZ1 - PH.hallZ0, bz = (PH.hallZ0 + PH.backZ0) / 2, bd = PH.hallZ0 - PH.backZ0;
+  gable(k, PH.x, Y0, hz, [PH.w, PH.h, hd], PH.rise, { wall: C.brick, foot: C.brickDark, roof: C.teal, rib: C.tealDark }, 0.025);
+  k.box(C.cream, [PH.x, Y0 + PH.h - 0.008, hz], [PH.w + 0.016, 0.018, hd + 0.016]);
+  k.box(C.cream, [PH.x - 0.06, Y0 + 0.11, PH.hallZ1 + 0.003], [0.125, 0.225, 0.01]);
+  k.box(C.tealDark, [PH.x - 0.06, Y0 + 0.105, PH.hallZ1 + 0.007], [0.1, 0.205, 0.01]);
+  gridWindow(k, [PH.x + 0.09, Y0 + 0.2, PH.hallZ1], 0.09, 0.12, 'z+', 1, 2, 3);
+  for (const z of [-1.13, -0.95]) gridWindow(k, [PH.x - PH.w / 2, Y0 + 0.21, z], 0.1, 0.13, 'x-', 2 + z, 2, 3);
+  k.wall(C.brick, PH.x, Y0, bz, [PH.w, PH.backH, bd]);
+  for (const sx of [-1, 1]) k.wall(C.brickDark, PH.x + (sx * PH.w) / 2, Y0, PH.backZ0, [0.03, PH.backH, 0.03]);
+  k.box(C.cream, [PH.x, Y0 + PH.backH + 0.008, bz], [PH.w + 0.03, 0.024, bd + 0.03]);
+  k.box(C.roof, [PH.x, Y0 + PH.backH + 0.02, bz], [PH.w - 0.01, 0.008, bd - 0.01]);
+  gridWindow(k, [PH.x + 0.07, Y0 + 0.32, PH.backZ0], 0.13, 0.13, 'z-', 6, 3, 3);
+  k.box(C.tealDark, [PH.x - 0.08, Y0 + 0.11, PH.backZ0 - 0.004], [0.09, 0.2, 0.01]);
+  k.box(C.tealDark, [PH.x - PH.w / 2 - 0.004, Y0 + 0.12, bz], [0.01, 0.2, 0.09]);
+  const cx = PH.x + 0.1, cz = PH.backZ0 + 0.06, cy = Y0 + PH.backH + 0.01;
+  k.cyl(C.brick, [cx, cy, cz], 0.032, 0.042, 0.52, 14);
+  for (const u of [0.3, 0.42]) k.cyl(C.cream, [cx, cy + u, cz], 0.039, 0.039, 0.035, 14);
+  k.cyl(C.brickDark, [cx, cy + 0.51, cz], 0.044, 0.036, 0.03, 14);
+  // Gatehouse.
+  const gx = 0.66, gz = -1.12;
+  k.wall(C.brick, gx, Y0, gz, [0.13, 0.18, 0.16]);
+  k.as('glow', () => k.box(C.window, [gx + 0.066, Y0 + 0.12, gz], [0.006, 0.06, 0.12]));
+  k.box(C.tealDark, [gx, Y0 + 0.08, gz + 0.081], [0.05, 0.14, 0.006]);
+  k.box(C.teal, [gx, Y0 + 0.188, gz], [0.17, 0.018, 0.2]);
+  // Office: two floors, a flat roof with a green corner.
+  const { x, z, w, d, h1, h2 } = OF, top = Y0 + h1 + h2;
+  k.wall(C.brick, x, Y0, z, [w, h1 + h2, d]);
+  k.box(C.brickDark, [x, Y0 + 0.02, z], [w + 0.016, 0.04, d + 0.016]);
+  for (const y of [Y0 + h1, top + 0.012]) k.box(C.cream, [x, y, z], [w + 0.03, 0.024, d + 0.03]);
+  k.box(C.roof, [x, top + 0.024, z], [w - 0.02, 0.008, d - 0.02]);
+  gridWindow(k, [x - 0.09, Y0 + 0.11, z + d / 2], 0.2, 0.09, 'z+', 11, 4, 2);
+  gridWindow(k, [x, Y0 + h1 + 0.1, z + d / 2], 0.38, 0.09, 'z+', 12, 6, 2);
+  gridWindow(k, [x, Y0 + h1 + 0.1, z - d / 2], 0.34, 0.09, 'z-', 13, 5, 2);
+  for (const s of [-1, 1] as const) {
+    gridWindow(k, [x + (s * w) / 2, Y0 + h1 + 0.1, z], 0.26, 0.09, s > 0 ? 'x+' : 'x-', 14 + s, 4, 2);
+    if (s > 0) gridWindow(k, [x + w / 2, Y0 + 0.11, z], 0.26, 0.09, 'x+', 17, 4, 2);
+  }
+  k.as('glow', () => k.box(C.window, [x + 0.13, Y0 + 0.085, z + d / 2 + 0.004], [0.09, 0.15, 0.01]));
+  k.box(C.tealDark, [x + 0.13, Y0 + 0.085, z + d / 2 + 0.01], [0.007, 0.15, 0.005]);
+  k.box(C.teal, [x + 0.13, Y0 + 0.178, z + d / 2 + 0.035], [0.15, 0.012, 0.085], [0.15, 0, 0]);
+  k.box(C.tealDark, [x - w / 2 - 0.004, Y0 + 0.09, z], [0.01, 0.16, 0.07]);
+  k.box(C.leaf, [x - 0.13, top + 0.032, z + 0.08], [0.15, 0.016, 0.14]);
+  tree(k, x - 0.14, top + 0.036, z + 0.08, 0.11, false, 3);
+  k.as('metal', () => {
+    k.box(C.pipe, [x + 0.1, top + 0.06, z - 0.05], [0.1, 0.07, 0.08]);
+    k.cyl(C.dark, [x + 0.1, top + 0.095, z - 0.05], 0.027, 0.027, 0.006, 10);
+    k.bar(C.steel, [x - 0.15, top, z - 0.12], [x - 0.15, top + 0.2, z - 0.12], 0.008);
+  });
+  return (houseCache = k.build());
 }
 
 // --- Yard props: transformers, crates, barrels, barriers, fence ----------------------------------
@@ -1737,7 +1316,8 @@ const FENCE_POSTS: Inst[] = Array.from({ length: 6 }, (_, i) => ({
   s: [0.014, 0.18, 0.014] as V3,
 }));
 
-function Yard() {
+/** The oil depot's things in front of the bund and by the office. */
+function YardGoods() {
   return (
     <group>
       <Transformer x={-0.7} z={0.4} />
@@ -1747,6 +1327,22 @@ function Yard() {
       <Crate p={[0.01, Y0 + 0.02, 0.1]} s={0.08} />
       <Crate p={[0.09, Y0 + 0.02, 0.1]} s={0.07} m={M.crateDark} />
       <Crate p={[0.03, Y0 + 0.1, 0.1]} s={0.065} />
+      <Barrel x={-0.48} z={1.25} />
+      <Barrel x={-0.41} z={1.27} />
+      <Barrel x={-0.45} z={1.33} m={M.rust} />
+      {/* Crates behind the office */}
+      <Crate p={[-0.62, Y0, 1.1]} s={0.1} />
+      <Crate p={[-0.6, Y0 + 0.1, 1.1]} s={0.07} m={M.crateDark} />
+      <Box p={[-0.75, Y0 + 0.01, 1.2]} s={[0.14, 0.02, 0.12]} m={M.pallet} />
+    </group>
+  );
+}
+
+function Yard({ refinery }: { refinery: boolean }) {
+  return (
+    <group>
+      {/* (In the refinery its tanks and gas sphere stand here.) */}
+      {!refinery && <YardGoods />}
       <Box p={[0.25, Y0 + 0.01, 0.12]} s={[0.14, 0.02, 0.12]} m={M.pallet} />
       <Box p={[0.25, Y0 + 0.03, 0.12]} s={[0.14, 0.02, 0.12]} m={M.pallet} />
       <Box p={[0.25, Y0 + 0.05, 0.12]} s={[0.14, 0.02, 0.12]} m={M.pallet} />
@@ -1754,16 +1350,9 @@ function Yard() {
       <Crate p={[-1.06, 0.2, -1.05]} s={0.09} />
       <Crate p={[-1.06, 0.2, -0.96]} s={0.07} m={M.crateDark} />
       {/* Barrels near the office and by the lane */}
-      <Barrel x={-0.48} z={1.25} />
-      <Barrel x={-0.41} z={1.27} />
-      <Barrel x={-0.45} z={1.33} m={M.rust} />
       <Barrel x={0.38} z={1.3} />
       <Barrel x={0.45} z={1.33} m={M.rust} />
       <Barrel x={0.42} z={1.24} />
-      {/* Crates behind the office */}
-      <Crate p={[-0.62, Y0, 1.1]} s={0.1} />
-      <Crate p={[-0.6, Y0 + 0.1, 1.1]} s={0.07} m={M.crateDark} />
-      <Box p={[-0.75, Y0 + 0.01, 1.2]} s={[0.14, 0.02, 0.12]} m={M.pallet} />
       {/* Jersey barriers (yellow, black stripes instanced) */}
       {JERSEY.map(([x, z]) => (
         <Box key={`${x}${z}`} p={[x, Y0 + 0.035, z]} s={[0.06, 0.07, 0.22]} m={M.yellow} cast />

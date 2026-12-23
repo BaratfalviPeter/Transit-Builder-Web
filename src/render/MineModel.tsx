@@ -1,1090 +1,479 @@
 /**
- * MineModel — a deep, stepped open-pit mine on a 3×3-cell lot, after the
- * reference art, in the same style as the other industries (slate-blue steel
- * buildings, rust/grey pipes, yellow rails, concrete deck).
+ * MineModel — the coal mine (bánya) on a 3×3-cell lot, 2nd version (modelKit).
  *
- * Built in CELL UNITS, scaled by `cellSize`. Y=0 is the surrounding ground
- * level. The terrain under the lot is cut out (TerrainSurface renders mine lots
- * as a hole), so this model goes BELOW ground: a solid rock block whose top is
- * a concrete deck at Y=0 and whose middle is a quarry pit stepping down to
- * Y=-DEPTH. The rock block is inset a hair from the lot edge so it never
- * z-fights with the neighbouring terrain walls lining the hole.
+ *   an open pit whose haul road winds down past black coal seams, dump trucks
+ *   on it, an excavator at the bottom → the crusher at the rim → a gallery up
+ *   to the washery → three loading silos and the coal heap. Behind: the brick
+ *   winding house and the red headframe with its turning wheels.
  *
- * Layout (−Z = back, +Z = front, +X = right):
- *   - centre/front: the pit — 4 rock terraces in alternating strata colours,
- *     ladders, timber-framed tunnel portals (warm glow), boulders, a cart track
- *     on the pit floor with an ore cart running into the tunnel;
- *   - left: raised rock platform with a yellow luffing lattice crane on a dark
- *     steel tower; its clamshell grab dives into the pit, scoops ore, swings
- *     and dumps it into a hopper on the platform; crates and barrels;
- *   - back: two slate gabled buildings with glowing windows;
- *   - back-right: two tall dark-blue silos with ladders and a top gantry;
- *   - right: a processing house on steel stilts with a chute, grey tanks, a
- *     crusher building with big rust/grey pipes plunging into the pit;
- *   - front: an inclined steel conveyor from the pit floor up to an ore pile,
- *     a cart track with shuttling ore carts, crates, barrels, yellow rails.
- *
- * Performance: shared module materials; no lights (glow is emissive).
- * Animations: crane cycle, conveyor stones, pit + yard carts,
- * dust puffs. `phase` desyncs multiple mines.
+ * Built in CELL UNITS, scaled by `cellSize`. Y = 0 is the ground; the terrain
+ * under the lot is cut out (TerrainSurface: a mine lot is a hole), the pit goes
+ * down to −PIT.depth. −Z = back, +Z = front, +X = right.
  */
 
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { BOX, Box, Elbow, Pipe, Steam } from './PowerPlantModel';
-import { patchCloudShadows } from './cloudShadows';
-
-type V3 = [number, number, number];
+import { coalHeap, Kit, Parts, rnd, type Geoms, type V3 } from './modelKit';
+import { barrel, C, crate, gable, gridWindow, lamp, mast, person, railing, tree } from './modelParts';
+import { Steam } from './PowerPlantModel';
 
 export interface MineModelProps {
   position?: V3;
   scale?: number;
   rotationY?: number;
+  /** Animation time offset (seconds). */
   phase?: number;
 }
 
-// --- Materials -------------------------------------------------------------------
+const RED = '#b5402f', RED_D = '#8c3126', BRICK = '#a9583f', BRICK_D = '#84412f', ROOF = '#4d535c', RIB = '#41464e', COAL = '#26272c';
+const DIRT = '#b79a70', ROAD = '#a58961';
+/** The deck's top. */
+const Y = 0.03;
+/** Lot half-size: a hair in from the terrain's walls round the hole. */
+const E = 1.49;
 
-const std = (
-  color: string,
-  extra: Partial<THREE.MeshStandardMaterialParameters> = {},
-) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...extra });
+// ---------------------------------------------------------------- the pit
 
-const M = {
-  deck: std('#d8d2c6', { roughness: 0.95 }),
-  curb: std('#ece6da', { roughness: 0.95 }),
-  rockA: std('#6e655b', { roughness: 1, flatShading: true }),
-  rockB: std('#5c5650', { roughness: 1, flatShading: true }),
-  rockC: std('#7d7266', { roughness: 1, flatShading: true }),
-  pitFloor: std('#4a4540', { roughness: 1 }),
-  boulder: std('#77706a', { roughness: 1, flatShading: true }),
-  ore: std('#6b5a4c', { roughness: 1, flatShading: true }),
-  hall: std('#3f4655'),
-  hallDark: std('#2f3540'),
-  roof: std('#5a5c61', { roughness: 0.8, metalness: 0.15 }),
-  window: new THREE.MeshBasicMaterial({ color: '#ffd36b', toneMapped: false }),
-  tunnel: new THREE.MeshBasicMaterial({ color: '#140d07' }),
-  glow: new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false }),
-  door: std('#8a3f26'),
-  silo: std('#3d4a5e', { roughness: 0.7, metalness: 0.2, flatShading: true }),
-  rust: std('#8f4a2f', { roughness: 0.6, metalness: 0.25 }),
-  rustDark: std('#6a3420', { roughness: 0.7, metalness: 0.3 }),
-  pipeGrey: std('#8f959c', { roughness: 0.5, metalness: 0.35 }),
-  valveRed: std('#c23a2b', { roughness: 0.5 }),
-  steel: std('#7d828b', { roughness: 0.5, metalness: 0.5 }),
-  frame: std('#2f333a', { roughness: 0.6, metalness: 0.4 }),
-  tank: std('#9a9ea4', { roughness: 0.55, metalness: 0.35 }),
-  belt: std('#26282c'),
-  yellow: std('#e8b82e', { roughness: 0.5 }),
-  wood: std('#6e4a2a'),
-  crate: std('#a8794a'),
-  crateDark: std('#7d5634'),
-  barrelBlue: std('#3f5a78', { roughness: 0.6 }),
-  barrelRust: std('#9a4a2e', { roughness: 0.6 }),
-  cable: std('#1d1f23'),
-  glass: std('#3d4a55', { roughness: 0.3 }),
-};
-Object.values(M).forEach((m) => patchCloudShadows(m));
+/** Centre, rim radius; the road: width, shrink of its radius and drop per turn, turns; its way in from the deck (segments). */
+const PIT = { x: -0.45, z: 0.44, r: 0.93, road: 0.14, shrink: 0.215, drop: 0.38, turns: 2.5, a0: 0.95 };
+const N = 48;
+const WAY_IN = 9;
+const END = PIT.turns * N;
+const FLOOR = Y - PIT.drop * PIT.turns;
+/** The road's inner edge, height and angle at segment s (0 = the rim, END = the floor). */
+const roadIn = (s: number) => PIT.r - PIT.road - (PIT.shrink * s) / N;
+const roadY = (s: number) => Y - (PIT.drop * Math.max(0, s)) / N;
+const angle = (s: number) => PIT.a0 + (s / N) * Math.PI * 2;
+const inPit = (r: number, a: number, y: number): V3 => [PIT.x + Math.cos(a) * r, y, PIT.z + Math.sin(a) * r];
 
-const STONE = new THREE.IcosahedronGeometry(1, 0);
+/** Rock layers: the lower edge of each, its colour (black: the coal seams). */
+const LAYERS: Array<[number, string]> = [
+  [-0.09, '#8d6f48'], [-0.2, '#b58f5f'], [-0.29, COAL], [-0.42, '#9a8468'], [-0.53, '#7f7263'], [-0.65, COAL], [-0.8, '#8a8178'], [-2, '#5d5852'],
+];
 
-// --- Layout --------------------------------------------------------------------------
-
-/** Rock block inset from the lot edge (avoids z-fighting with terrain walls). */
-const EDGE = 1.49;
-/** Bottom of the rock block (the terrain hole floor is a bit lower). */
-const BOTTOM = -1.42;
-/** Pit opening in the deck, depth and terraces. */
-const PIT = { x0: -0.72, x1: 0.62, z0: -0.72, z1: 0.95 };
-const DEPTH = 1.0;
-const STEPS = 3;
-const STEP_IN = 0.15;
-const STEP_H = DEPTH / (STEPS + 1);
-const FLOOR = -DEPTH;
-/** Raised rock platform on the left (crane). */
-const PLAT = { x0: -EDGE, x1: -0.78, z0: -1.42, z1: 0.95, top: 0.32 };
-
-/** Surface height (lot units) at a point — for trestle feet and props. */
-function groundY(x: number, z: number): number {
-  if (x >= PLAT.x0 && x <= PLAT.x1 && z >= PLAT.z0 && z <= PLAT.z1) return PLAT.top;
-  const dx = Math.min(x - PIT.x0, PIT.x1 - x);
-  const dz = Math.min(z - PIT.z0, PIT.z1 - z);
-  if (dx <= 0 || dz <= 0) return 0;
-  const k = Math.floor(Math.min(dx, dz) / STEP_IN);
-  return k >= STEPS ? FLOOR : -(k + 1) * STEP_H;
+function pit(k: Kit): void {
+  const tris = new Map<string, number[]>();
+  // Faces up / to the pit's axis: a, b at segment i, c, d at i + 1.
+  const quad = (color: string, a: V3, b: V3, c: V3, d: V3) => {
+    const v = tris.get(color) ?? [];
+    tris.set(color, v);
+    v.push(...a, ...b, ...c, ...b, ...d, ...c);
+  };
+  /** The rock face between two edges (top, foot: radius and height at i and i + 1), in layers. */
+  const face = (i: number, r1: [number, number], y1: [number, number], r0: [number, number], y0: [number, number]) => {
+    let from = 1;
+    for (const [low, color] of LAYERS) {
+      const at = (e: 0 | 1, y: number): V3 => {
+        const c = Math.min(y1[e], Math.max(y0[e], y));
+        const u = (c - y0[e]) / Math.max(1e-6, y1[e] - y0[e]);
+        const rough = u > 0.02 && u < 0.98 ? (rnd((((i + e) % N) + N) * 3.1 + low * 40 + (y === low ? 0 : 7)) - 0.5) * 0.022 : 0;
+        return inPit(r0[e] + (r1[e] - r0[e]) * u + rough, angle(i + e), c);
+      };
+      const a = at(0, from), b = at(0, low), c = at(1, from), d = at(1, low);
+      if (a[1] - b[1] > 1e-5 || c[1] - d[1] > 1e-5) quad(color, a, b, c, d);
+      from = low;
+    }
+  };
+  // The face's top edge over segment i: the rim, the way in, then the road a turn above.
+  const topR = (i: number) => (i < N - WAY_IN ? PIT.r : i < N ? PIT.r - (PIT.road * (i - (N - WAY_IN))) / WAY_IN : roadIn(i - N));
+  for (let i = 0; i < END; i++) {
+    const out: [number, number] = [roadIn(i) + PIT.road, roadIn(i + 1) + PIT.road];
+    face(i, [topR(i), topR(i + 1)], [roadY(i - N), roadY(i + 1 - N)], out, [roadY(i), roadY(i + 1)]);
+    const y0 = roadY(i), y1 = roadY(i + 1), a0 = angle(i), a1 = angle(i + 1);
+    quad(ROAD, inPit(out[0], a0, y0), inPit(roadIn(i), a0, y0), inPit(out[1], a1, y1), inPit(roadIn(i + 1), a1, y1));
+  }
+  // The way in: a strip of the deck reaching over the lower road.
+  for (let i = -WAY_IN; i < 0; i++) {
+    const r = (j: number) => PIT.r - (PIT.road * (j + WAY_IN)) / WAY_IN;
+    quad(ROAD, inPit(PIT.r, angle(i), Y), inPit(r(i), angle(i), Y), inPit(PIT.r, angle(i + 1), Y), inPit(r(i + 1), angle(i + 1), Y));
+  }
+  // The last turn's inner face, the floor.
+  const foot = (i: number) => roadIn(i) - 0.07 * ((roadY(i) - FLOOR) / PIT.drop);
+  for (let i = END - N; i < END; i++) {
+    face(i, [roadIn(i), roadIn(i + 1)], [roadY(i), roadY(i + 1)], [foot(i), foot(i + 1)], [FLOOR, FLOOR]);
+    quad(i % 3 ? COAL : '#33343a', inPit(foot(i), angle(i), FLOOR), inPit(0, 0, FLOOR), inPit(foot(i + 1), angle(i + 1), FLOOR), inPit(0, 0, FLOOR));
+  }
+  // The floor's step where the road runs onto it.
+  quad(COAL, inPit(roadIn(END - N), angle(END), roadY(END - N)), inPit(roadIn(END - N), angle(END), FLOOR), inPit(roadIn(END), angle(END), roadY(END - N)), inPit(roadIn(END), angle(END), FLOOR));
+  for (const [color, v] of tris) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.computeVertexNormals();
+    let n = 0;
+    k.add(g, color, undefined, () => 0.9 + rnd(Math.floor(n++ / 6) * 1.7) * 0.2);
+  }
+  // Marker posts along the road's open edge, boulders at the faces' feet.
+  for (let i = 2; i < END - 6; i += 4) {
+    const [x, y, z] = inPit(roadIn(i) + 0.008, angle(i), roadY(i));
+    k.box(i % 8 === 2 ? C.white : RED, [x, y + 0.014, z], [0.009, 0.032, 0.009]);
+  }
+  for (let i = 0; i < 46; i++) {
+    const s = rnd(i) * (END - 4), r = 0.01 + rnd(i + 50) * 0.013;
+    const [x, y, z] = inPit(roadIn(s) + PIT.road - 0.006, angle(s), roadY(s));
+    k.add(new THREE.IcosahedronGeometry(r, 0).rotateY(i).translate(x, y + r * 0.4, z), i % 3 ? '#8b7a63' : COAL);
+  }
 }
 
-const STRATA = [M.rockA, M.rockB, M.rockC, M.rockB];
-
-// --- Helpers ---------------------------------------------------------------------------
-
-function Rod({ from, to, w = 0.015, m }: { from: V3; to: V3; w?: number; m: THREE.Material }) {
-  const { pos, quat, len } = useMemo(() => {
-    const a = new THREE.Vector3(...from);
-    const b = new THREE.Vector3(...to);
-    const d = b.clone().sub(a);
-    const len = d.length();
-    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-    return { pos: a.add(b).multiplyScalar(0.5), quat, len };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from.join(','), to.join(',')]);
-  return <mesh geometry={BOX} material={m} position={pos} quaternion={quat} scale={[w, len, w]} castShadow />;
+function deck(k: Kit): void {
+  const shape = new THREE.Shape([new THREE.Vector2(-E, -E), new THREE.Vector2(E, -E), new THREE.Vector2(E, E), new THREE.Vector2(-E, E)]);
+  const circle = (r: number) => new THREE.Path(Array.from({ length: N }, (_, i) => new THREE.Vector2(PIT.x + Math.cos(angle(i)) * r, -(PIT.z + Math.sin(angle(i)) * r))));
+  shape.holes.push(circle(PIT.r));
+  k.add(new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, Y - 0.06, 0), C.slab);
+  // Trodden earth round the pit and up to the crusher.
+  const earth = new THREE.Shape(Array.from({ length: N }, (_, i) => {
+    const r = Math.min(PIT.r + 0.085 + rnd(i) * 0.035, 1.02);
+    return new THREE.Vector2(PIT.x + Math.cos(angle(i)) * r, -(PIT.z + Math.sin(angle(i)) * r));
+  }));
+  earth.holes.push(circle(PIT.r));
+  k.add(new THREE.ShapeGeometry(earth).rotateX(-Math.PI / 2).translate(0, Y + 0.004, 0), DIRT);
+  k.box(DIRT, [0.63, Y + 0.001, 0.3], [0.32, 0.008, 0.42]);
+  k.box(C.asphalt, [1.02, Y + 0.002, 1.2], [0.84, 0.01, 0.44]);
+  for (let i = -2; i <= 2; i++) if (i > 0) k.box(C.joint, [i * 0.5, Y, 0], [0.012, 0.004, 2.9]);
+  k.box(C.joint, [0, Y, -0.98], [2.9, 0.004, 0.012]);
+  k.box(C.joint, [1.02, Y, -0.45], [0.9, 0.004, 0.012]);
+  for (const [x, z, w, d] of [[0, -1.46, 2.98, 0.06], [-1.46, 0, 0.06, 2.86], [1.46, 0, 0.06, 2.86], [-0.42, 1.46, 2.0, 0.06], [1.42, 1.46, 0.14, 0.06]]) k.box(C.curb, [x, Y + 0.025, z], [w, 0.07, d]);
+  // Fence round the pit, open where the trucks come in.
+  const pts: V3[] = [];
+  for (let i = 2; i <= N - WAY_IN - 3; i++) pts.push(inPit(PIT.r + 0.028, angle(i), Y));
+  for (let i = 0; i + 2 < pts.length; i += 2) railing(k, [pts[i], pts[i + 2]], 0.065);
 }
 
-function Railing({ from, to, y }: { from: [number, number]; to: [number, number]; y: number }) {
-  const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const posts = Math.max(2, Math.round(len / 0.22) + 1);
+// ---------------------------------------------------------------- buildings
+
+const HEAD = { x: -0.28, z: -1.0, h: 1.3 };
+const HOUSE = { x: -1.05, z: -1.03, w: 0.62, d: 0.56, h: 0.42 };
+const WASH = { x: 0.92, z: -0.98, w: 0.8, d: 0.72, h: 0.78 };
+const SILO = { x: 1.2, z: [-0.16, 0.2, 0.56], r: 0.155, h: 0.62, legs: 0.2 };
+const CRUSH: V3 = [0.72, Y, 0.27];
+
+/** An arched, lit window in a brick wall facing +Z / −Z (s). */
+function arch(k: Kit, x: number, y: number, z: number, w: number, h: number, s: number): void {
+  k.box(C.cream, [x, y + h / 2, z + s * 0.003], [w + 0.026, h + 0.012, 0.012]);
+  k.add(new THREE.CylinderGeometry(w / 2 + 0.013, w / 2 + 0.013, 0.012, 12).rotateX(Math.PI / 2).translate(x, y + h, z + s * 0.003), C.cream);
+  k.as('glow', () => {
+    k.box(C.window, [x, y + h / 2, z + s * 0.009], [w, h, 0.008]);
+    k.add(new THREE.CylinderGeometry(w / 2, w / 2, 0.008, 12).rotateX(Math.PI / 2).translate(x, y + h, z + s * 0.009), C.window);
+  });
+  k.box(RED_D, [x, y + h / 2 + w / 4, z + s * 0.014], [0.008, h + w / 2, 0.005]);
+  for (const v of [0.33, 0.7, 1]) k.box(RED_D, [x, y + h * v, z + s * 0.014], [w, 0.008, 0.005]);
+}
+
+function windingHouse(k: Kit): void {
+  const { x, z, w, d, h } = HOUSE;
+  gable(k, x, Y, z, [w, h, d], 0.2, { wall: BRICK, foot: BRICK_D, roof: ROOF, rib: RIB });
+  k.box(C.cream, [x, Y + h - 0.01, z], [w + 0.02, 0.022, d + 0.02]);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 4; i++) k.wall(BRICK_D, x - w / 2 + 0.02 + (i * (w - 0.04)) / 3, Y, z + (s * d) / 2, [0.04, h - 0.02, 0.022]);
+    for (let i = 0; i < 3; i++) arch(k, x + (i - 1) * 0.193, Y + 0.12, z + (s * d) / 2, 0.095, 0.16, s);
+  }
+  // The gable ends: round window, a door; the ropes' slot in the roof.
+  for (const s of [-1, 1]) {
+    k.as('glow', () => k.add(new THREE.CylinderGeometry(0.05, 0.05, 0.01, 14).rotateZ(Math.PI / 2).translate(x + s * (w / 2 + 0.004), Y + h + 0.075, z), C.window));
+    k.add(new THREE.TorusGeometry(0.052, 0.009, 4, 14).rotateY(Math.PI / 2).translate(x + s * (w / 2 + 0.008), Y + h + 0.075, z), C.cream);
+  }
+  k.box(C.cream, [x + w / 2, Y + 0.12, z], [0.014, 0.25, 0.17]);
+  k.box(RED_D, [x + w / 2 + 0.006, Y + 0.115, z], [0.012, 0.23, 0.14]);
+  k.box(C.black, [x + 0.2, Y + h + 0.19, z], [0.1, 0.09, 0.13]);
+  // Chimney.
+  const cx = x - 0.2, cz = z - 0.34;
+  k.wall(BRICK_D, cx, Y, cz, [0.16, 0.1, 0.14]);
+  k.cyl(BRICK, [cx, Y + 0.1, cz], 0.042, 0.06, 0.95, 14);
+  for (const u of [0.62, 0.98]) k.cyl(C.cream, [cx, Y + 0.1 + u, cz], 0.055, 0.055, 0.03, 14);
+}
+
+function headframe(k: Kit): void {
+  const { x, z, h } = HEAD;
+  // The shaft building at its foot.
+  k.wall(BRICK, x, Y, z, [0.44, 0.3, 0.42]);
+  k.box(BRICK_D, [x, Y + 0.025, z], [0.46, 0.05, 0.44]);
+  k.box(C.cream, [x, Y + 0.305, z], [0.48, 0.022, 0.46]);
+  k.box(ROOF, [x, Y + 0.322, z], [0.44, 0.012, 0.42]);
+  for (const s of [-1, 1]) arch(k, x + s * 0.12, Y + 0.09, z + 0.21, 0.08, 0.1, 1);
+  gridWindow(k, [x + 0.22, Y + 0.17, z], 0.24, 0.13, 'x+', 4, 4, 2, RED_D);
+  gridWindow(k, [x, Y + 0.17, z - 0.21], 0.28, 0.13, 'z-', 5, 4, 2, RED_D);
+  k.as('metal', () => {
+    mast(k, RED, [x, Y + 0.32, z], 0.13, 0.085, h - 0.32, 5, 0.026, 0.011);
+    // Stays towards the winding house: they take the ropes' pull.
+    for (const s of [-1, 1]) k.bar(RED, [x - 0.36, Y, z + s * 0.17], [x - 0.07, Y + h, z + s * 0.08], 0.03);
+    for (const u of [0.3, 0.55, 0.78]) {
+      const px = x - 0.36 + 0.29 * u, w = 0.17 - 0.09 * u;
+      k.bar(RED, [px, Y + h * u, z - w], [px, Y + h * u, z + w], 0.015);
+    }
+    k.box(C.dark, [x, Y + h, z], [0.32, 0.018, 0.27]);
+    for (const s of [-1, 1]) k.bar(RED, [x, Y + h, z + s * 0.12], [x, Y + h + 0.16, z + s * 0.12], 0.02);
+  });
+  const p = Y + h + 0.009;
+  railing(k, [[x - 0.155, p, z - 0.13], [x + 0.155, p, z - 0.13], [x + 0.155, p, z + 0.13], [x - 0.155, p, z + 0.13], [x - 0.155, p, z - 0.13]], 0.06);
+  // Its little roof over the wheels, a flag.
+  for (const s of [-1, 1]) k.box(ROOF, [x + s * 0.09, Y + h + 0.335, z], [0.2, 0.014, 0.28], [0, 0, -s * 0.35]);
+  k.as('metal', () => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.bar(RED_D, [x + sx * 0.15, Y + h, z + sz * 0.125], [x + sx * 0.15, Y + h + 0.31, z + sz * 0.125], 0.012);
+    k.bar(C.dark, [x, Y + h + 0.36, z], [x, Y + h + 0.52, z], 0.009);
+  });
+  k.box(C.yellow, [x + 0.05, Y + h + 0.485, z], [0.09, 0.05, 0.005]);
+  // Ropes to the winding house.
+  k.as('metal', () => {
+    for (const s of [-1, 1]) k.bar(C.black, [HOUSE.x + 0.24, Y + HOUSE.h + 0.2, HOUSE.z + s * 0.04], [x - 0.04, Y + h + 0.27, z + s * 0.05], 0.007);
+  });
+}
+
+function washery(k: Kit): void {
+  const { x, z, w, d, h } = WASH;
+  // Brick below, light cladding above, big windows, a lantern on the roof.
+  k.wall(BRICK, x, Y, z, [w, 0.26, d]);
+  k.box(BRICK_D, [x, Y + 0.025, z], [w + 0.02, 0.05, d + 0.02]);
+  gable(k, x, Y + 0.26, z, [w + 0.02, h - 0.26, d + 0.02], 0.2, { wall: '#d9cfb8', roof: ROOF, rib: RIB, trim: RED });
+  k.box(RED, [x, Y + 0.265, z], [w + 0.05, 0.03, d + 0.05]);
+  for (let i = 1; i < 16; i++) for (const s of [-1, 1]) k.box('#c4b99f', [x - w / 2 + (i * w) / 16, Y + 0.52, z + s * (d / 2 + 0.012)], [0.008, 0.46, 0.008]);
+  for (const s of [-1, 1] as const) {
+    for (let i = 0; i < 3; i++) gridWindow(k, [x + (i - 1) * 0.25, Y + 0.55, z + s * (d / 2 + 0.014)], 0.17, 0.24, s > 0 ? 'z+' : 'z-', 30 + i + s, 3, 4, RED_D);
+    gridWindow(k, [x + s * (w / 2 + 0.012), Y + 0.55, z], 0.4, 0.22, s > 0 ? 'x+' : 'x-', 40 + s, 5, 3, RED_D);
+  }
+  for (const i of [-1, 1]) arch(k, x + i * 0.25, Y + 0.07, z + d / 2, 0.1, 0.09, 1);
+  k.box(C.cream, [x, Y + 0.105, z + d / 2 + 0.002], [0.2, 0.21, 0.012]);
+  k.box(RED_D, [x, Y + 0.1, z + d / 2 + 0.008], [0.17, 0.2, 0.01]);
+  gable(k, x, Y + h + 0.13, z, [w * 0.6, 0.12, 0.2], 0.05, { wall: '#d9cfb8', roof: ROOF, rib: RIB, trim: RED }, 0.025);
+  k.as('glow', () => {
+    for (let i = 0; i < 6; i++) k.box(i % 3 ? C.window : C.windowDim, [x + (i - 2.5) * 0.074, Y + h + 0.205, z + 0.102], [0.055, 0.05, 0.006]);
+  });
+  k.as('metal', () => {
+    for (const i of [-1, 1]) k.bar(C.pipe, [x + (i * w) / 2, Y, z + d / 2 + 0.03], [x + (i * w) / 2, Y + h, z + d / 2 + 0.03], 0.013);
+  });
+}
+
+/** An enclosed conveyor gallery from a to b on trestles standing on the deck. */
+function gallery(k: Kit, a: V3, b: V3, legs: number[], w = 0.13): void {
+  k.bar('#d9cfb8', a, b, w, 0.13);
+  const up = (p: V3, y: number): V3 => [p[0], p[1] + y, p[2]];
+  k.bar(ROOF, up(a, 0.072), up(b, 0.072), w + 0.03, 0.018);
+  k.bar(RED, up(a, -0.06), up(b, -0.06), w + 0.016, 0.02);
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.round(len / 0.12);
+  k.as('glow', () => {
+    for (let i = 1; i < n; i++) {
+      const u = i / n, v = u + 0.035 / len;
+      const at = (t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + 0.012, a[2] + (b[2] - a[2]) * t];
+      k.bar(i % 3 ? C.window : C.windowDim, at(u), at(v), w + 0.006, 0.04);
+    }
+  });
+  const side = new THREE.Vector3(b[2] - a[2], 0, a[0] - b[0]).normalize().multiplyScalar(w * 0.55);
+  k.as('metal', () => {
+    for (const u of legs) {
+      const p: V3 = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u - 0.07, a[2] + (b[2] - a[2]) * u];
+      for (const s of [-1, 1]) k.bar(RED, [p[0] + side.x * s * 1.5, Y, p[2] + side.z * s * 1.5], [p[0] + side.x * s, p[1], p[2] + side.z * s], 0.018);
+      k.bar(RED, [p[0] - side.x * 1.3, (p[1] + Y) / 2, p[2] - side.z * 1.3], [p[0] + side.x * 1.3, (p[1] + Y) / 2, p[2] + side.z * 1.3], 0.011);
+    }
+  });
+}
+
+function silos(k: Kit): void {
+  const { x, r, h, legs } = SILO, y = Y + legs;
+  for (const [i, z] of SILO.z.entries()) {
+    k.as('metal', () => {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.bar(C.dark, [x + sx * 0.11, Y, z + sz * 0.11], [x + sx * 0.11, y + 0.03, z + sz * 0.11], 0.026);
+    });
+    k.cyl(C.dark, [x, y - 0.08, z], 0.13, 0.035, 0.09, 16);
+    k.cyl(C.cream, [x, y, z], r, r, h, 22);
+    k.cyl(RED, [x, y + h * 0.68, z], r + 0.004, r + 0.004, 0.085, 22);
+    for (const v of [0.02, 0.33, 0.96]) k.cyl('#cfc4aa', [x, y + h * v, z], r + 0.006, r + 0.006, 0.016, 22);
+    k.cyl(ROOF, [x, y + h, z], 0.05, r + 0.014, 0.075, 22);
+    // Its number, as bars.
+    for (let j = 0; j <= i; j++) k.box(C.white, [x + r + 0.001, y + h * 0.75, z + (j - i / 2) * 0.03], [0.012, 0.055, 0.012]);
+    coalHeap2(k, x, z, 0.075, 0.035);
+  }
+  // The distributor along their tops, a ladder.
+  gallery(k, [x, y + h + 0.13, -0.42], [x, y + h + 0.13, SILO.z[2] + 0.1], [], 0.12);
+  k.as('metal', () => {
+    for (const s of [-0.014, 0.014]) k.bar(C.dark, [x + s, Y, SILO.z[2] + r + 0.014], [x + s, y + h, SILO.z[2] + r + 0.014], 0.006);
+    for (let i = 0; i < 20; i++) k.bar(C.dark, [x - 0.014, Y + 0.03 + i * 0.041, SILO.z[2] + r + 0.014], [x + 0.014, Y + 0.03 + i * 0.041, SILO.z[2] + r + 0.014], 0.005);
+  });
+}
+
+function coalHeap2(k: Kit, x: number, z: number, r: number, h: number): void {
+  k.add(new THREE.ConeGeometry(r, h, 9).translate(x, Y + h / 2 + 0.004, z), COAL);
+}
+
+function crusher(k: Kit): void {
+  const [x, y, z] = CRUSH;
+  k.wall(C.slab, x, y, z, [0.2, 0.05, 0.26]);
+  // The hopper: four sloping plates, coal in it.
+  k.add(new THREE.CylinderGeometry(0.155, 0.075, 0.15, 4, 1, true).rotateY(Math.PI / 4).translate(x, y + 0.125, z), C.yellow);
+  k.add(new THREE.CylinderGeometry(0.15, 0.07, 0.15, 4, 1, true).rotateY(Math.PI / 4).scale(-1, 1, 1).translate(x, y + 0.128, z), '#b98f22');
+  k.add(new THREE.ConeGeometry(0.13, 0.05, 4).rotateY(Math.PI / 4).translate(x, y + 0.18, z), COAL);
+  k.box(RED, [x + 0.1, y + 0.08, z], [0.08, 0.14, 0.16]);
+}
+
+function yard(k: Kit): void {
+  // Coal heap in a walled bay, the way in at the front.
+  k.at([0.86, 0, 1.0], 0, () => coalHeap(k, 0, Y, 0.5, 0.3, 0.13));
+  k.wall('#c9c2b4', 0.86, Y, 0.83, [0.56, 0.1, 0.03]);
+  for (const s of [-1, 1]) k.wall('#c9c2b4', 0.86 + s * 0.28, Y, 0.95, [0.03, 0.1, 0.24]);
+  // Office with a green in front.
+  gable(k, 0.29, Y, -1.2, [0.3, 0.2, 0.3], 0.1, { wall: C.cream, foot: BRICK_D, roof: RED_D, rib: '#74281f' }, 0.03);
+  gridWindow(k, [0.23, Y + 0.115, -1.05], 0.1, 0.08, 'z+', 8, 2, 2, RED_D);
+  k.box(RED_D, [0.36, Y + 0.075, -1.047], [0.07, 0.14, 0.01]);
+  tree(k, 0.12, Y, -0.93, 0.26, false, 3);
+  tree(k, 0.44, Y, -0.83, 0.2, false, 8);
+  tree(k, -1.36, Y, -0.62, 0.24, true, 1);
+  tree(k, -1.33, Y, 1.33, 0.26, true, 2);
+  tree(k, -1.19, Y, 1.37, 0.18, true, 5);
+  tree(k, 0.42, Y, 1.32, 0.22, false, 6);
+  // Pit props, barrels, crates, a mine cart on show.
+  for (let i = 0; i < 9; i++) {
+    const row = i < 4 ? 0 : i < 7 ? 1 : 2, c = i - [0, 4, 7][row];
+    k.add(new THREE.CylinderGeometry(0.018, 0.018, 0.26, 7).rotateZ(Math.PI / 2).translate(-0.66, Y + 0.018 + row * 0.031, -0.68 + c * 0.037 + row * 0.0185), i % 2 ? C.wood : C.plankB);
+  }
+  for (const [x, z, c] of [[-1.38, -1.36, C.blue], [-0.66, -1.33, C.orange], [-0.58, -1.35, C.blue], [0.55, -0.62, C.orange]] as const) barrel(k, x, Y, z, c);
+  crate(k, 0.47, Y, -0.55, 0.075, 0.2);
+  crate(k, 0.07, Y, -1.32, 0.08, 0.5);
+  mineCart(k, 0.45, 1.12, 0.6);
+  for (const [x, z, d] of [[0.55, -0.42, 1], [1.4, 0.92, -1], [0.56, 1.38, 1], [-1.4, 1.1, 1]] as const) lamp(k, x, Y, z, d);
+  person(k, 0.6, 0.02, C.blue, C.yellow, Y);
+  person(k, 0.2, -0.76, C.orange, C.white, Y);
+  person(k, 1.13, 1.1, C.orange, C.yellow, Y);
+  for (const x of [0.62, 1.33]) {
+    k.wall(BRICK, x, Y, 1.44, [0.07, 0.2, 0.07]);
+    k.box(C.cream, [x, Y + 0.205, 1.44], [0.085, 0.018, 0.085]);
+  }
+}
+
+function mineCart(k: Kit, x: number, z: number, turn: number): void {
+  k.at([x, Y, z], turn, () => {
+    for (const s of [-1, 1]) k.box(C.steel, [0, 0.008, s * 0.035], [0.24, 0.012, 0.01]);
+    for (let i = 0; i < 4; i++) k.box(C.wood, [-0.09 + i * 0.06, 0.003, 0], [0.022, 0.008, 0.11]);
+    k.plate(RED, [[-0.075, 0.1], [0.075, 0.1], [0.055, 0.03], [-0.055, 0.03]], 0.08, [0, 0, 0]);
+    k.box(C.dark, [0, 0.1, 0], [0.158, 0.008, 0.088]);
+    k.add(new THREE.ConeGeometry(0.055, 0.035, 6).translate(0, 0.118, 0), COAL);
+    for (const a of [-1, 1]) for (const s of [-1, 1]) k.add(new THREE.CylinderGeometry(0.018, 0.018, 0.01, 10).rotateX(Math.PI / 2).translate(a * 0.038, 0.03, s * 0.036), C.black);
+  });
+}
+
+// ---------------------------------------------------------------- moving parts
+
+interface Built {
+  mine: Geoms;
+  wheel: Geoms;
+  dumper: Geoms;
+  load: Geoms;
+  digger: Geoms;
+}
+let cache: Built | null = null;
+
+function geoms(): Built {
+  if (cache) return cache;
+  const make = (f: (q: Kit) => void) => {
+    const q = new Kit();
+    f(q);
+    return q.build();
+  };
+  cache = {
+    mine: make((k) => {
+      pit(k);
+      deck(k);
+      windingHouse(k);
+      headframe(k);
+      washery(k);
+      silos(k);
+      crusher(k);
+      gallery(k, [CRUSH[0] + 0.12, Y + 0.13, CRUSH[2] - 0.04], [0.92, Y + 0.66, -0.6], [0.35, 0.72]);
+      yard(k);
+    }),
+    // A spoked rope wheel facing ±Z.
+    wheel: make((k) => {
+      k.add(new THREE.TorusGeometry(0.125, 0.012, 5, 22), C.dark);
+      for (let i = 0; i < 4; i++) k.box(C.yellow, [0, 0, 0], [0.245, 0.014, 0.01], [0, 0, (i * Math.PI) / 4]);
+      k.add(new THREE.CylinderGeometry(0.024, 0.024, 0.04, 10).rotateX(Math.PI / 2), C.dark);
+    }),
+    // The dump truck drives towards +X.
+    dumper: make((k) => {
+      k.box(C.dark, [0, 0.022, 0], [0.1, 0.012, 0.034]);
+      k.box(C.yellow, [0.036, 0.034, 0], [0.034, 0.026, 0.05]);
+      k.box(C.yellow, [0.026, 0.058, 0.012], [0.026, 0.026, 0.026]);
+      k.box('#3d4a55', [0.0395, 0.06, 0.012], [0.003, 0.016, 0.022]);
+      k.plate(C.yellow, [[-0.058, 0.05], [-0.05, 0.034], [0.006, 0.03], [0.014, 0.068], [-0.058, 0.062]], 0.056, [0, 0, 0]);
+      k.box(C.yellow, [0.026, 0.074, 0], [0.036, 0.005, 0.05]);
+      for (const x of [0.03, -0.028]) for (const s of [-1, 1]) k.add(new THREE.CylinderGeometry(0.016, 0.016, 0.013, 10).rotateX(Math.PI / 2).translate(x, 0.016, s * 0.023), C.black);
+    }),
+    load: make((k) => k.add(new THREE.IcosahedronGeometry(0.03, 0).scale(1, 0.55, 0.8).translate(-0.022, 0.066, 0), COAL)),
+    // The excavator: arm along +X.
+    digger: make((k) => {
+      k.box(C.yellow, [-0.02, 0.07, 0], [0.12, 0.055, 0.09]);
+      k.box(C.dark, [-0.075, 0.065, 0], [0.03, 0.06, 0.092]);
+      k.box(C.yellow, [0.025, 0.11, 0.024], [0.045, 0.04, 0.04]);
+      k.box('#3d4a55', [0.049, 0.112, 0.024], [0.004, 0.028, 0.032]);
+      k.bar(C.yellow, [0.03, 0.08, -0.018], [0.13, 0.17, -0.018], 0.02, 0.026);
+      k.bar(C.yellow, [0.13, 0.17, -0.018], [0.2, 0.075, -0.018], 0.016, 0.02);
+      k.bar(C.steel, [0.05, 0.07, -0.018], [0.1, 0.13, -0.018], 0.009);
+      k.plate(C.dark, [[-0.03, 0.03], [0.02, 0.035], [0.024, -0.005], [-0.012, -0.022], [-0.034, -0.01]], 0.05, [0.2, 0.05, -0.018]);
+    }),
+  };
+  return cache;
+}
+
+/** Seconds for a dump truck's round: a third of it each way, standing in between. */
+const ROUND = 66;
+const TRUCKS = 3;
+const TOP = -WAY_IN - 1;
+const BOTTOM = END - 3;
+
+function Machines({ phase }: { phase: number }) {
+  const g = geoms();
+  const wheels = useRef<Array<THREE.Group | null>>([]);
+  const trucks = useRef<Array<THREE.Group | null>>([]);
+  const loads = useRef<Array<THREE.Group | null>>([]);
+  const digger = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime() + phase;
+    // The cage goes down and up again: the wheels turn, slow down, turn back.
+    wheels.current.forEach((w, i) => {
+      if (w) w.rotation.z = Math.sin(t * 0.32) * 9 * (i ? -1 : 1);
+    });
+    trucks.current.forEach((o, i) => {
+      if (!o) return;
+      const u = (t / ROUND + i / TRUCKS) % 1;
+      const down = Math.min(1, u / 0.44), up = Math.min(1, Math.max(0, (u - 0.5) / 0.44));
+      const s = TOP + (BOTTOM - TOP) * (down - up);
+      // Each drives on its own side; at the ends it swings round to the other.
+      const turn = u < 0.5 ? Math.max(0, (u - 0.44) / 0.06) : 1 - Math.max(0, (u - 0.94) / 0.06);
+      const lane = 0.033 * (1 - 2 * turn);
+      const way = s < 0 ? (PIT.road * -s) / WAY_IN : 0;
+      const [x, y, z] = inPit(roadIn(Math.max(0, s)) + PIT.road / 2 + way + lane, angle(s), roadY(s));
+      o.position.set(x, y, z);
+      o.rotation.set(0, -angle(s) - Math.PI / 2 - turn * Math.PI, 0);
+      const l = loads.current[i];
+      if (l) l.visible = u > 0.47 && u < 0.97;
+    });
+    if (digger.current) digger.current.rotation.y = Math.sin(t * 0.55) * 1.1 + 0.6;
+  });
   return (
-    <group>
-      <Rod from={[from[0], y + 0.12, from[1]]} to={[to[0], y + 0.12, to[1]]} w={0.013} m={M.yellow} />
-      <Rod from={[from[0], y + 0.065, from[1]]} to={[to[0], y + 0.065, to[1]]} w={0.009} m={M.yellow} />
-      {Array.from({ length: posts }).map((_, i) => {
-        const f = i / (posts - 1);
-        return (
-          <Box
-            key={i}
-            p={[from[0] + (to[0] - from[0]) * f, y + 0.06, from[1] + (to[1] - from[1]) * f]}
-            s={[0.013, 0.12, 0.013]}
-            m={M.yellow}
-          />
-        );
-      })}
-    </group>
-  );
-}
-
-function prismGeom(w: number, h: number, d: number): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, 0);
-  s.lineTo(w / 2, 0);
-  s.lineTo(0, h);
-  s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
-  g.translate(0, 0, -d / 2);
-  return g;
-}
-
-/** Slate gabled building, ridge along X (gables face ±X). */
-function Shed({
-  p,
-  w,
-  d,
-  h,
-  rise,
-  windows = 3,
-  door = true,
-}: {
-  p: V3;
-  w: number;
-  d: number;
-  h: number;
-  rise: number;
-  windows?: number;
-  door?: boolean;
-}) {
-  const gable = useMemo(() => prismGeom(d, rise, 0.02), [d, rise]);
-  const slope = Math.atan2(rise, d / 2);
-  const panel = Math.hypot(d / 2, rise) + 0.04;
-  const fz = d / 2 + 0.006;
-  return (
-    <group position={p}>
-      <Box p={[0, h / 2, 0]} s={[w, h, d]} m={M.hall} cast />
-      <Box p={[0, 0.02, 0]} s={[w + 0.02, 0.04, d + 0.02]} m={M.hallDark} />
-      {[-w / 2 + 0.01, w / 2 - 0.01].map((gx) => (
-        <mesh key={gx} geometry={gable} material={M.hall} position={[gx, h, 0]} rotation={[0, Math.PI / 2, 0]} castShadow />
-      ))}
-      {[-1, 1].map((side) => (
-        <group key={side} position={[0, h + rise / 2 + 0.01, (side * d) / 4]} rotation={[side * slope, 0, 0]}>
-          <Box p={[0, 0, 0]} s={[w + 0.08, 0.022, panel]} m={M.roof} cast />
-          {Array.from({ length: Math.round(w / 0.07) }).map((_, i, a) => (
-            <Box key={i} p={[-w / 2 + ((i + 0.5) * w) / a.length, 0.013, 0]} s={[0.014, 0.006, panel]} m={M.hallDark} />
-          ))}
+    <>
+      {[-1, 1].map((s, i) => (
+        <group key={s} ref={(o) => (wheels.current[i] = o)} position={[HEAD.x, Y + HEAD.h + 0.155, HEAD.z + s * 0.05]}>
+          <Parts g={g.wheel} cast={false} />
         </group>
       ))}
-      {/* Pilasters + glowing windows on the front (+Z) */}
-      {Array.from({ length: windows }).map((_, i) => {
-        const px = -w / 2 + ((i + 0.5) * w) / windows;
-        return (
-          <group key={i}>
-            <Box p={[px, h * 0.68, fz + 0.002]} s={[0.055, 0.055, 0.004]} m={M.window} />
-            {i > 0 && <Box p={[-w / 2 + (i * w) / windows, h / 2, fz]} s={[0.025, h, 0.012]} m={M.hallDark} />}
+      {Array.from({ length: TRUCKS }, (_, i) => (
+        <group key={i} name="dumper" ref={(o) => (trucks.current[i] = o)}>
+          <Parts g={g.dumper} cast={false} />
+          <group ref={(o) => (loads.current[i] = o)}>
+            <Parts g={g.load} cast={false} />
           </group>
-        );
-      })}
-      {door && <Box p={[w * 0.28, 0.11, fz + 0.003]} s={[0.1, 0.2, 0.006]} m={M.door} />}
-    </group>
+        </group>
+      ))}
+      <group ref={digger} name="digger" position={[PIT.x, FLOOR, PIT.z]}>
+        <Parts g={g.digger} cast={false} />
+      </group>
+    </>
   );
 }
 
-// --- Model -------------------------------------------------------------------------------
-
-export function MineModel({
-  position = [0, 0, 0],
-  scale = 1,
-  rotationY = 0,
-  phase = 0,
-}: MineModelProps) {
+export function MineModel({ position = [0, 0, 0], scale = 1, rotationY = 0, phase = 0 }: MineModelProps) {
   return (
     <group position={position} scale={scale} rotation={[0, rotationY, 0]}>
-      <RockBlockAndPit />
-      <PitDetails phase={phase} />
-      <Platform />
-      <Crane phase={phase} />
-      {/* Back buildings */}
-      <Shed p={[-0.3, 0, -1.15]} w={0.62} d={0.46} h={0.42} rise={0.16} windows={4} />
-      <Shed p={[0.32, 0, -1.2]} w={0.46} d={0.42} h={0.58} rise={0.18} windows={3} />
-      <Silos />
-      <Processing phase={phase} />
-      <Crusher />
-      <Conveyor
-        a={[-0.05, FLOOR + 0.05, 0.42]}
-        b={[HOPPER.x + 0.1, PLAT.top + 0.34, HOPPER.z - 0.02]}
-        legs={[0.22, 0.45, 0.68, 0.88]}
-        stones={10}
-        speed={0.12}
-        phase={phase}
-      />
-      <FrontYard phase={phase} />
-      <Railings />
-    </group>
-  );
-}
-
-// --- Rock block, deck and stepped pit ------------------------------------------------------
-
-function RockBlockAndPit() {
-  const parts = useMemo(() => {
-    const out: Array<{ p: V3; s: V3; m: THREE.Material; cast?: boolean }> = [];
-    const h = -BOTTOM;
-    const y = BOTTOM + h / 2;
-    // Solid rock around the opening (4 boxes), top flush with Y=0.
-    out.push({ p: [0, y, (-EDGE + PIT.z0) / 2], s: [EDGE * 2, h, PIT.z0 + EDGE], m: M.rockB });
-    out.push({ p: [0, y, (PIT.z1 + EDGE) / 2], s: [EDGE * 2, h, EDGE - PIT.z1], m: M.rockB });
-    out.push({ p: [(-EDGE + PIT.x0) / 2, y, (PIT.z0 + PIT.z1) / 2], s: [PIT.x0 + EDGE, h, PIT.z1 - PIT.z0], m: M.rockB });
-    out.push({ p: [(PIT.x1 + EDGE) / 2, y, (PIT.z0 + PIT.z1) / 2], s: [EDGE - PIT.x1, h, PIT.z1 - PIT.z0], m: M.rockB });
-    // Terrace rings stepping down (strata colours alternate).
-    const cx = (PIT.x0 + PIT.x1) / 2;
-    const cz = (PIT.z0 + PIT.z1) / 2;
-    const hx = (PIT.x1 - PIT.x0) / 2;
-    const hz = (PIT.z1 - PIT.z0) / 2;
-    for (let k = 0; k < STEPS; k++) {
-      const top = -(k + 1) * STEP_H;
-      const rh = top - BOTTOM;
-      const ry = BOTTOM + rh / 2;
-      const ox = hx - k * STEP_IN;
-      const oz = hz - k * STEP_IN;
-      const ix = ox - STEP_IN;
-      const iz = oz - STEP_IN;
-      const m = STRATA[k % STRATA.length];
-      out.push({ p: [cx, ry, cz - (oz + iz) / 2], s: [ox * 2, rh, STEP_IN], m, cast: true });
-      out.push({ p: [cx, ry, cz + (oz + iz) / 2], s: [ox * 2, rh, STEP_IN], m, cast: true });
-      out.push({ p: [cx - (ox + ix) / 2, ry, cz], s: [STEP_IN, rh, iz * 2], m, cast: true });
-      out.push({ p: [cx + (ox + ix) / 2, ry, cz], s: [STEP_IN, rh, iz * 2], m, cast: true });
-    }
-    // Pit floor
-    const fx = hx - STEPS * STEP_IN;
-    const fz = hz - STEPS * STEP_IN;
-    out.push({ p: [cx, (BOTTOM + FLOOR) / 2, cz], s: [fx * 2, FLOOR - BOTTOM, fz * 2], m: M.pitFloor });
-    return out;
-  }, []);
-
-  return (
-    <group>
-      {parts.map((b, i) => (
-        <Box key={i} p={b.p} s={b.s} m={b.m} cast={b.cast} />
-      ))}
-      {/* Concrete deck skin on top of the rock (leaves the opening free) */}
-      <Box p={[0, 0.012, (-EDGE + PIT.z0) / 2]} s={[EDGE * 2, 0.024, PIT.z0 + EDGE]} m={M.deck} />
-      <Box p={[0, 0.012, (PIT.z1 + EDGE) / 2]} s={[EDGE * 2, 0.024, EDGE - PIT.z1]} m={M.deck} />
-      <Box p={[(PIT.x1 + EDGE) / 2, 0.012, (PIT.z0 + PIT.z1) / 2]} s={[EDGE - PIT.x1, 0.024, PIT.z1 - PIT.z0]} m={M.deck} />
-      <Box p={[(-0.78 + PIT.x0) / 2, 0.012, (PIT.z0 + PIT.z1) / 2]} s={[PIT.x0 + 0.78, 0.024, PIT.z1 - PIT.z0]} m={M.deck} />
-      {/* Light curb around the lot */}
-      <Box p={[0, 0.05, EDGE - 0.03]} s={[EDGE * 2, 0.06, 0.06]} m={M.curb} cast />
-      <Box p={[EDGE - 0.03, 0.05, 0]} s={[0.06, 0.06, EDGE * 2]} m={M.curb} cast />
-      <Box p={[0, 0.05, -EDGE + 0.03]} s={[EDGE * 2, 0.06, 0.06]} m={M.curb} cast />
-      <Box p={[-EDGE + 0.03, 0.05, (PLAT.z1 + EDGE) / 2]} s={[0.06, 0.06, EDGE - PLAT.z1]} m={M.curb} cast />
-    </group>
-  );
-}
-
-// --- Pit details: ladders, tunnels, boulders, pit cart ----------------------------------------
-
-function Ladder({ p, h, rotY }: { p: V3; h: number; rotY: number }) {
-  const rungs = Math.max(3, Math.round(h / 0.04));
-  return (
-    <group position={p} rotation={[0, rotY, 0]}>
-      <Box p={[-0.025, h / 2, 0]} s={[0.008, h + 0.02, 0.008]} m={M.wood} />
-      <Box p={[0.025, h / 2, 0]} s={[0.008, h + 0.02, 0.008]} m={M.wood} />
-      {Array.from({ length: rungs }).map((_, i) => (
-        <Box key={i} p={[0, ((i + 0.5) * h) / rungs, 0]} s={[0.05, 0.006, 0.006]} m={M.wood} />
-      ))}
-    </group>
-  );
-}
-
-function Portal({ p, rotY }: { p: V3; rotY: number }) {
-  return (
-    <group position={p} rotation={[0, rotY, 0]}>
-      <Box p={[0, 0.08, 0.002]} s={[0.12, 0.16, 0.004]} m={M.tunnel} />
-      <Box p={[0, 0.045, 0.004]} s={[0.07, 0.05, 0.003]} m={M.glow} />
-      <Box p={[-0.07, 0.085, 0.01]} s={[0.022, 0.18, 0.022]} m={M.wood} cast />
-      <Box p={[0.07, 0.085, 0.01]} s={[0.022, 0.18, 0.022]} m={M.wood} cast />
-      <Box p={[0, 0.18, 0.01]} s={[0.18, 0.025, 0.03]} m={M.wood} cast />
-    </group>
-  );
-}
-
-/** Irregular rubble along the terrace lips + rock slabs jutting from the faces. */
-function PitRubble() {
-  const ref = useRef<THREE.InstancedMesh>(null);
-  const { stones, slabs } = useMemo(() => {
-    let seed = 7;
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    const stones: Array<{ p: V3; s: V3; r: V3 }> = [];
-    const slabs: Array<{ p: V3; s: V3; ry: number; m: THREE.Material }> = [];
-    const cx = (PIT.x0 + PIT.x1) / 2;
-    const cz = (PIT.z0 + PIT.z1) / 2;
-    const hx = (PIT.x1 - PIT.x0) / 2;
-    const hz = (PIT.z1 - PIT.z0) / 2;
-    for (let k = 0; k <= STEPS; k++) {
-      const top = k < STEPS ? -(k + 1) * STEP_H : FLOOR;
-      // Lip of terrace k (inset k*IN .. (k+1)*IN): walk its 4 sides.
-      const ox = hx - k * STEP_IN - (k < STEPS ? STEP_IN * 0.5 : 0.15);
-      const oz = hz - k * STEP_IN - (k < STEPS ? STEP_IN * 0.5 : 0.15);
-      const per = k < STEPS ? 0.13 : 0.2;
-      const sides: Array<[number, number, number, number]> = [
-        [cx - ox, cz - oz, cx + ox, cz - oz],
-        [cx + ox, cz - oz, cx + ox, cz + oz],
-        [cx + ox, cz + oz, cx - ox, cz + oz],
-        [cx - ox, cz + oz, cx - ox, cz - oz],
-      ];
-      for (const [ax, az, bx, bz] of sides) {
-        const len = Math.hypot(bx - ax, bz - az);
-        const n = Math.max(1, Math.round(len / per));
-        for (let i = 0; i < n; i++) {
-          if (rnd() < 0.35) continue;
-          const f = (i + rnd()) / n;
-          const r = 0.018 + rnd() * 0.035;
-          stones.push({
-            p: [ax + (bx - ax) * f + (rnd() - 0.5) * 0.06, top + r * 0.5, az + (bz - az) * f + (rnd() - 0.5) * 0.06],
-            s: [r * (0.8 + rnd() * 0.6), r * (0.6 + rnd() * 0.5), r * (0.8 + rnd() * 0.6)],
-            r: [rnd() * 3, rnd() * 3, rnd() * 3],
-          });
-        }
-      }
-      // Jutting rock slabs on the wall face just above this terrace.
-      if (k < STEPS) {
-        const fy = top + STEP_H * (0.3 + rnd() * 0.4);
-        const fx = hx - (k + 1) * STEP_IN;
-        const fz = hz - (k + 1) * STEP_IN;
-        for (let i = 0; i < 5; i++) {
-          const t = rnd() * 1.6 - 0.8;
-          const m = STRATA[(k + i) % STRATA.length];
-          const sz: V3 = [0.12 + rnd() * 0.1, 0.05 + rnd() * 0.05, 0.03];
-          const which = i % 4;
-          if (which === 0) slabs.push({ p: [cx + t * fx, fy, cz - fz - 0.012], s: sz, ry: (rnd() - 0.5) * 0.3, m });
-          if (which === 1) slabs.push({ p: [cx - fx - 0.012, fy, cz + t * fz], s: sz, ry: Math.PI / 2 + (rnd() - 0.5) * 0.3, m });
-          if (which === 2) slabs.push({ p: [cx + fx + 0.012, fy, cz + t * fz], s: sz, ry: Math.PI / 2 + (rnd() - 0.5) * 0.3, m });
-          if (which === 3) slabs.push({ p: [cx + t * fx, fy, cz + fz + 0.012], s: sz, ry: (rnd() - 0.5) * 0.3, m });
-        }
-      }
-    }
-    return { stones, slabs };
-  }, []);
-
-  useLayoutEffect(() => {
-    const m = ref.current;
-    if (!m) return;
-    const d = new THREE.Object3D();
-    stones.forEach((st, i) => {
-      d.position.set(...st.p);
-      d.rotation.set(...st.r);
-      d.scale.set(...st.s);
-      d.updateMatrix();
-      m.setMatrixAt(i, d.matrix);
-    });
-    m.instanceMatrix.needsUpdate = true;
-    m.computeBoundingSphere();
-  }, [stones]);
-
-  return (
-    <group>
-      <instancedMesh ref={ref} args={[STONE, M.boulder, stones.length]} castShadow receiveShadow />
-      {slabs.map((sl, i) => (
-        <group key={i} position={sl.p} rotation={[0, sl.ry, 0]}>
-          <Box p={[0, -0.1, 0]} s={sl.s} m={sl.m} cast />
-        </group>
-      ))}
-    </group>
-  );
-}
-
-/** Timber shoring frame (two posts + cap) against a terrace face. */
-function Shoring({ p, rotY, h }: { p: V3; rotY: number; h: number }) {
-  return (
-    <group position={p} rotation={[0, rotY, 0]}>
-      <Box p={[-0.08, h / 2, 0.012]} s={[0.022, h, 0.022]} m={M.wood} cast />
-      <Box p={[0.08, h / 2, 0.012]} s={[0.022, h, 0.022]} m={M.wood} cast />
-      <Box p={[0, h - 0.012, 0.016]} s={[0.22, 0.024, 0.03]} m={M.wood} cast />
-      <Box p={[0, h * 0.45, 0.016]} s={[0.18, 0.016, 0.02]} m={M.wood} />
-    </group>
-  );
-}
-
-function PitDetails({ phase }: { phase: number }) {
-  const cart = useRef<THREE.Group>(null);
-  const cx = (PIT.x0 + PIT.x1) / 2;
-  const fz0 = PIT.z0 + STEPS * STEP_IN; // back face of the pit floor
-  const fz1 = PIT.z1 - STEPS * STEP_IN;
-  useFrame((state) => {
-    const t = state.clock.getElapsedTime() * 0.25 + phase;
-    if (cart.current) {
-      // Runs between the front of the floor and into the tunnel (shrinks in).
-      const k = (Math.sin(t) + 1) / 2;
-      cart.current.position.z = fz0 + 0.04 + k * (fz1 - fz0 - 0.2);
-      cart.current.visible = k > 0.02;
-    }
-  });
-
-  const boulders: Array<[number, number, number]> = [
-    [-0.6, 0.6, 0.05],
-    [0.5, -0.5, 0.045],
-    [0.45, 0.8, 0.04],
-    [-0.45, -0.55, 0.05],
-    [-0.15, 0.62, 0.035],
-    [0.25, 0.55, 0.04],
-  ];
-  return (
-    <group>
-      {/* Tunnel portals: pit floor (back wall) + a terrace on the left */}
-      <Portal p={[cx - 0.05, FLOOR, fz0]} rotY={0} />
-      <Portal p={[PIT.x0 + 2 * STEP_IN, -3 * STEP_H, 0.2]} rotY={Math.PI / 2} />
-      <Portal p={[PIT.x1 - 1 * STEP_IN, -2 * STEP_H, -0.25]} rotY={-Math.PI / 2} />
-      <PitRubble />
-      {/* Timber shoring on the terrace faces */}
-      <Shoring p={[PIT.x0 + STEP_IN + 0.004, -2 * STEP_H, -0.45]} rotY={Math.PI / 2} h={STEP_H} />
-      <Shoring p={[0.05, -1 * STEP_H, PIT.z0 + 0.004]} rotY={0} h={STEP_H} />
-      <Shoring p={[-0.35, -2 * STEP_H, PIT.z0 + STEP_IN + 0.004]} rotY={0} h={STEP_H} />
-      <Shoring p={[PIT.x1 - 2 * STEP_IN - 0.004, -3 * STEP_H, 0.3]} rotY={-Math.PI / 2} h={STEP_H} />
-      {/* Ladders up the terrace faces */}
-      {Array.from({ length: STEPS }).map((_, k) => {
-        const y = -(k + 2) * STEP_H;
-        const zFace = PIT.z1 - (k + 1) * STEP_IN;
-        return k % 2 === 0 ? (
-          <Ladder key={k} p={[0.3, Math.max(FLOOR, y), zFace - 0.006]} h={STEP_H} rotY={0} />
-        ) : (
-          <Ladder key={k} p={[PIT.x0 + (k + 1) * STEP_IN + 0.006, Math.max(FLOOR, y), -0.1]} h={STEP_H} rotY={Math.PI / 2} />
-        );
-      })}
-      {boulders.map(([x, z, r]) => (
-        <mesh
-          key={`${x}${z}`}
-          geometry={STONE}
-          material={M.boulder}
-          position={[x, groundY(x, z) + r * 0.6, z]}
-          scale={r}
-          rotation={[x * 3, z * 5, 0]}
-          castShadow
-        />
-      ))}
-      {/* Ore heap at the conveyor foot */}
-      <mesh material={M.ore} position={[0.08, FLOOR + 0.05, 0.4]} castShadow>
-        <coneGeometry args={[0.12, 0.1, 6]} />
-      </mesh>
-      {/* Cart track on the pit floor into the back tunnel */}
-      {[-0.035, 0.035].map((dx) => (
-        <Box key={dx} p={[cx - 0.05 + dx, FLOOR + 0.006, (fz0 + fz1) / 2]} s={[0.01, 0.01, fz1 - fz0]} m={M.steel} />
-      ))}
-      {Array.from({ length: 6 }).map((_, i) => (
-        <Box key={i} p={[cx - 0.05, FLOOR + 0.002, fz0 + 0.05 + i * ((fz1 - fz0 - 0.1) / 5)]} s={[0.11, 0.005, 0.02]} m={M.wood} />
-      ))}
-      <group ref={cart} position={[cx - 0.05, FLOOR, fz0 + 0.1]}>
-        <OreCart />
-      </group>
-    </group>
-  );
-}
-
-function OreCart({ rot = 0 }: { rot?: number }) {
-  return (
-    <group rotation={[0, rot, 0]}>
-      <Box p={[0, 0.055, 0]} s={[0.09, 0.07, 0.13]} m={M.steel} cast />
-      <Box p={[0, 0.088, 0]} s={[0.095, 0.01, 0.135]} m={M.frame} />
-      <mesh material={M.ore} position={[0, 0.1, 0]}>
-        <coneGeometry args={[0.055, 0.04, 5]} />
-      </mesh>
-      {[-0.04, 0.04].map((wz) => (
-        <mesh key={wz} material={M.frame} position={[0, 0.018, wz]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.018, 0.018, 0.1, 8]} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-// --- Platform (left) ------------------------------------------------------------------------------
-
-function Platform() {
-  const w = PLAT.x1 - PLAT.x0;
-  const d = PLAT.z1 - PLAT.z0;
-  const cx = (PLAT.x0 + PLAT.x1) / 2;
-  const cz = (PLAT.z0 + PLAT.z1) / 2;
-  return (
-    <group>
-      {/* Two rock strata + concrete top */}
-      <Box p={[cx, 0.08, cz]} s={[w, 0.16, d]} m={M.rockC} cast />
-      <Box p={[cx - 0.01, 0.23, cz - 0.01]} s={[w - 0.02, 0.14, d - 0.02]} m={M.rockA} cast />
-      <Box p={[cx, PLAT.top + 0.01, cz]} s={[w, 0.02, d]} m={M.deck} />
-      {/* Crates + barrels on the platform */}
-      <Box p={[-1.35, PLAT.top + 0.06, -1.15]} s={[0.1, 0.1, 0.1]} m={M.crate} cast />
-      <Box p={[-1.35, PLAT.top + 0.15, -1.15]} s={[0.08, 0.08, 0.08]} m={M.crateDark} cast />
-      <Box p={[-1.24, PLAT.top + 0.05, -1.1]} s={[0.08, 0.08, 0.08]} m={M.crate} cast />
-      {[
-        [-1.38, -0.9, M.barrelBlue],
-        [-1.3, -0.94, M.barrelBlue],
-        [-1.36, -1.0, M.barrelRust],
-        [-1.0, -1.25, M.barrelRust],
-        [-0.92, -1.28, M.barrelBlue],
-      ].map(([x, z, m]) => (
-        <mesh key={`${x}${z}`} material={m as THREE.Material} position={[x as number, PLAT.top + 0.06, z as number]} castShadow>
-          <cylinderGeometry args={[0.032, 0.032, 0.1, 10]} />
-        </mesh>
-      ))}
-      {/* Tunnel portal in the platform's front cliff + rails out onto the deck */}
-      <Portal p={[-1.28, 0, PLAT.z1]} rotY={0} />
-      {[-0.035, 0.035].map((dx) => (
-        <Box key={dx} p={[-1.28 + dx, 0.032, PLAT.z1 + 0.15]} s={[0.01, 0.012, 0.3]} m={M.steel} />
-      ))}
-      {[0.06, 0.15, 0.24].map((dz) => (
-        <Box key={dz} p={[-1.28, 0.027, PLAT.z1 + dz]} s={[0.11, 0.006, 0.02]} m={M.wood} />
-      ))}
-      {/* Dump hopper the crane fills */}
-      <group position={[HOPPER.x, PLAT.top, HOPPER.z]}>
-        {[
-          [-0.07, -0.07],
-          [0.07, -0.07],
-          [0.07, 0.07],
-          [-0.07, 0.07],
-        ].map(([lx, lz]) => (
-          <Box key={`${lx}${lz}`} p={[lx, 0.08, lz]} s={[0.02, 0.4047, 0.02]} m={M.frame} />
-        ))}
-        <mesh material={M.rust} position={[0, 0.22, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-          <cylinderGeometry args={[0.15, 0.06, 0.14, 4]} />
-        </mesh>
-        <mesh material={M.ore} position={[0, 0.31, 0]}>
-          <coneGeometry args={[0.08, 0.04, 5]} />
-        </mesh>
-      </group>
-    </group>
-  );
-}
-
-// --- Crane (left platform) ----------------------------------------------------------------------------
-
-/**
- * A big crawler-style lattice-boom crane on a dark trestle: the boom is held at
- * a FIXED angle (like the art), so the grab always hangs at the same radius —
- * the pick point over the pit floor and the hopper on the platform are both on
- * that circle. The crane slews between them; only the hoist and grab move.
- */
-const CRANE = { x: -1.12, z: -0.55, h: 0.44 };
-/** Boom: pivot offset (slew space), length, fixed lift angle. */
-const BOOM = { px: 0.14, len: 1.45, lift: 0.62 };
-const REACH = BOOM.px + BOOM.len * Math.cos(BOOM.lift);
-const PICK_ANG = Math.atan2(-(-0.12 - CRANE.z), 0.05 - CRANE.x);
-/** Hopper on the platform at the same radius from the tower. */
-const HOPPER = { x: CRANE.x + 0.15, z: CRANE.z + Math.sqrt(REACH * REACH - 0.15 * 0.15) };
-const DROP_ANG = Math.atan2(-(HOPPER.z - CRANE.z), HOPPER.x - CRANE.x);
-const CRANE_CYCLE = 15;
-
-function Crane({ phase }: { phase: number }) {
-  const slew = useRef<THREE.Group>(null);
-  const cable = useRef<THREE.Mesh>(null);
-  const grab = useRef<THREE.Group>(null);
-  const shells = useRef<Array<THREE.Group | null>>([]);
-  const load = useRef<THREE.Group>(null);
-
-  const deckY = PLAT.top + CRANE.h; // top of the trestle
-  const pivotY = deckY + 0.16;
-  const tipX = REACH;
-  const tipY = pivotY + BOOM.len * Math.sin(BOOM.lift);
-  const pickY = FLOOR + 0.02; // grab bottom on the pit floor
-  const dropY = PLAT.top + 0.36; // grab bottom just above the hopper
-  const high = tipY - 0.38;
-  const ease = (k: number) => k * k * (3 - 2 * k);
-
-  useFrame((state) => {
-    const u = ((state.clock.getElapsedTime() + phase * 3.1) % CRANE_CYCLE) / CRANE_CYCLE;
-    let ang = PICK_ANG;
-    let bottom = high;
-    let closed = false;
-    let holding = false;
-    if (u < 0.2) {
-      bottom = high + (pickY - high) * ease(u / 0.2); // lower into the pit
-    } else if (u < 0.3) {
-      const k = (u - 0.2) / 0.1;
-      closed = k > 0.3;
-      holding = closed;
-      bottom = pickY + (high - pickY) * ease(Math.max(0, k * 1.6 - 0.6)); // bite + lift
-    } else if (u < 0.5) {
-      ang = PICK_ANG + (DROP_ANG - PICK_ANG) * ease((u - 0.3) / 0.2); // swing
-      closed = holding = true;
-    } else if (u < 0.58) {
-      ang = DROP_ANG;
-      bottom = high + (dropY - high) * ease((u - 0.5) / 0.08);
-      closed = holding = true;
-    } else if (u < 0.68) {
-      ang = DROP_ANG;
-      bottom = dropY + (high - dropY) * ease(Math.max(0, ((u - 0.58) / 0.1) * 1.6 - 0.6)); // dump
-    } else {
-      ang = DROP_ANG + (PICK_ANG - DROP_ANG) * ease((u - 0.68) / 0.32); // swing back
-    }
-    if (slew.current) slew.current.rotation.y = ang;
-    if (grab.current) grab.current.position.set(tipX, bottom, 0);
-    if (cable.current) {
-      const len = tipY - 0.03 - (bottom + 0.15);
-      cable.current.position.set(tipX, tipY - 0.03 - len / 2, 0);
-      cable.current.scale.y = Math.max(0.001, len);
-    }
-    const open = closed ? 0.04 : 0.65;
-    shells.current.forEach((sh, i) => {
-      if (sh) sh.rotation.x = (i ? 1 : -1) * open;
-    });
-    if (load.current) load.current.visible = holding;
-  });
-
-  // Trestle: 4 splayed legs, X-bracing on every face, top deck.
-  const B = 0.2; // half-width at the foot
-  const T = 0.13; // half-width at the top
-  const legs: Array<[number, number]> = [
-    [-1, -1],
-    [1, -1],
-    [1, 1],
-    [-1, 1],
-  ];
-  const at = (sx: number, sz: number, f: number): V3 => {
-    const w = B + (T - B) * f;
-    return [sx * w, PLAT.top + CRANE.h * f, sz * w];
-  };
-  const boomPts = 9;
-  return (
-    <group scale={[1.05, 1, 1]} position={[CRANE.x, 0, CRANE.z]}>
-      <Box p={[0, PLAT.top + 0.02, 0]} s={[B * 2 + 0.1, 0.04, B * 2 + 0.1]} m={M.frame} />
-      {legs.map(([sx, sz]) => (
-        <Rod key={`l${sx}${sz}`} from={at(sx, sz, 0)} to={at(sx, sz, 1)} w={0.04} m={M.frame} />
-      ))}
-      {[0, 0.5].map((f0) =>
-        [
-          [-1, -1, 1, -1],
-          [1, -1, 1, 1],
-          [1, 1, -1, 1],
-          [-1, 1, -1, -1],
-        ].map(([ax, az, bx, bz]) => (
-          <group key={`${f0}${ax}${az}${bx}${bz}`}>
-            <Rod from={at(ax, az, f0)} to={at(bx, bz, f0 + 0.5)} w={0.016} m={M.frame} />
-            <Rod from={at(bx, bz, f0)} to={at(ax, az, f0 + 0.5)} w={0.016} m={M.frame} />
-            <Rod from={at(ax, az, f0 + 0.5)} to={at(bx, bz, f0 + 0.5)} w={0.02} m={M.frame} />
-          </group>
-        )),
-      )}
-      <Box p={[0, deckY + 0.015, 0]} s={[T * 2 + 0.08, 0.03, T * 2 + 0.08]} m={M.frame} cast />
-
-      {/* Slewing superstructure */}
-      <group ref={slew}>
-        <mesh material={M.frame} position={[0, deckY + 0.045, 0]}>
-          <cylinderGeometry args={[0.12, 0.12, 0.03, 14]} />
-        </mesh>
-        {/* Yellow machinery house + cab, black counterweight at the back */}
-        <Box p={[-0.04, deckY + 0.17, 0]} s={[0.4, 0.22, 0.26]} m={M.yellow} cast />
-        <Box p={[-0.04, deckY + 0.285, 0]} s={[0.42, 0.015, 0.28]} m={M.frame} />
-        <Box p={[0.14, deckY + 0.2, 0.135]} s={[0.1, 0.09, 0.004]} m={M.glass} />
-        <Box p={[0.162, deckY + 0.2, 0.06]} s={[0.004, 0.09, 0.12]} m={M.glass} />
-        <Box p={[-0.18, deckY + 0.2, 0.131]} s={[0.12, 0.012, 0.004]} m={M.frame} />
-        <Box p={[-0.32, deckY + 0.15, 0]} s={[0.16, 0.2, 0.24]} m={M.frame} cast />
-        {/* A-frame gantry with pendant cables to the boom tip */}
-        {[-0.1, 0.1].map((z) => (
-          <Rod key={z} from={[-0.2, deckY + 0.29, z]} to={[-0.12, deckY + 0.62, 0]} w={0.025} m={M.frame} />
-        ))}
-        <Rod from={[0.02, deckY + 0.29, 0]} to={[-0.12, deckY + 0.62, 0]} w={0.02} m={M.frame} />
-        <Rod from={[-0.12, deckY + 0.62, 0.02]} to={[tipX, tipY + 0.05, 0.02]} w={0.006} m={M.cable} />
-        <Rod from={[-0.12, deckY + 0.62, -0.02]} to={[tipX, tipY + 0.05, -0.02]} w={0.006} m={M.cable} />
-        <Rod from={[-0.12, deckY + 0.62, 0]} to={[-0.32, deckY + 0.25, 0]} w={0.006} m={M.cable} />
-        {/* Yellow lattice boom at a fixed angle */}
-        <group position={[BOOM.px, pivotY, 0]} rotation={[0, 0, BOOM.lift]}>
-          {[
-            [0, -0.05],
-            [0, 0.05],
-            [0.08, -0.05],
-            [0.08, 0.05],
-          ].map(([y, z]) => (
-            <Box key={`${y}${z}`} p={[BOOM.len / 2, y, z]} s={[BOOM.len, 0.02, 0.02]} m={M.yellow} cast />
-          ))}
-          {Array.from({ length: boomPts }).map((_, i) => {
-            const x0 = (i * BOOM.len) / boomPts;
-            const x1 = ((i + 1) * BOOM.len) / boomPts;
-            return (
-              <group key={i}>
-                <Rod from={[x0, 0, -0.05]} to={[x1, 0.08, -0.05]} w={0.009} m={M.yellow} />
-                <Rod from={[x0, 0, 0.05]} to={[x1, 0.08, 0.05]} w={0.009} m={M.yellow} />
-                <Rod from={[x0, 0, -0.05]} to={[x1, 0, 0.05]} w={0.008} m={M.yellow} />
-                <Rod from={[x0, 0.08, 0.05]} to={[x1, 0.08, -0.05]} w={0.008} m={M.yellow} />
-                <Box p={[x1, 0.04, 0]} s={[0.012, 0.09, 0.11]} m={M.yellow} />
-              </group>
-            );
-          })}
-          {/* Boom head sheaves */}
-          <mesh material={M.frame} position={[BOOM.len, 0.02, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.04, 0.04, 0.12, 12]} />
-          </mesh>
-        </group>
-        {/* Hoist cable + clamshell grab */}
-        <mesh ref={cable} geometry={BOX} material={M.cable} scale={[0.008, 0.5, 0.008]} />
-        <group ref={grab}>
-          <Box p={[0, 0.13, 0]} s={[0.05, 0.04, 0.04]} m={M.frame} />
-          {[-1, 1].map((sd) => (
-            <Rod key={sd} from={[0, 0.12, 0]} to={[sd * 0.045, 0.07, 0]} w={0.01} m={M.frame} />
-          ))}
-          {[0, 1].map((i) => (
-            <group
-              key={i}
-              position={[0, 0.09, 0]}
-              ref={(el) => {
-                shells.current[i] = el;
-              }}
-            >
-              <Box p={[0, -0.045, (i ? 1 : -1) * 0.032]} s={[0.12, 0.07, 0.06]} m={M.frame} />
-              <Box p={[0, -0.085, (i ? 1 : -1) * 0.052]} s={[0.12, 0.012, 0.02]} m={M.steel} />
-            </group>
-          ))}
-          <group ref={load}>
-            {[
-              [0, 0.1, 0, 0.04],
-              [0.03, 0.115, 0.02, 0.028],
-              [-0.03, 0.11, -0.02, 0.03],
-            ].map(([x, y, z, r], i) => (
-              <mesh key={i} geometry={STONE} material={M.boulder} position={[x, y, z]} scale={r} />
-            ))}
-          </group>
-        </group>
-      </group>
-    </group>
-  );
-}
-
-// --- Silos (back-right) ------------------------------------------------------------------------------
-
-const SILOS: Array<[number, number]> = [
-  [1.0, -1.15],
-  [1.2, -0.62],
-];
-const SILO_R = 0.235;
-const SILO_H = 1.2;
-const SILO_BASE = 0.3;
-
-function Silos() {
-  const top = SILO_BASE + SILO_H + 0.1;
-  return (
-    <group>
-      {SILOS.map(([x, z]) => (
-        <group key={z} position={[x, 0, z]}>
-          {[0, 1, 2, 3].map((i) => {
-            const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-            return (
-              <Box
-                key={i}
-                p={[Math.cos(a) * SILO_R * 0.8, SILO_BASE / 2, Math.sin(a) * SILO_R * 0.8]}
-                s={[0.025, SILO_BASE * 1.85, 0.025]}
-                m={M.frame}
-              />
-            );
-          })}
-          <mesh material={M.silo} position={[0, SILO_BASE - 0.02, 0]} rotation={[Math.PI, 0, 0]} castShadow>
-            <coneGeometry args={[SILO_R, 0.16, 8]} />
-          </mesh>
-          <mesh material={M.silo} position={[0, SILO_BASE + SILO_H / 2 + 0.05, 0]} castShadow>
-            <cylinderGeometry args={[SILO_R, SILO_R, SILO_H, 8]} />
-          </mesh>
-          {[0.3, 0.6, 0.9].map((f) => (
-            <mesh key={f} material={M.rustDark} position={[0, SILO_BASE + 0.05 + SILO_H * f, 0]}>
-              <cylinderGeometry args={[SILO_R + 0.006, SILO_R + 0.006, 0.02, 8]} />
-            </mesh>
-          ))}
-          <mesh material={M.silo} position={[0, SILO_BASE + SILO_H + 0.1, 0]} castShadow>
-            <coneGeometry args={[SILO_R, 0.12, 8]} />
-          </mesh>
-          {/* Ladder up the side */}
-          <Ladder p={[SILO_R + 0.012, SILO_BASE, 0]} h={SILO_H + 0.05} rotY={Math.PI / 2} />
-        </group>
-      ))}
-      {/* Top gantry: walkway + railings between the silo roofs */}
-      <Rod from={[SILOS[0][0], top, SILOS[0][1]]} to={[SILOS[1][0], top, SILOS[1][1]]} w={0.06} m={M.frame} />
-      {[-0.035, 0.035].map((o) => (
-        <Rod
-          key={o}
-          from={[SILOS[0][0] + o, top + 0.09, SILOS[0][1]]}
-          to={[SILOS[1][0] + o, top + 0.09, SILOS[1][1]]}
-          w={0.008}
-          m={M.frame}
-        />
-      ))}
-      {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-        <Box
-          key={f}
-          p={[SILOS[0][0] + (SILOS[1][0] - SILOS[0][0]) * f, top + 0.045, SILOS[0][1] + (SILOS[1][1] - SILOS[0][1]) * f]}
-          s={[0.008, 0.09, 0.008]}
-          m={M.frame}
-        />
-      ))}
-      {/* Covered conveyor gallery from the silo top down to the processing house */}
-      <Rod from={[SILOS[1][0], top - 0.02, SILOS[1][1]]} to={[0.95, 0.92, -0.12]} w={0.07} m={M.hallDark} />
-      <Rod from={[SILOS[1][0], top + 0.03, SILOS[1][1]]} to={[0.95, 0.97, -0.12]} w={0.05} m={M.roof} />
-      {/* Gantry tower between the silos */}
-      {[
-        [0.86, -0.86],
-        [0.86, -0.92],
-      ].map(([x, z]) => (
-        <Box key={z} p={[x, top / 2, z]} s={[0.025, top, 0.025]} m={M.frame} />
-      ))}
-      <Rod from={[0.86, 0, -0.86]} to={[0.86, top, -0.92]} w={0.012} m={M.frame} />
-    </group>
-  );
-}
-
-// --- Processing house on stilts + grey tanks --------------------------------------------------------
-
-function Processing({ phase }: { phase: number }) {
-  const P = { x: 0.95, z: -0.12, w: 0.42, d: 0.38, y0: 0.38, h: 0.38 };
-  return (
-    <group>
-      {/* Stilts + bracing */}
-      {[
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ].map(([sx, sz]) => (
-        <Box
-          key={`${sx}${sz}`}
-          p={[P.x + sx * (P.w / 2 - 0.03), P.y0 / 2, P.z + sz * (P.d / 2 - 0.03)]}
-          s={[0.03, P.y0, 0.03]}
-          m={M.frame}
-        />
-      ))}
-      <Rod from={[P.x - P.w / 2 + 0.03, 0, P.z + P.d / 2 - 0.03]} to={[P.x + P.w / 2 - 0.03, P.y0, P.z + P.d / 2 - 0.03]} w={0.012} m={M.frame} />
-      <Shed p={[P.x, P.y0, P.z]} w={P.w} d={P.d} h={P.h} rise={0.12} windows={3} door={false} />
-      {/* Chute down to the cart track */}
-      <mesh material={M.rust} position={[P.x - 0.08, P.y0 - 0.06, P.z + 0.12]} rotation={[0, Math.PI / 4, 0]} castShadow>
-        <cylinderGeometry args={[0.07, 0.03, 0.12, 4]} />
-      </mesh>
-      <Steam origin={[P.x - 0.08, 0.2, P.z + 0.12]} count={3} rise={0.35} spread={0.1} size={0.05} color="#9c9184" phase={phase} />
-      {/* Big rust pipe from the house dropping to the deck */}
-      <Pipe from={[P.x + 0.15, 0.04, P.z + 0.01]} to={[P.x + 0.15, P.y0 + 0.15, P.z + 0.01]} r={0.03} m={M.rust} />
-      {/* Grey tanks */}
-      {[
-        [1.3, 0.3],
-        [1.3, 0.05],
-      ].map(([x, z]) => (
-        <group key={z} position={[x, 0, z]}>
-          <mesh material={M.tank} position={[0, 0.12, 0]} castShadow>
-            <cylinderGeometry args={[0.11, 0.11, 0.22, 14]} />
-          </mesh>
-          <mesh material={M.tank} position={[0, 0.34, 0]} castShadow>
-            <cylinderGeometry args={[0.1, 0.1, 0.2, 14]} />
-          </mesh>
-          {[0.23, 0.45].map((y) => (
-            <mesh key={y} material={M.frame} position={[0, y, 0]}>
-              <cylinderGeometry args={[0.112, 0.112, 0.015, 14]} />
-            </mesh>
-          ))}
-        </group>
-      ))}
-    </group>
-  );
-}
-
-// --- Crusher building with pipes into the pit ----------------------------------------------------------
-
-function Crusher() {
-  const R = 0.08;
-  const xEdge = PIT.x1 - 0.02;
-  return (
-    <group>
-      <Shed p={[0.98, 0, 0.72]} w={0.5} d={0.42} h={0.42} rise={0.14} windows={3} />
-      {/* Rust main: out of the crusher wall, over the pit rim, plunging down */}
-      <Pipe from={[0.73, 0.24, 0.62]} to={[xEdge, 0.24, 0.62]} r={0.06} m={M.rust} />
-      <Elbow p={[xEdge, 0.24 - R, 0.62]} rot={[0, 0, Math.PI / 2]} R={R} r={0.06} m={M.rust} />
-      <Pipe from={[xEdge - R, 0.24 - R, 0.62]} to={[xEdge - R, -STEP_H + 0.01, 0.62]} r={0.06} m={M.rust} />
-      {/* Grey main alongside */}
-      <Pipe from={[0.73, 0.14, 0.8]} to={[xEdge, 0.14, 0.8]} r={0.05} m={M.pipeGrey} />
-      <Elbow p={[xEdge, 0.14 - R, 0.8]} rot={[0, 0, Math.PI / 2]} R={R} r={0.05} m={M.pipeGrey} />
-      <Pipe from={[xEdge - R, 0.14 - R, 0.8]} to={[xEdge - R, -STEP_H + 0.01, 0.8]} r={0.05} m={M.pipeGrey} />
-      {/* Valve wheel + flange */}
-      <mesh material={M.valveRed} position={[0.68, 0.31, 0.62]} rotation={[0, Math.PI / 2, 0]}>
-        <torusGeometry args={[0.04, 0.009, 6, 12]} />
-      </mesh>
-      <mesh material={M.frame} position={[0.7, 0.24, 0.62]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.06, 0.06, 0.03, 12]} />
-      </mesh>
-    </group>
-  );
-}
-
-// --- Inclined conveyor (pit floor → front-left ore pile) ---------------------------------------------
-
-function Conveyor({
-  a,
-  b,
-  legs,
-  stones,
-  speed,
-  phase,
-}: {
-  a: V3;
-  b: V3;
-  legs: number[];
-  stones: number;
-  speed: number;
-  phase: number;
-}) {
-  const refs = useRef<Array<THREE.Mesh | null>>([]);
-  const g = useMemo(() => {
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const dz = b[2] - a[2];
-    return {
-      len: Math.hypot(dx, dy, dz),
-      yaw: Math.atan2(-dz, dx),
-      pitch: Math.atan2(dy, Math.hypot(dx, dz)),
-      mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2] as V3,
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useFrame((state) => {
-    const t = state.clock.getElapsedTime() + phase;
-    for (let i = 0; i < stones; i++) {
-      const m = refs.current[i];
-      if (!m) continue;
-      m.position.x = -g.len / 2 + ((t * speed + i / stones) % 1) * g.len;
-    }
-  });
-  return (
-    <group>
-      <group position={g.mid} rotation={[0, g.yaw, 0]}>
-        <group rotation={[0, 0, g.pitch]}>
-          <Box p={[0, 0, 0]} s={[g.len, 0.02, 0.11]} m={M.belt} cast />
-          <Box p={[0, 0.008, 0.064]} s={[g.len, 0.05, 0.016]} m={M.frame} />
-          <Box p={[0, 0.008, -0.064]} s={[g.len, 0.05, 0.016]} m={M.frame} />
-          {Array.from({ length: Math.floor(g.len / 0.09) }).map((_, i, arr) => (
-            <Box key={i} p={[-g.len / 2 + (i + 0.5) * (g.len / arr.length), 0.036, 0.064]} s={[0.018, 0.012, 0.02]} m={M.steel} />
-          ))}
-          {Array.from({ length: stones }).map((_, i) => (
-            <mesh
-              key={i}
-              ref={(el) => {
-                refs.current[i] = el;
-              }}
-              geometry={STONE}
-              material={i % 3 ? M.boulder : M.ore}
-              position={[0, 0.03, ((i * 5) % 3 - 1) * 0.025]}
-              rotation={[i, i * 2, 0]}
-              scale={0.02 + (i % 3) * 0.006}
-            />
-          ))}
-        </group>
-      </group>
-      {legs.map((f) => {
-        const x = a[0] + (b[0] - a[0]) * f;
-        const y = a[1] + (b[1] - a[1]) * f - 0.03;
-        const z = a[2] + (b[2] - a[2]) * f;
-        const base = groundY(x, z);
-        if (base >= y - 0.02) return null;
-        const px = -(b[2] - a[2]);
-        const pz = b[0] - a[0];
-        const pl = Math.hypot(px, pz) || 1;
-        const ox = (px / pl) * 0.07;
-        const oz = (pz / pl) * 0.07;
-        return (
-          <group key={f}>
-            <Rod from={[x - ox, base, z - oz]} to={[x - ox * 0.8, y, z - oz * 0.8]} w={0.02} m={M.frame} />
-            <Rod from={[x + ox, base, z + oz]} to={[x + ox * 0.8, y, z + oz * 0.8]} w={0.02} m={M.frame} />
-            <Rod from={[x - ox, (base + y) / 2, z - oz]} to={[x + ox, (base + y) / 2, z + oz]} w={0.01} m={M.frame} />
-          </group>
-        );
-      })}
-    </group>
-  );
-}
-
-// --- Front yard: ore pile, cart track, crates, barrels ---------------------------------------------
-
-function FrontYard({ phase }: { phase: number }) {
-  const carts = useRef<THREE.Group>(null);
-  const TZ = 1.22;
-  useFrame((state) => {
-    const t = state.clock.getElapsedTime() * 0.3 + phase;
-    if (carts.current) carts.current.position.x = 0.75 + Math.sin(t) * 0.45;
-  });
-  return (
-    <group>
-      {/* Crates + barrels on the front-left deck */}
-      <Box p={[-0.95, 0.035, 1.24]} s={[0.2, 0.02, 0.16]} m={M.wood} cast />
-      <Box p={[-1.0, 0.09, 1.24]} s={[0.09, 0.09, 0.09]} m={M.crate} cast />
-      <Box p={[-0.9, 0.085, 1.26]} s={[0.08, 0.08, 0.08]} m={M.crateDark} cast />
-      <Box p={[-0.95, 0.175, 1.24]} s={[0.08, 0.08, 0.08]} m={M.crate} cast />
-      {/* Cart track along the front-right */}
-      {[-0.04, 0.04].map((dz) => (
-        <Box key={dz} p={[0.75, 0.032, TZ + dz]} s={[1.3, 0.012, 0.01]} m={M.steel} />
-      ))}
-      {Array.from({ length: 10 }).map((_, i) => (
-        <Box key={i} p={[0.15 + i * 0.13, 0.027, TZ]} s={[0.025, 0.006, 0.12]} m={M.wood} />
-      ))}
-      <group ref={carts} position={[0.75, 0.025, TZ]}>
-        <group position={[-0.08, 0, 0]}>
-          <OreCart rot={Math.PI / 2} />
-        </group>
-        <group position={[0.08, 0, 0]}>
-          <OreCart rot={Math.PI / 2} />
-        </group>
-      </group>
-      {/* Crates on pallets + barrels at the front */}
-      <Box p={[-0.45, 0.035, 1.2]} s={[0.18, 0.02, 0.14]} m={M.wood} cast />
-      <Box p={[-0.49, 0.09, 1.2]} s={[0.08, 0.08, 0.08]} m={M.crate} cast />
-      <Box p={[-0.4, 0.085, 1.22]} s={[0.07, 0.07, 0.07]} m={M.crateDark} cast />
-      <Box p={[-0.45, 0.165, 1.2]} s={[0.07, 0.07, 0.07]} m={M.crate} cast />
-      {[
-        [-0.18, 1.25, M.barrelRust],
-        [-0.1, 1.22, M.barrelBlue],
-        [-0.14, 1.32, M.barrelBlue],
-      ].map(([x, z, m]) => (
-        <mesh key={`${x}${z}`} material={m as THREE.Material} position={[x as number, 0.08, z as number]} castShadow>
-          <cylinderGeometry args={[0.032, 0.032, 0.1, 10]} />
-        </mesh>
-      ))}
-      {/* Small yellow box (generator) by the crusher */}
-      <Box p={[0.66, 0.05, 1.0]} s={[0.07, 0.06, 0.05]} m={M.yellow} cast />
-    </group>
-  );
-}
-
-// --- Railings -----------------------------------------------------------------------------------------
-
-function Railings() {
-  const e = 0.04;
-  return (
-    <group>
-      {/* Pit rim (front side has a gap where the conveyor leaves) */}
-      <Railing from={[PIT.x0 - e + 0.1, PIT.z0 - e]} to={[PIT.x1 + e, PIT.z0 - e]} y={0} />
-      <Railing from={[PIT.x1 + e, PIT.z0 - e]} to={[PIT.x1 + e, 0.5]} y={0} />
-      <Railing from={[-0.3, PIT.z1 + e]} to={[PIT.x1 + e, PIT.z1 + e]} y={0} />
-      <Railing from={[PIT.x0 - e, PIT.z0 + 0.15]} to={[PIT.x0 - e, 0.4]} y={0} />
-      {/* Platform edge facing the pit */}
-      <Railing from={[PLAT.x1, -1.35]} to={[PLAT.x1, -0.45]} y={PLAT.top} />
-      {/* Lot front edge */}
-      <Railing from={[-0.85, 1.42]} to={[0.05, 1.42]} y={0} />
+      <Parts g={geoms().mine} />
+      <Machines phase={phase} />
+      <Steam origin={[HOUSE.x - 0.2, Y + 1.12, HOUSE.z - 0.34]} count={6} rise={0.8} spread={0.25} size={0.08} color="#c9ccd0" phase={phase} />
+      <Steam origin={[CRUSH[0], Y + 0.2, CRUSH[2]]} count={3} rise={0.2} spread={0.12} size={0.04} color="#b9a98d" phase={phase + 1.3} />
     </group>
   );
 }

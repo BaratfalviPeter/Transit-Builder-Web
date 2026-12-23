@@ -17,6 +17,7 @@ import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Kit, Parts, rnd, type Geoms, type V3 } from './modelKit';
+import { BOX, C, carton, gridWindow, pallet, person, planks, railing } from './modelParts';
 import { Steam } from './PowerPlantModel';
 
 export interface GoodsFactoryModelProps {
@@ -27,15 +28,6 @@ export interface GoodsFactoryModelProps {
   phase?: number;
 }
 
-const C = {
-  slab: '#d8d2c6', curb: '#ece6da', joint: '#bfb7a8', asphalt: '#6b6761', line: '#e9e3d2',
-  brick: '#b98552', brickDark: '#98683d', cream: '#efe6cf', teal: '#3b7d7a', tealDark: '#2b5c5b',
-  roof: '#66707a', roofRib: '#565f69', glass: '#a9cbd2', window: '#ffd36b', windowDim: '#e9a94e',
-  steel: '#7d828b', pipe: '#9aa0a7', dark: '#2f333a', black: '#1f2125', yellow: '#e8b82e', orange: '#dd6f2c', red: '#c8402f',
-  plank: '#dcae72', plankB: '#cc9a5c', wood: '#7a4a2e', pallet: '#b48a5a', card: '#c79a63', tape: '#f1ede2',
-  blue: '#4f7fae', white: '#f1ede2', leaf: '#5f7d3a', grass: '#7f8a48', skin: '#e3b48c', rust: '#8f4a2f',
-};
-
 const Y = 0.1;
 /** The hall: four saw-tooth bays along X. */
 const H = { x0: -1.36, bay: 0.5, n: 4, z0: -1.32, z1: -0.02, h: 0.46, rise: 0.26 };
@@ -45,65 +37,7 @@ const IN = { x: -0.61, z: 1.0, y: 0.09 };
 const OUT = { x: 0.372, z: 0.612, y: 0.09 };
 /** The packing robot: its foot, its reach; where it grabs and drops (angles). */
 const ROBOT = { x: 0.62, z: 0.72, reach: 0.27, grab: 2.73, drop: 4.84 };
-const BOX = 0.07;
 const TOWER = { x: 0.86, z: -0.21, w: 0.4, d: 0.38, h: 1.1 };
-
-// ---------------------------------------------------------------- parts used all over
-
-/** A lit factory window on a wall facing `dir` ('z+', 'z-', 'x-', 'x+'), centred at p. */
-function gridWindow(k: Kit, p: V3, w: number, h: number, dir: 'z+' | 'z-' | 'x-' | 'x+', seed: number, nx = 4, ny = 3): void {
-  const alongX = dir[0] === 'z', s = dir[1] === '+' ? 1 : -1;
-  const put = (color: string, u: number, v: number, su: number, sv: number, off: number, t: number) =>
-    k.box(color, alongX ? [p[0] + u, p[1] + v, p[2] + s * off] : [p[0] + s * off, p[1] + v, p[2] + u], alongX ? [su, sv, t] : [t, sv, su]);
-  put(C.cream, 0, 0, w + 0.03, h + 0.03, 0.002, 0.012);
-  k.as('glow', () => {
-    // Pane columns, lit or dimmer.
-    for (let i = 0; i < nx; i++) put(rnd(seed * 7 + i) > 0.35 ? C.window : C.windowDim, -w / 2 + ((i + 0.5) * w) / nx, 0, w / nx, h, 0.007, 0.006);
-  });
-  for (let i = 1; i < nx; i++) put(C.tealDark, -w / 2 + (i * w) / nx, 0, 0.008, h, 0.011, 0.006);
-  for (let i = 1; i < ny; i++) put(C.tealDark, 0, -h / 2 + (i * h) / ny, w, 0.008, 0.011, 0.006);
-  put(C.cream, 0, -h / 2 - 0.018, w + 0.05, 0.016, 0.012, 0.03);
-}
-
-/** A cardboard box with tape: centre of its foot at (x, y, z). */
-function carton(k: Kit, x: number, y: number, z: number, s = BOX, color = C.card): void {
-  k.box(color, [x, y + s / 2, z], [s, s, s]);
-  k.box(C.tape, [x, y + s / 2, z], [s * 0.2, s + 0.002, s + 0.002]);
-}
-
-function pallet(k: Kit, x: number, z: number, w = 0.17, d = 0.17): void {
-  k.box(C.pallet, [x, Y + 0.016, z], [w, 0.008, d]);
-  for (const s of [-1, 0, 1]) k.box(C.wood, [x + (s * (w - 0.02)) / 2, Y + 0.006, z], [0.018, 0.012, d]);
-}
-
-/** A neat stack of planks lying along Z. */
-function planks(k: Kit, x: number, z: number, layers: number, len: number, seed: number): void {
-  for (const s of [-1, 1]) k.box(C.wood, [x, Y + 0.009, z + s * len * 0.32], [0.2, 0.018, 0.022]);
-  for (let l = 0; l < layers; l++)
-    for (let i = 0; i < 4; i++) {
-      const r = rnd(seed * 31 + l * 4 + i);
-      k.box(r > 0.5 ? C.plank : C.plankB, [x - 0.0735 + i * 0.049, Y + 0.03 + l * 0.026, z + (r - 0.5) * 0.02], [0.045, 0.021, len]);
-    }
-}
-
-function person(k: Kit, x: number, z: number, coat: string, hat = C.yellow): void {
-  k.cyl(C.dark, [x, Y, z], 0.0085, 0.0085, 0.028, 6);
-  k.cyl(coat, [x, Y + 0.026, z], 0.009, 0.0135, 0.03, 7);
-  k.add(new THREE.SphereGeometry(0.0095, 7, 5).translate(x, Y + 0.066, z), C.skin);
-  k.cyl(hat, [x, Y + 0.069, z], 0.006, 0.0105, 0.008, 7);
-}
-
-function railing(k: Kit, pts: V3[], h = 0.07): void {
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i];
-    const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.16));
-    for (const [t, w] of [[1, 0.009], [0.5, 0.006]]) k.bar(C.yellow, [a[0], a[1] + h * t, a[2]], [b[0], b[1] + h * t, b[2]], w);
-    for (let j = 0; j <= n; j++) {
-      const x = a[0] + ((b[0] - a[0]) * j) / n, z = a[2] + ((b[2] - a[2]) * j) / n;
-      k.bar(C.yellow, [x, a[1], z], [x, a[1] + h, z], 0.009);
-    }
-  }
-}
 
 // ---------------------------------------------------------------- ground
 

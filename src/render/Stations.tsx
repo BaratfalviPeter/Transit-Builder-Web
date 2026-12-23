@@ -21,6 +21,7 @@ import {
   isDepot,
   isOilLot,
   isRefinery,
+  INBOUND_CAPACITY,
   OIL_DEPOT_CAPACITY,
   oilCells,
   oilCenter,
@@ -40,7 +41,8 @@ import { CELL_STYLE } from './terrainStyle';
 import { StationModel } from './StationModel';
 import { TruckStopModel } from './TruckStopModel';
 import { DepotDynamic, DepotModel } from './DepotModel';
-import { OIL_GAME_SINK, OilDepotModel } from './OilDepotModel';
+import { OIL_GAME_SINK, OilDepotModel, oilLotShift } from './OilDepotModel';
+import { RefineryPlant } from './RefineryModel';
 import { StaticBatch } from './StaticBatch';
 import { useDev } from '../dev/modelEditorStore';
 import './stations.css';
@@ -73,7 +75,7 @@ export function Stations({ map, cellSize }: { map: TerrainMap; cellSize: number 
   return (
     <group>
       {(map.stations ?? []).map((s) => {
-        if (isDepot(s)) return <Depot key={s.id} map={map} cellSize={cellSize} st={s} batch={batch} />;
+        if (isDepot(s)) return <Depot key={s.id} map={map} cellSize={cellSize} st={s} />;
         if (isOilLot(s)) return <OilDepot key={s.id} map={map} cellSize={cellSize} st={s} batch={batch} />;
         const { pos, rot } = placement(map, cellSize, s.anchor, s.side);
         const total = prod.stationTotal(s.id);
@@ -109,8 +111,8 @@ function lotPose(map: TerrainMap, cellSize: number, st: Station, [cx, cz]: reado
   return { pos, rotY: -(st.rot ?? 0) * (Math.PI / 2), scale: cellSize * INDUSTRY_MODEL_SCALE };
 }
 
-/** A freight depot: the model (static parts batched), its lamps / stock, a label. */
-function Depot({ map, cellSize, st, batch }: { map: TerrainMap; cellSize: number; st: Station; batch: boolean }) {
+/** A freight depot: the model, its lamps / stock, a label. */
+function Depot({ map, cellSize, st }: { map: TerrainMap; cellSize: number; st: Station }) {
   const prod = useInteriorStore().production;
   const sim = useTransport();
   const { pos, rotY, scale } = lotPose(map, cellSize, st, depotCenter(st));
@@ -119,9 +121,7 @@ function Depot({ map, cellSize, st, batch }: { map: TerrainMap; cellSize: number
   const parts = (Object.keys(stock) as Item[]).filter((k) => stock[k]).map((k) => `${ITEMS[k].icon} ${stock[k]}`);
   return (
     <group>
-      <StaticBatch enabled={batch}>
-        <DepotModel position={pos} rotationY={rotY} scale={scale} staticOnly />
-      </StaticBatch>
+      <DepotModel position={pos} rotationY={rotY} scale={scale} staticOnly />
       <group position={pos} rotation-y={rotY} scale={scale}>
         <DepotDynamic fill={total / DEPOT_CAPACITY} bays={sim.depotBays(st.id)} open={sim.depotOpen(st.id)} />
       </group>
@@ -158,10 +158,26 @@ function OilDepot({ map, cellSize, st, batch }: { map: TerrainMap; cellSize: num
           noTracks
           status={() => sim.oilDepotStatus(st)}
           plant={refinery ? 'refinery' : 'depot'}
-          units={st.units ?? 1}
+          noPlant
+          working={refinery ? () => prod.refinery(st.id).run : undefined}
         />
       </StaticBatch>
-      <Html zIndexRange={[10, 0]} position={[pos[0], pos[1] + cellSize * 2.6, pos[2]]} center style={{ pointerEvents: 'none' }}>
+      {refinery && (
+        // (Already merged geometry, and it moves with the work: no StaticBatch.)
+        <group position={pos} rotation-y={rotY} scale={scale}>
+          <RefineryPlant
+            units={st.units ?? 1}
+            phase={st.id * 0.7}
+            x={oilLotShift(st.bays ?? 2, st.tracks ?? 1)}
+            status={() => ({
+              run: prod.refinery(st.id).run,
+              oil: (prod.inboundStock(st.id).oil ?? 0) / INBOUND_CAPACITY,
+              fuel: (prod.stationStock(st.id).fuel ?? 0) / OIL_DEPOT_CAPACITY,
+            })}
+          />
+        </group>
+      )}
+      <Html zIndexRange={[10, 0]} position={[pos[0], pos[1] + cellSize * (refinery ? 4.6 : 2.6), pos[2]]} center style={{ pointerEvents: 'none' }}>
         <div className={'station-tip station-stock' + (full ? ' is-bad' : '')}>
           {refinery ? `🛢️ ${oil} → ⛽ ${fuel}/${OIL_DEPOT_CAPACITY}` : `🛢️ ${oil}/${OIL_DEPOT_CAPACITY}`}
         </div>

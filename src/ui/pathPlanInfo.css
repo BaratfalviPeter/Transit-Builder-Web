@@ -1,6 +1,7 @@
 .ppi {
   position: absolute;
-  bottom: 150px;
+  z-index: 12;
+  bottom: calc(var(--hud-bottom, 140px) + 8px);
   left: 50%;
   transform: translateX(-50%);
   pointer-events: none;

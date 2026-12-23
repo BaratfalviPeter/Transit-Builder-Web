@@ -203,6 +203,11 @@ export const SOUNDS = {
     tone(c, o, t, { f: 70, to: 50, g: 0.3, a: 0.05, d: 0.25 });
     burst(c, o, t + 0.3, { f: 700, q: 1.5, g: 0.08, a: 0.06, d: 0.2 });
   },
+  /** Refinery: the flare's soft roar swelling up, a hiss of steam after it. */
+  refinery: (c, o, t) => {
+    burst(c, o, t, { f: 240, q: 0.7, g: 0.3, a: 0.5, d: 1.3 });
+    burst(c, o, t + 0.7, { f: 2600, q: 0.9, g: 0.045, a: 0.15, d: 0.7 });
+  },
 } satisfies Record<string, Play>;
 
 export type SoundName = keyof typeof SOUNDS;

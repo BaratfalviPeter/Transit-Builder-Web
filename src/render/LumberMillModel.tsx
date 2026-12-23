@@ -1,814 +1,446 @@
 /**
- * LumberMillModel — a detailed, animated low-poly sawmill on a 3×3-cell lot,
- * after the reference art.
+ * LumberMillModel — the sawmill (fatelep) on a 3×3-cell lot, 2nd version
+ * (modelKit): makes planks out of logs, and shows it.
  *
- * Built in CELL UNITS: the base slab is exactly [3, 0.1, 3] centered on the
- * origin, resting on Y=0; the caller scales the group by `cellSize`.
+ *   log stacks (front) → a derrick drops them in the pond (front left) → the
+ *   log chain climbs into the timber hall → the big saw in front of it →
+ *   planks drying under little roofs (right). A water wheel turns on the
+ *   stream beside the hall; behind: sawdust cyclone and silo, saplings.
  *
- * Layout (−Z = back, +Z = front, +X = right):
- *   - back-left: brown plank barn (gabled, dark roof, white-framed windows,
- *     brick chimney with smoke), a lower side wing, and an open saw shed with a
- *     warm light inside;
- *   - in front of the shed: a big spinning circular saw fed by a roller
- *     conveyor; logs travel into the blade, sawdust sprays out;
- *   - back-right: a yellow lattice tower crane that swings between the log pile
- *     and the conveyor, lowers its grabber, picks a log and drops it off;
- *   - right / front: paved log yard with many log stacks and plank stacks
- *     between posts, scattered offcuts;
- *   - left / front: sawdust pile, crates & barrels, a short cart track with two
- *     carts, an asphalt access road with two little trucks.
- *
- * Performance: every log of every stack is ONE InstancedMesh (bark side + cut
- * ends via a material array), planks/offcuts another; shared module materials;
- * no lights (glow is emissive). Animations (useFrame): saw
- * blade, conveyor logs, sawdust, crane cycle (slew + trolley + hoist + claws),
- * chimney smoke. `phase` desyncs multiple mills.
+ * Built in CELL UNITS, scaled by `cellSize`; the slab's top is Y = 0.1.
+ * −Z = back, +Z = front, +X = right.
  */
 
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { BOX, Box, Pipe, Steam } from './PowerPlantModel';
-import { patchCloudShadows } from './cloudShadows';
-
-type V3 = [number, number, number];
+import { Kit, Parts, rnd, type Geoms, type V3 } from './modelKit';
+import { barrel, C, crate, gable, girder, gridWindow, lamp, mast, person, planks, railing, tree } from './modelParts';
+import { Steam } from './PowerPlantModel';
 
 export interface LumberMillModelProps {
   position?: V3;
   scale?: number;
   rotationY?: number;
+  /** Animation time offset (seconds). */
   phase?: number;
 }
 
-// --- Shared materials --------------------------------------------------------
+const WOOD = '#b0683c', WOOD_D = '#8a4d2b', BEAM = '#6d3d24', GREEN = '#4d7a55', GREEN_D = '#3e6446', PAVE = '#ddd0b2';
+const BARK = '#7b4f30', BARK_D = '#65402a', CUT = '#e3b77b', DUST = '#e2bd80', WATER = '#5f9db0', WATER_L = '#8cc0cb';
+const Y = 0.1;
+const HALL = { x: -0.2, z: -0.86, w: 1.34, d: 0.72, h: 0.5, rise: 0.36 };
+const FRONT = HALL.z + HALL.d / 2;
+/** The saw: blade centre, radius; the carriage's run along X on the line z. */
+const SAW = { x: 0.3, z: -0.2, r: 0.2, y: 0.13 };
+const WHEEL = { x: -1.13, z: -0.62, r: 0.3 };
+const CRANE = { x: -0.16, z: 0.42, h: 0.62, reach: 0.72 };
+/** Crane angles over the log stack and over the pond. */
+const PICK = Math.atan2(-(1.02 - CRANE.z), 0.24 - CRANE.x), DROP = Math.atan2(-(0.72 - CRANE.z), -0.81 - CRANE.x);
+const POND_Y = 0.05;
+/** The log chain: foot in the pond, head at the hall's door. */
+const CHAIN: [V3, V3] = [[-0.62, 0.05, 0.42], [-0.62, 0.36, FRONT - 0.02]];
 
-const std = (
-  color: string,
-  extra: Partial<THREE.MeshStandardMaterialParameters> = {},
-) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
+/** A log along X (or Z), its cut ends pale: centre p. */
+function log(k: Kit, p: V3, r: number, len: number, alongZ: boolean, seed: number): void {
+  const turn = (g: THREE.BufferGeometry) => (alongZ ? g.rotateX(Math.PI / 2) : g.rotateZ(Math.PI / 2)).translate(...p);
+  k.add(turn(new THREE.CylinderGeometry(r, r, len, 9, 1, true)), rnd(seed) > 0.45 ? BARK : BARK_D);
+  for (const s of [-1, 1]) {
+    k.add(turn(new THREE.CylinderGeometry(r, r, 0.004, 9).translate(0, (s * len) / 2, 0)), BARK_D);
+    k.add(turn(new THREE.CylinderGeometry(r * 0.86, r * 0.86, 0.006, 9).translate(0, s * (len / 2 + 0.001), 0)), CUT);
+    k.add(turn(new THREE.CylinderGeometry(r * 0.42, r * 0.42, 0.007, 7).translate(0, s * (len / 2 + 0.002), 0)), '#cf9a5c');
+  }
+}
 
-const M = {
-  paving: std('#e2d6b8', { roughness: 0.95 }),
-  joint: std('#c9bb98', { roughness: 1 }),
-  grass: std('#7f8a48', { roughness: 1 }),
-  soil: std('#8a6a4a', { roughness: 1 }),
-  asphalt: std('#7a736b', { roughness: 1 }),
-  plank: std('#7a4a2e'),
-  plankDark: std('#5e3721'),
-  roof: std('#5a5350'),
-  roofDark: std('#46403d'),
-  frame: std('#e8e2d6'),
-  glass: std('#45525c', { roughness: 0.4 }),
-  bayDark: new THREE.MeshBasicMaterial({ color: '#1d140d' }),
-  brick: std('#8f4a36'),
-  pipe: std('#9aa0a7', { roughness: 0.5, metalness: 0.35 }),
-  steel: std('#7d828b', { roughness: 0.5, metalness: 0.5 }),
-  dark: std('#2c2f35', { roughness: 0.7 }),
-  yellow: std('#e8b82e', { roughness: 0.5 }),
-  blade: std('#c9ced4', { roughness: 0.3, metalness: 0.8 }),
-  bark: std('#6a4428', { flatShading: true }),
-  logEnd: std('#d9a86c', { roughness: 0.9 }),
-  board: std('#ffffff', { roughness: 0.85 }),
-  sawdust: std('#c98a4b', { roughness: 1, flatShading: true }),
-  crate: std('#9a6a3e'),
-  barrel: std('#5d6b78', { roughness: 0.6 }),
-  truckRed: std('#a8452f', { roughness: 0.6 }),
-  truckBlue: std('#4f6f8f', { roughness: 0.6 }),
-  tire: std('#1f2125', { roughness: 0.9 }),
-  post: std('#4e3420'),
-  cable: std('#1d1f23'),
+/** A stack of logs lying along X between posts. */
+function logs(k: Kit, x: number, z: number, n: number, rows: number, len: number, seed: number, r = 0.044): void {
+  let j = 0;
+  for (let row = 0; row < rows; row++)
+    for (let i = 0; i < n - row; i++, j++) {
+      const q = rnd(seed + j * 3);
+      log(k, [x + (q - 0.5) * 0.04, Y + r + 0.014 + row * r * 1.72, z + (i - (n - row - 1) / 2) * r * 2], r * (0.92 + q * 0.08), len, false, seed + j);
+    }
+  for (const s of [-1, 1]) {
+    k.box(BEAM, [x + s * len * 0.33, Y + 0.008, z], [0.025, 0.016, n * r * 2 + 0.05]);
+    for (const e of [-1, 1]) k.box(BEAM, [x + s * len * 0.33, Y + rows * r * 0.95, z + e * (n * r + 0.013)], [0.022, rows * r * 1.9, 0.022]);
+  }
+}
+
+// ---------------------------------------------------------------- ground
+
+/** The pond's bank, and the stream's (x, z), one outline. */
+const BANK: Array<[number, number]> = [
+  [-1.22, -1.5], [-1.04, -1.5], [-1.04, -0.2], [-0.98, 0.12], [-0.78, 0.26], [-0.46, 0.3], [-0.38, 0.5], [-0.42, 0.95], [-0.52, 1.24], [-0.8, 1.36], [-1.12, 1.33], [-1.33, 1.12], [-1.38, 0.7], [-1.32, 0.3], [-1.22, -0.1],
+];
+
+function ground(k: Kit): void {
+  const S = 1.5;
+  const shape = new THREE.Shape([[-S, -S], [S, -S], [S, S], [-S, S]].map(([x, z]) => new THREE.Vector2(x, -z)));
+  const hole = BANK.map(([x, z]) => new THREE.Vector2(x, -Math.max(-1.44, z)));
+  shape.holes.push(new THREE.Path(hole));
+  k.add(new THREE.ExtrudeGeometry(shape, { depth: Y, bevelEnabled: false }).rotateX(-Math.PI / 2), PAVE);
+  k.add(new THREE.ShapeGeometry(new THREE.Shape(hole)).rotateX(-Math.PI / 2).translate(0, POND_Y, 0), WATER);
+  // Stones along the bank, reeds, ripples.
+  for (let i = 0; i < BANK.length; i++) {
+    const a = BANK[i], b = BANK[(i + 1) % BANK.length];
+    if (a[1] < -1.4 && b[1] < -1.4) continue;
+    const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.085));
+    for (let j = 0; j < n; j++) {
+      const u = (j + 0.5) / n, x = a[0] + (b[0] - a[0]) * u, z = a[1] + (b[1] - a[1]) * u;
+      if (z < -1.38 || (Math.abs(x + 0.62) < 0.1 && z < 0.4)) continue;
+      const r = 0.032 + rnd(i * 9 + j) * 0.016;
+      k.add(new THREE.IcosahedronGeometry(r, 0).scale(1.15, 0.7, 1).rotateY(i + j).translate(x, Y, z), ['#a8a49a', '#8f8b82', '#bcb7ab'][(i + j) % 3]);
+    }
+  }
+  for (const [x, z, w] of [[-0.95, 0.5, 0.16], [-0.75, 1.12, 0.2], [-1.15, 0.85, 0.14], [-1.12, -1.1, 0.06], [-1.14, -0.2, 0.08], [-0.6, 0.62, 0.12]]) k.box(WATER_L, [x, POND_Y + 0.002, z], [w, 0.003, 0.012]);
+  for (let i = 0; i < 9; i++) {
+    const x = -1.3 + (i % 3) * 0.025 + rnd(i) * 0.02, z = 1.02 + Math.floor(i / 3) * 0.04;
+    k.cyl(C.leaf, [x, POND_Y, z], 0.003, 0.005, 0.1 + rnd(i + 5) * 0.05, 4);
+    if (i % 2) k.cyl(BEAM, [x, POND_Y + 0.1 + rnd(i + 5) * 0.04, z], 0.007, 0.007, 0.03, 5);
+  }
+  for (const x of [0, 0.5, 1]) k.box('#c6b893', [x, Y, 0.35], [0.012, 0.004, 2.2]);
+  for (const z of [0, 0.5, 1]) k.box('#c6b893', [0.55, Y, z], [1.8, 0.004, 0.012]);
+  k.box(C.grass, [0.42, Y + 0.002, -1.35], [2.06, 0.01, 0.16]);
+  k.box(C.curb, [0.22, 0.13, -1.47], [2.5, 0.07, 0.06]);
+  k.box(C.curb, [-1.36, 0.13, -1.47], [0.26, 0.07, 0.06]);
+  k.box(C.curb, [-1.47, 0.13, 0], [0.06, 0.07, 2.88]);
+  k.box(C.curb, [1.47, 0.13, 0], [0.06, 0.07, 2.88]);
+  k.box(C.curb, [-0.42, 0.13, 1.47], [2.16, 0.07, 0.06]);
+  k.box(C.curb, [1.36, 0.13, 1.47], [0.28, 0.07, 0.06]);
+  // A trodden way from the gate between the drying stacks.
+  k.box('#c2a67c', [0.92, Y + 0.002, 0.7], [0.22, 0.008, 1.56]);
+}
+
+// ---------------------------------------------------------------- the hall
+
+function hall(k: Kit): void {
+  const { x, z, w, d, h, rise } = HALL;
+  // Stone foot, boarded walls, beams, a big green roof with dormers.
+  k.box('#a8a49a', [x, Y + 0.04, z], [w + 0.05, 0.08, d + 0.05]);
+  gable(k, x, Y, z, [w, h, d], rise, { wall: WOOD, roof: GREEN, rib: GREEN_D }, 0.07);
+  for (let i = 0; i <= 26; i++) for (const s of [-1, 1]) k.box(WOOD_D, [x - w / 2 + (i * w) / 26, Y + 0.08 + (h - 0.08) / 2, z + s * (d / 2 + 0.002)], [0.007, h - 0.08, 0.007]);
+  for (const s of [-1, 1])
+    for (let i = 0; i <= 14; i++) {
+      const u = -d / 2 + (i * d) / 14, top = h + rise * (1 - Math.abs(u) / (d / 2));
+      k.box(WOOD_D, [x + s * (w / 2 + 0.002), Y + (0.08 + top) / 2, z + u], [0.007, top - 0.09, 0.007]);
+    }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(C.cream, [x + (sx * w) / 2, Y + h / 2 + 0.03, z + (sz * d) / 2], [0.045, h - 0.06, 0.045]);
+  for (const s of [-1, 1]) k.box(C.cream, [x + s * (w / 2 + 0.004), Y + h, z], [0.014, 0.03, d]);
+  // The chain's door (left), the saw's wide doorway (right), windows between.
+  for (const [dx, dw, dh] of [[-0.62 - x, 0.26, 0.4], [SAW.x - x - 0.02, 0.42, 0.36]]) {
+    k.box(C.cream, [x + dx, Y + dh / 2 + 0.02, FRONT + 0.004], [dw + 0.05, dh + 0.05, 0.02]);
+    k.as('glow', () => k.box('#c98336', [x + dx, Y + dh / 2 + 0.01, FRONT + 0.012], [dw, dh, 0.008]));
+    k.box(BEAM, [x + dx, Y + dh - 0.02, FRONT + 0.018], [dw, 0.04, 0.01]);
+    for (const s of [-1, 1]) k.box(BEAM, [x + dx + s * dw * 0.38, Y + dh * 0.5, FRONT + 0.017], [0.012, dh, 0.008]);
+    k.box(GREEN, [x + dx, Y + dh + 0.07, FRONT + 0.07], [dw + 0.1, 0.016, 0.16], [0.3, 0, 0]);
+  }
+  gridWindow(k, [x - 0.03, Y + 0.28, FRONT], 0.2, 0.2, 'z+', 1, 3, 3, BEAM);
+  for (let i = 0; i < 4; i++) gridWindow(k, [x + (i - 1.5) * 0.31, Y + 0.28, z - d / 2], 0.18, 0.2, 'z-', 3 + i, 3, 3, BEAM);
+  for (const s of [-1, 1] as const) {
+    gridWindow(k, [x + (s * w) / 2, Y + 0.6, z], 0.16, 0.15, s > 0 ? 'x+' : 'x-', 12 + s, 3, 3, BEAM);
+    if (s > 0) for (const e of [-1, 1]) gridWindow(k, [x + w / 2, Y + 0.27, z + e * 0.19], 0.17, 0.2, 'x+', 15 + e, 3, 3, BEAM);
+  }
+  // Dormers on the front slope.
+  for (const dx of [-0.38, 0.3]) {
+    const zz = z + 0.2, y = Y + h + 0.12;
+    k.box(WOOD, [x + dx, y + 0.05, zz], [0.2, 0.16, 0.16]);
+    gridWindow(k, [x + dx, y + 0.055, zz + 0.08], 0.12, 0.08, 'z+', 20 + dx, 3, 2, BEAM);
+    for (const s of [-1, 1]) k.box(GREEN_D, [x + dx + s * 0.058, y + 0.155, zz - 0.01], [0.145, 0.016, 0.24], [0, 0, -s * 0.55]);
+    k.plate(WOOD, [[-0.1, 0], [0.1, 0], [0, 0.06]], 0.15, [x + dx, y + 0.13, zz]);
+  }
+  // Brick chimney.
+  const cx = x + 0.5, cz = z - 0.12;
+  k.wall('#9a4a35', cx, Y + h + 0.1, cz, [0.12, 0.46, 0.12], 0.85);
+  k.box(C.cream, [cx, Y + h + 0.56, cz], [0.15, 0.03, 0.15]);
+  k.box(C.black, [cx, Y + h + 0.577, cz], [0.08, 0.006, 0.08]);
+  // The wheel's axle, its bearing.
+  k.as('metal', () => k.bar(C.dark, [WHEEL.x - 0.09, Y + 0.17, WHEEL.z], [x - w / 2, Y + 0.17, WHEEL.z], 0.032));
+  k.box(BEAM, [WHEEL.x - 0.1, Y + 0.08, WHEEL.z], [0.05, 0.2, 0.09]);
+}
+
+function chain(k: Kit): void {
+  const [a, b] = CHAIN;
+  for (const s of [-1, 1]) {
+    k.bar(BEAM, [a[0] + s * 0.09, a[1], a[2]], [b[0] + s * 0.09, b[1], b[2]], 0.022, 0.05);
+    for (const u of [0.35, 0.68]) k.bar(BEAM, [a[0] + s * 0.09, Y - 0.05, a[2] + (b[2] - a[2]) * u], [a[0] + s * 0.09, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u], 0.024);
+  }
+  for (let i = 0; i < 13; i++) {
+    const u = (i + 0.5) / 13;
+    k.bar(i % 2 ? WOOD_D : BEAM, [a[0] - 0.09, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u], [a[0] + 0.09, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u], 0.022, 0.014);
+  }
+  k.as('metal', () => k.bar(C.dark, [a[0], a[1] + 0.016, a[2]], [b[0], b[1] + 0.016, b[2]], 0.018, 0.01));
+}
+
+function sawBench(k: Kit): void {
+  const { x, z, r } = SAW;
+  // Rails along X, the blade's green casing, sawdust under it.
+  k.as('metal', () => {
+    for (const s of [-1, 1]) k.box(C.steel, [x + 0.03, Y + 0.02, z + 0.09 + s * 0.045], [1.3, 0.014, 0.012]);
+    k.box(GREEN, [x, Y + 0.035, z - 0.05], [0.26, 0.07, 0.07]);
+    k.box(C.yellow, [x, Y + 0.075, z - 0.05], [0.27, 0.012, 0.075]);
+    k.box(C.dark, [x + 0.19, Y + 0.05, z - 0.06], [0.1, 0.1, 0.09]);
+    k.pipe(C.pipe, [[x - 0.08, Y + 0.04, z - 0.09], [x - 0.08, Y + 0.04, FRONT + 0.05], [x - 0.08, Y + 0.3, FRONT + 0.05]], 0.02, 0.04, 8);
+  });
+  for (let i = 0; i < 11; i++) k.box(BEAM, [x - 0.57 + i * 0.12, Y + 0.008, z + 0.09], [0.026, 0.012, 0.13]);
+  k.add(new THREE.ConeGeometry(0.1, 0.045, 9).scale(1.3, 1, 0.7).translate(x + 0.02, Y + 0.022, z + r * 0.2), DUST);
+  // What it has cut: slabs beside the line.
+  planks(k, 0.82, -0.3, 4, 0.36, 31);
+  person(k, x - 0.24, z - 0.06, C.blue, C.white);
+  person(k, x + 0.42, z + 0.21, C.orange);
+}
+
+// ---------------------------------------------------------------- yards
+
+/** Planks drying under a little roof: along Z, layers held apart. */
+function dryingStack(k: Kit, x: number, z: number, layers: number, len: number, seed: number): void {
+  for (const s of [-1, 1]) for (const e of [-1, 1]) k.box(BEAM, [x + s * 0.125, Y + 0.17, z + e * len * 0.42], [0.018, 0.34, 0.018]);
+  for (let l = 0; l < layers; l++) {
+    for (const e of [-1, 0, 1]) k.box(BEAM, [x, Y + 0.012 + l * 0.036, z + e * len * 0.36], [0.23, 0.012, 0.016]);
+    for (let i = 0; i < 4; i++) {
+      const r = rnd(seed * 17 + l * 4 + i);
+      k.box(r > 0.55 ? '#e6bc82' : r > 0.25 ? C.plank : C.plankB, [x - 0.081 + i * 0.054, Y + 0.028 + l * 0.036, z + (r - 0.5) * 0.025], [0.048, 0.02, len]);
+    }
+  }
+  k.box(GREEN, [x, Y + 0.355, z], [0.34, 0.014, len + 0.09], [0, 0, seed % 2 ? 0.14 : -0.14]);
+  for (let i = 0; i < 6; i++) k.box(GREEN_D, [x, Y + 0.363, z - len / 2 + (i * len) / 5], [0.34, 0.012, 0.012], [0, 0, seed % 2 ? 0.14 : -0.14]);
+}
+
+function yards(k: Kit): void {
+  for (const [z, l, seed] of [[0.18, 7, 1], [0.68, 6, 3], [1.18, 8, 5]] as const) dryingStack(k, 1.25, z, l, 0.4, seed);
+  for (const [z, l, seed] of [[0.52, 8, 2], [1.02, 5, 4]] as const) dryingStack(k, 0.63, z, l, 0.42, seed);
+  // Log stacks.
+  logs(k, 0.17, 1.0, 5, 4, 0.5, 1);
+  logs(k, 0.17, 0.44, 4, 2, 0.46, 40);
+  logs(k, 1.12, -1.1, 4, 3, 0.4, 60);
+  // Floating logs.
+  for (const [i, [x, z, t]] of ([[-1.06, 0.62, 0.3], [-1.0, 0.95, -0.2], [-0.72, 1.06, 0.15], [-0.78, 0.6, 1.2]] as const).entries())
+    k.at([x, POND_Y + 0.008, z], t, () => log(k, [0, 0, 0], 0.04, 0.36, false, i + 80));
+  // A jetty for the man with the hook.
+  k.box(WOOD_D, [-0.45, Y + 0.012, 0.72], [0.24, 0.016, 0.12]);
+  person(k, -0.52, 0.72, C.red, C.yellow, Y + 0.02);
+  k.bar(BEAM, [-0.53, Y + 0.05, 0.73], [-0.68, POND_Y + 0.02, 0.82], 0.006);
+  // Sawdust: cyclone and silo with a pipe from the hall, a heap beside.
+  const sx = 0.86, sz = -0.72;
+  k.as('metal', () => {
+    for (const a of [-1, 1]) for (const b of [-1, 1]) k.bar(C.dark, [sx + a * 0.1, Y, sz + b * 0.1], [sx + a * 0.1, Y + 0.24, sz + b * 0.1], 0.02);
+    k.cyl(C.yellow, [sx, Y + 0.13, sz], 0.13, 0.035, 0.12, 14);
+    k.cyl(C.yellow, [sx, Y + 0.25, sz], 0.13, 0.13, 0.3, 16);
+    for (const v of [0.02, 0.27]) k.cyl('#c99c22', [sx, Y + 0.25 + v, sz], 0.137, 0.137, 0.014, 16);
+    k.cyl(GREEN, [sx, Y + 0.55, sz], 0.03, 0.145, 0.07, 16);
+    k.cyl(C.pipe, [sx, Y + 0.61, sz], 0.035, 0.035, 0.07, 10);
+    k.pipe(C.pipe, [[HALL.x + HALL.w / 2 - 0.02, Y + 0.44, sz - 0.02], [sx - 0.12, Y + 0.49, sz - 0.02]], 0.032, 0.03, 9);
+  });
+  k.add(new THREE.ConeGeometry(0.12, 0.09, 10).translate(sx, Y + 0.045, sz), DUST);
+  k.add(new THREE.ConeGeometry(0.17, 0.13, 11).translate(1.24, Y + 0.065, -0.6), DUST);
+  k.add(new THREE.ConeGeometry(0.1, 0.07, 9).translate(1.1, Y + 0.035, -0.45), '#d3a968');
+  // Saplings, trees.
+  for (let i = 0; i < 11; i++) tree(k, -0.52 + i * 0.115, Y + 0.005, -1.35 + (i % 2) * 0.03, 0.09 + rnd(i) * 0.05, true, i);
+  tree(k, 0.98, Y, -1.35, 0.42, true, 2);
+  tree(k, 1.36, Y, -1.36, 0.5, true, 4);
+  tree(k, 1.18, Y, -1.38, 0.32, true, 3);
+  tree(k, -1.37, Y, -0.98, 0.46, true, 6);
+  tree(k, -1.36, Y, -1.27, 0.34, true, 7);
+  tree(k, -1.38, Y, -0.35, 0.3, false, 5);
+  tree(k, -1.38, Y, 1.38, 0.28, false, 9);
+  // Small things.
+  barrel(k, 0.5, Y, -0.42, GREEN);
+  barrel(k, 0.57, Y, -0.45, C.blue);
+  crate(k, 1.35, Y, -0.22, 0.085, 0.2);
+  crate(k, 1.25, Y, -0.2, 0.07, 0.6);
+  lamp(k, 0.4, Y, 1.38, 1);
+  lamp(k, 1.41, Y, -0.09, -1);
+  lamp(k, -0.3, Y, 1.38, -1);
+  person(k, 0.92, 0.55, C.blue);
+  person(k, 0.4, 0.72, C.orange, C.white);
+  railing(k, [[-1.0, Y, -0.3], [-1.0, Y, -0.02], [-0.8, Y, 0.18]], 0.07);
+  // Gate posts: carved logs with a beam and the sign, a saw blade.
+  for (const x of [0.72, 1.18]) k.cyl(BARK, [x, Y, 1.44], 0.028, 0.034, 0.4, 8);
+  k.add(new THREE.CylinderGeometry(0.024, 0.024, 0.6, 8).rotateZ(Math.PI / 2).translate(0.95, Y + 0.41, 1.44), BARK_D);
+  k.box(C.cream, [0.95, Y + 0.32, 1.44], [0.26, 0.09, 0.014]);
+  k.as('metal', () => k.add(bladeGeom(0.036, 12).translate(0.95, Y + 0.32, 1.45), C.steel));
+  // The derrick's foot and mast.
+  k.wall('#a8a49a', CRANE.x, Y, CRANE.z, [0.2, 0.05, 0.2]);
+  k.as('metal', () => mast(k, C.yellow, [CRANE.x, Y + 0.05, CRANE.z], 0.06, 0.045, CRANE.h - 0.05, 5, 0.014, 0.007));
+}
+
+// ---------------------------------------------------------------- moving parts
+
+/** A saw blade facing ±Z. */
+function bladeGeom(r: number, teeth: number): THREE.BufferGeometry {
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i < teeth; i++)
+    for (const [t, q] of [[0, 0.86], [0.75, 1]] as const) {
+      const a = ((i + t) / teeth) * Math.PI * 2;
+      pts.push(new THREE.Vector2(Math.cos(a) * r * q, Math.sin(a) * r * q));
+    }
+  return new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 0.008, bevelEnabled: false }).translate(0, 0, -0.004);
+}
+
+interface Built {
+  mill: Geoms;
+  wheel: Geoms;
+  blade: Geoms;
+  log: Geoms;
+  carriage: Geoms;
+  jib: Geoms;
+  grab: Geoms;
+}
+let cache: Built | null = null;
+
+function geoms(): Built {
+  if (cache) return cache;
+  const make = (f: (q: Kit) => void) => {
+    const q = new Kit();
+    f(q);
+    return q.build();
+  };
+  cache = {
+    mill: make((k) => {
+      ground(k);
+      hall(k);
+      chain(k);
+      sawBench(k);
+      yards(k);
+    }),
+    // The water wheel turns about X.
+    wheel: make((k) => {
+      const { r } = WHEEL, n = 14;
+      for (const s of [-1, 1]) {
+        for (const q of [r * 0.93, r * 0.72]) k.add(new THREE.TorusGeometry(q, 0.012, 4, 24).rotateY(Math.PI / 2).translate(s * 0.058, 0, 0), BEAM);
+        for (let i = 0; i < 4; i++) k.box(WOOD_D, [s * 0.058, 0, 0], [0.014, r * 1.86, 0.022], [(i * Math.PI) / 4, 0, 0]);
+      }
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        k.box(i % 2 ? WOOD : WOOD_D, [0, Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86], [0.13, r * 0.3, 0.012], [a + 0.25, 0, 0]);
+      }
+      k.add(new THREE.CylinderGeometry(0.036, 0.036, 0.15, 10).rotateZ(Math.PI / 2), C.dark);
+    }),
+    blade: make((k) => {
+      k.slot = 'metal';
+      k.add(bladeGeom(SAW.r, 22), '#c3c8ce');
+      k.add(new THREE.CylinderGeometry(0.045, 0.045, 0.022, 12).rotateX(Math.PI / 2), C.red);
+      for (let i = 0; i < 4; i++) k.box(C.steel, [0, 0, 0], [SAW.r * 1.3, 0.008, 0.0095], [0, 0, (i * Math.PI) / 4]);
+    }),
+    log: make((k) => log(k, [0, 0, 0], 0.042, 0.36, false, 3)),
+    carriage: make((k) => {
+      k.box(GREEN, [0, 0.035, 0], [0.4, 0.022, 0.12]);
+      for (const x of [-0.14, 0.14]) {
+        k.box(C.yellow, [x, 0.08, 0.055], [0.02, 0.09, 0.014]);
+        for (const s of [-1, 1]) k.add(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 9).rotateX(Math.PI / 2).translate(x, 0.026, s * 0.045), C.black);
+      }
+    }),
+    // The derrick's top, its jib along +X; y = 0 is the slab.
+    jib: make((k) => {
+      const h = CRANE.h, R = CRANE.reach;
+      k.slot = 'metal';
+      k.cyl(C.dark, [0, h, 0], 0.06, 0.06, 0.02, 12);
+      k.box(C.yellow, [0.02, h + 0.06, 0], [0.11, 0.09, 0.09]);
+      k.box('#3d4a55', [0.077, h + 0.068, 0], [0.004, 0.05, 0.07]);
+      girder(k, C.yellow, [0.02, h + 0.125, 0], [R + 0.05, h + 0.125, 0], 0.022, 11);
+      girder(k, C.yellow, [-0.24, h + 0.125, 0], [0.02, h + 0.125, 0], 0.022, 4);
+      k.box(C.dark, [-0.21, h + 0.09, 0], [0.08, 0.09, 0.08]);
+      k.bar(C.yellow, [0, h + 0.1, 0], [0, h + 0.27, 0], 0.018);
+      for (const x of [R * 0.75, -0.22]) k.bar(C.black, [0, h + 0.265, 0], [x, h + 0.145, 0], 0.006);
+    }),
+    grab: make((k) => {
+      k.slot = 'metal';
+      k.box(C.dark, [0, 0.07, 0], [0.05, 0.025, 0.03]);
+      for (const s of [-1, 1]) {
+        k.bar(C.dark, [0, 0.065, s * 0.012], [0, 0.03, s * 0.055], 0.012);
+        k.bar(C.dark, [0, 0.03, s * 0.055], [0, -0.025, s * 0.03], 0.012);
+      }
+    }),
+  };
+  return cache;
+}
+
+const ease = (u: number) => {
+  const t = Math.min(1, Math.max(0, u));
+  return t * t * (3 - 2 * t);
 };
-Object.values(M).forEach((m) => patchCloudShadows(m));
-/** Logs: [side, top cap, bottom cap] (CylinderGeometry groups). */
-const LOG_MATS = [M.bark, M.logEnd, M.logEnd];
+const CHAIN_LOGS = 2;
+/** Seconds of a carriage run, of a crane round. */
+const RUN = 7, LIFT = 14;
 
-/** Unit log: axis along X, length 1, radius 1, low-poly. */
-const LOG_GEOM = new THREE.CylinderGeometry(1, 1, 1, 8);
-LOG_GEOM.rotateZ(Math.PI / 2);
-
-/** Triangular gable prism: width w (x), height h (y), depth d (z), base y=0. */
-function prismGeom(w: number, h: number, d: number): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, 0);
-  s.lineTo(w / 2, 0);
-  s.lineTo(0, h);
-  s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
-  g.translate(0, 0, -d / 2);
-  return g;
+function Machines({ phase }: { phase: number }) {
+  const g = geoms();
+  const wheel = useRef<THREE.Group>(null), blade = useRef<THREE.Group>(null), carriage = useRef<THREE.Group>(null), sawn = useRef<THREE.Group>(null);
+  const jib = useRef<THREE.Group>(null), grab = useRef<THREE.Group>(null), rope = useRef<THREE.Mesh>(null), held = useRef<THREE.Group>(null);
+  const climbing = useRef<Array<THREE.Group | null>>([]);
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime() + phase;
+    if (wheel.current) wheel.current.rotation.x = t * 0.7;
+    if (blade.current) blade.current.rotation.z = -t * 9;
+    // The carriage pushes the log past the blade slowly, comes back quickly empty.
+    const u = (t % RUN) / RUN;
+    if (carriage.current) carriage.current.position.x = SAW.x - 0.36 + 0.74 * (u < 0.7 ? ease(u / 0.7) : 1 - ease((u - 0.76) / 0.2));
+    if (sawn.current) sawn.current.visible = u < 0.73;
+    climbing.current.forEach((o, i) => {
+      if (!o) return;
+      const v = (t * 0.075 + i / CHAIN_LOGS) % 1;
+      const [a, b] = CHAIN;
+      o.position.set(a[0], a[1] + (b[1] - a[1]) * v + 0.055, a[2] + (b[2] - a[2]) * v);
+      o.scale.setScalar(v < 0.93 ? 1 : Math.max(0.01, (1 - v) / 0.07));
+    });
+    // The derrick: down on the stack, swing, down to the pond, swing back.
+    const c = (t % LIFT) / LIFT;
+    const angle = c < 0.5 ? ease((c - 0.16) / 0.26) : 1 - ease((c - 0.62) / 0.3);
+    const down = Math.max(1 - Math.abs(c - 0.08) / 0.08, 1 - Math.abs(c - 0.52) / 0.08, 0);
+    const low = c < 0.3 ? 0.34 : 0.03;
+    const y = 0.46 + (low - 0.46) * ease(down);
+    if (jib.current) jib.current.rotation.y = PICK + (DROP - PICK) * angle;
+    if (grab.current) grab.current.position.y = y;
+    if (rope.current) {
+      const top = CRANE.h + 0.1;
+      rope.current.position.y = (top + y + 0.08) / 2;
+      rope.current.scale.y = top - y - 0.08;
+    }
+    if (held.current) held.current.visible = c > 0.08 && c < 0.52;
+  });
+  return (
+    <>
+      <group ref={wheel} name="wheel" position={[WHEEL.x, Y + 0.17, WHEEL.z]}>
+        <Parts g={g.wheel} cast={false} />
+      </group>
+      <group ref={blade} name="blade" position={[SAW.x, Y + SAW.y, SAW.z]}>
+        <Parts g={g.blade} cast={false} />
+      </group>
+      <group ref={carriage} name="carriage" position={[SAW.x, Y, SAW.z + 0.09]}>
+        <Parts g={g.carriage} cast={false} />
+        <group ref={sawn} position={[0, 0.088, -0.02]}>
+          <Parts g={g.log} cast={false} />
+        </group>
+      </group>
+      {Array.from({ length: CHAIN_LOGS }, (_, i) => (
+        <group key={i} name="log" ref={(o) => (climbing.current[i] = o)} rotation-y={Math.PI / 2}>
+          <Parts g={g.log} cast={false} />
+        </group>
+      ))}
+      <group ref={jib} name="crane" position={[CRANE.x, Y, CRANE.z]}>
+        <Parts g={g.jib} cast={false} />
+        <group position={[CRANE.reach, 0, 0]}>
+          <mesh ref={rope} geometry={ROPE} material={ROPE_MAT} />
+          <group ref={grab}>
+            <Parts g={g.grab} cast={false} />
+            <group ref={held} position={[0, -0.005, 0]}>
+              <Parts g={g.log} cast={false} />
+            </group>
+          </group>
+        </group>
+      </group>
+    </>
+  );
 }
+const ROPE = new THREE.BoxGeometry(0.007, 1, 0.007);
+const ROPE_MAT = new THREE.MeshStandardMaterial({ color: C.black });
 
-/** A thin rod between two points (shared unit box, oriented). */
-function Rod({ from, to, w = 0.015, m }: { from: V3; to: V3; w?: number; m: THREE.Material }) {
-  const { pos, quat, len } = useMemo(() => {
-    const a = new THREE.Vector3(...from);
-    const b = new THREE.Vector3(...to);
-    const d = b.clone().sub(a);
-    const len = d.length();
-    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-    return { pos: a.add(b).multiplyScalar(0.5), quat, len };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from.join(','), to.join(',')]);
-  return <mesh geometry={BOX} material={m} position={pos} quaternion={quat} scale={[w, len, w]} castShadow />;
-}
-
-// --- Model ------------------------------------------------------------------------
-
-export function LumberMillModel({
-  position = [0, 0, 0],
-  scale = 1,
-  rotationY = 0,
-  phase = 0,
-}: LumberMillModelProps) {
+export function LumberMillModel({ position = [0, 0, 0], scale = 1, rotationY = 0, phase = 0 }: LumberMillModelProps) {
   return (
     <group position={position} scale={scale} rotation={[0, rotationY, 0]}>
-      <Ground />
-      {/* Main barn (ridge front-back), side wing, open saw shed */}
-      <Barn x={-0.7} z={-0.75} w={0.9} d={1.15} h={0.62} rise={0.34} frontDoor upperWindows={2} sideWindows />
-      <Barn x={-1.3} z={-0.72} w={0.3} d={0.75} h={0.36} rise={0.15} sideWindows={false} frontWindow />
-      <Barn x={0.1} z={-0.6} w={0.6} d={0.85} h={0.44} rise={0.2} openBay />
-      <Chimney phase={phase} />
-      <Piping />
-      <Saw phase={phase} />
-      <Crane phase={phase} />
-      <Stacks />
-      <SawdustPile />
-      <CartTrack />
-      <Trucks />
-    </group>
-  );
-}
-
-// --- Ground ----------------------------------------------------------------------
-
-function Ground() {
-  const joints = [-1, -0.5, 0, 0.5, 1];
-  return (
-    <group>
-      <Box p={[0, 0.05, 0]} s={[3, 0.1, 3]} m={M.paving} />
-      {/* Paving joints */}
-      {joints.map((j) => (
-        <Box key={`jx${j}`} p={[j, 0.101, 0]} s={[0.012, 0.004, 3]} m={M.joint} />
-      ))}
-      {joints.map((j) => (
-        <Box key={`jz${j}`} p={[0, 0.101, j]} s={[3, 0.004, 0.012]} m={M.joint} />
-      ))}
-      {/* Grass behind/under the buildings and a strip across the yard */}
-      <Box p={[-0.6, 0.104, -1.0]} s={[1.8, 0.01, 1.0]} m={M.grass} />
-      <Box p={[0.95, 0.104, 0.1]} s={[1.1, 0.01, 0.12]} m={M.grass} />
-      <Box p={[-1.1, 0.104, 0.55]} s={[0.8, 0.01, 0.6]} m={M.grass} />
-      {/* Packed soil under the saw + crane */}
-      <Box p={[0.55, 0.106, -0.4]} s={[1.0, 0.01, 0.9]} m={M.soil} />
-      {/* Asphalt apron in front of the barns + access road to the lot edge */}
-      <Box p={[-0.5, 0.108, 0.04]} s={[1.2, 0.012, 0.42]} m={M.asphalt} />
-      <Box p={[-0.29, 0.108, 0.87]} s={[0.32, 0.012, 1.25]} m={M.asphalt} />
-      {/* Edge trim */}
-      <Box p={[0, 0.1, -1.49]} s={[3, 0.02, 0.02]} m={M.joint} />
-      <Box p={[0, 0.1, 1.49]} s={[3, 0.02, 0.02]} m={M.joint} />
-    </group>
-  );
-}
-
-// --- Buildings ------------------------------------------------------------------------
-
-/**
- * A plank barn with its ridge along Z: walls, two gable prisms, two roof
- * panels with battens, white-framed windows, optional door / open bay.
- */
-function Barn({
-  x,
-  z,
-  w,
-  d,
-  h,
-  rise,
-  frontDoor = false,
-  openBay = false,
-  upperWindows = 0,
-  sideWindows = false,
-  frontWindow = false,
-}: {
-  x: number;
-  z: number;
-  w: number;
-  d: number;
-  h: number;
-  rise: number;
-  frontDoor?: boolean;
-  openBay?: boolean;
-  upperWindows?: number;
-  sideWindows?: boolean;
-  frontWindow?: boolean;
-}) {
-  const gable = useMemo(() => prismGeom(w, rise, 0.02), [w, rise]);
-  const slope = Math.atan2(rise, w / 2);
-  const panelW = Math.hypot(w / 2, rise) + 0.05;
-  const fz = d / 2 + 0.006;
-  const battens = Math.max(3, Math.round(d / 0.12));
-  return (
-    <group position={[x, 0.1, z]}>
-      <Box p={[0, h / 2, 0]} s={[w, h, d]} m={M.plank} cast />
-      {/* Vertical board seams on the front + plinth */}
-      {Array.from({ length: Math.max(2, Math.round(w / 0.1)) }).map((_, i, a) => {
-        const px = -w / 2 + ((i + 0.5) * w) / a.length;
-        return <Box key={i} p={[px, h / 2, fz]} s={[0.008, h, 0.006]} m={M.plankDark} />;
-      })}
-      <Box p={[0, 0.025, 0]} s={[w + 0.02, 0.05, d + 0.02]} m={M.plankDark} />
-      {/* Gables */}
-      {[d / 2 - 0.01, -d / 2 + 0.01].map((gz) => (
-        <mesh key={gz} geometry={gable} material={M.plank} position={[0, h, gz]} castShadow />
-      ))}
-      {/* Roof panels + battens */}
-      {[-1, 1].map((side) => (
-        <group
-          key={side}
-          position={[(side * w) / 4, h + rise / 2 + 0.012, 0]}
-          rotation={[0, 0, -side * slope]}
-        >
-          <Box p={[0, 0, 0]} s={[panelW, 0.025, d + 0.08]} m={M.roof} cast />
-          {Array.from({ length: battens }).map((_, i) => (
-            <Box
-              key={i}
-              p={[0, 0.016, -d / 2 + ((i + 0.5) * d) / battens]}
-              s={[panelW, 0.008, 0.012]}
-              m={M.roofDark}
-            />
-          ))}
-        </group>
-      ))}
-      <Box p={[0, h + rise + 0.012, 0]} s={[0.035, 0.03, d + 0.08]} m={M.roofDark} />
-      {/* Front: door / open bay / windows */}
-      {frontDoor && (
-        <group>
-          <Box p={[0, 0.19, fz + 0.002]} s={[0.3, 0.38, 0.01]} m={M.bayDark} />
-          <Box p={[-0.17, 0.2, fz + 0.004]} s={[0.025, 0.4, 0.012]} m={M.frame} />
-          <Box p={[0.17, 0.2, fz + 0.004]} s={[0.025, 0.4, 0.012]} m={M.frame} />
-          <Box p={[0, 0.405, fz + 0.004]} s={[0.36, 0.025, 0.012]} m={M.frame} />
-        </group>
-      )}
-      {openBay && <Box p={[0, h * 0.42, fz - 0.03]} s={[w - 0.08, h * 0.84, 0.07]} m={M.bayDark} />}
-      {upperWindows > 0 &&
-        Array.from({ length: upperWindows }).map((_, i) => {
-          const px = (i - (upperWindows - 1) / 2) * 0.24;
-          return <Window key={i} p={[px, h * 0.82, fz]} />;
-        })}
-      {frontWindow && <Window p={[0, h * 0.55, fz]} />}
-      {upperWindows > 0 && <Window p={[0, h + rise * 0.4, fz + 0.01]} small />}
-      {sideWindows &&
-        [-0.3, 0, 0.3].map((pz) => (
-          <Window key={pz} p={[w / 2 + 0.006, h * 0.55, pz]} side />
-        ))}
-    </group>
-  );
-}
-
-function Window({ p, side = false, small = false }: { p: V3; side?: boolean; small?: boolean }) {
-  const s = small ? 0.07 : 0.1;
-  return (
-    <group position={p} rotation={[0, side ? Math.PI / 2 : 0, 0]}>
-      <Box p={[0, 0, 0.002]} s={[s + 0.03, s * 1.2 + 0.03, 0.008]} m={M.frame} />
-      <Box p={[0, 0, 0.007]} s={[s, s * 1.2, 0.006]} m={M.glass} />
-      <Box p={[0, 0, 0.011]} s={[0.008, s * 1.2, 0.004]} m={M.frame} />
-    </group>
-  );
-}
-
-function Chimney({ phase }: { phase: number }) {
-  // On the main barn's ridge, toward the back.
-  return (
-    <group>
-      <Box p={[-0.62, 0.98, -1.05]} s={[0.1, 0.36, 0.1]} m={M.brick} cast />
-      <Box p={[-0.62, 1.17, -1.05]} s={[0.13, 0.03, 0.13]} m={M.dark} />
-      <Steam origin={[-0.62, 1.2, -1.05]} count={5} rise={0.9} spread={0.15} size={0.07} color="#cfcfcf" phase={phase} />
-    </group>
-  );
-}
-
-function Piping() {
-  return (
-    <group>
-      {/* Dust extraction pipe: from the saw shed roof over to the main barn */}
-      <Pipe from={[0.43, 0.1, -0.4]} to={[0.43, 0.82, -0.4]} r={0.025} m={M.pipe} />
-      <Pipe from={[0.43, 0.82, -0.4]} to={[-0.2, 0.82, -0.4]} r={0.025} m={M.pipe} />
-      <Pipe from={[-0.2, 0.6, -0.4]} to={[-0.2, 0.82, -0.4]} r={0.025} m={M.pipe} />
-      {/* Side drop pipe on the main barn */}
-      <Pipe from={[-0.24, 0.1, -1.2]} to={[-0.24, 0.55, -1.2]} r={0.02} m={M.pipe} />
-    </group>
-  );
-}
-
-// --- Saw + conveyor -----------------------------------------------------------------------
-
-const SAW = { x: 0.25, y: 0.33, z: -0.05, r: 0.2 };
-const BELT = { x0: 0.42, x1: 1.3, z: -0.05, y: 0.22 };
-const FEED_LOGS = 3;
-const DUST = 10;
-
-function Saw({ phase }: { phase: number }) {
-  const blade = useRef<THREE.Group>(null);
-  const logs = useRef<Array<THREE.Mesh | null>>([]);
-  const dust = useRef<Array<THREE.Mesh | null>>([]);
-  const dustSeeds = useMemo(
-    () =>
-      Array.from({ length: DUST }).map((_, i) => ({
-        off: i / DUST,
-        vx: -0.15 - ((i * 37) % 10) * 0.025,
-        vy: 0.25 + ((i * 53) % 10) * 0.03,
-        vz: (((i * 71) % 10) - 5) * 0.03,
-      })),
-    [],
-  );
-
-  useFrame((state) => {
-    const t = state.clock.getElapsedTime() + phase;
-    if (blade.current) blade.current.rotation.z = -t * 9;
-    // Logs roll toward the blade along −X, then loop back to the far end.
-    const len = BELT.x1 - BELT.x0 + 0.2;
-    for (let i = 0; i < FEED_LOGS; i++) {
-      const m = logs.current[i];
-      if (!m) continue;
-      const k = (t * 0.07 + i / FEED_LOGS) % 1;
-      const x = BELT.x1 - k * len;
-      m.position.x = x;
-      // Fade/scale out as it is consumed by the blade.
-      const into = Math.min(1, Math.max(0, (x - (SAW.x - 0.05)) / 0.2));
-      m.scale.set(0.34 * into + 0.0001, 0.05, 0.05);
-      m.position.x = x + 0.17 * (1 - into);
-    }
-    // Sawdust: little chips arcing out of the blade bottom.
-    for (let i = 0; i < DUST; i++) {
-      const m = dust.current[i];
-      if (!m) continue;
-      const s = dustSeeds[i];
-      const k = (t * 1.6 + s.off) % 1;
-      m.position.set(SAW.x + s.vx * k, SAW.y - SAW.r * 0.5 + s.vy * k - 0.6 * k * k, SAW.z + s.vz * k);
-      m.scale.setScalar(0.018 * (1 - k * 0.6));
-    }
-  });
-
-  return (
-    <group>
-      {/* Roller conveyor */}
-      <Box p={[(BELT.x0 + BELT.x1) / 2, BELT.y - 0.02, BELT.z]} s={[BELT.x1 - BELT.x0, 0.03, 0.14]} m={M.dark} cast />
-      {Array.from({ length: 9 }).map((_, i) => (
-        <mesh
-          key={i}
-          material={M.steel}
-          position={[BELT.x0 + 0.05 + i * ((BELT.x1 - BELT.x0 - 0.1) / 8), BELT.y + 0.003, BELT.z]}
-          rotation={[Math.PI / 2, 0, 0]}
-        >
-          <cylinderGeometry args={[0.014, 0.014, 0.13, 6]} />
-        </mesh>
-      ))}
-      {[BELT.x0 + 0.05, (BELT.x0 + BELT.x1) / 2, BELT.x1 - 0.05].map((lx) =>
-        [-0.06, 0.06].map((dz) => (
-          <Box key={`${lx}${dz}`} p={[lx, (0.1 + BELT.y - 0.035) / 2, BELT.z + dz]} s={[0.025, BELT.y - 0.135, 0.025]} m={M.dark} />
-        )),
-      )}
-      {/* Logs on the conveyor */}
-      {Array.from({ length: FEED_LOGS }).map((_, i) => (
-        <mesh
-          key={i}
-          ref={(el) => {
-            logs.current[i] = el;
-          }}
-          geometry={LOG_GEOM}
-          material={LOG_MATS}
-          position={[BELT.x1, BELT.y + 0.05, BELT.z]}
-          scale={[0.34, 0.05, 0.05]}
-          castShadow
-        />
-      ))}
-      {/* Saw table + guard */}
-      <Box p={[SAW.x, 0.17, SAW.z]} s={[0.3, 0.14, 0.2]} m={M.steel} cast />
-      <Box p={[SAW.x, 0.245, SAW.z]} s={[0.34, 0.02, 0.24]} m={M.dark} />
-      <Box p={[SAW.x - 0.02, SAW.y + SAW.r + 0.03, SAW.z]} s={[0.26, 0.04, 0.05]} m={M.yellow} cast />
-      {/* Spinning blade (in the XY plane, spins around Z) */}
-      <group ref={blade} position={[SAW.x, SAW.y, SAW.z]}>
-        <mesh material={M.blade} rotation={[Math.PI / 2, 0, 0]} castShadow>
-          <cylinderGeometry args={[SAW.r, SAW.r, 0.012, 24]} />
-        </mesh>
-        {Array.from({ length: 16 }).map((_, i) => {
-          const a = (i / 16) * Math.PI * 2;
-          return (
-            <Box
-              key={i}
-              p={[Math.cos(a) * (SAW.r + 0.012), Math.sin(a) * (SAW.r + 0.012), 0]}
-              s={[0.03, 0.03, 0.01]}
-              m={M.blade}
-            />
-          );
-        })}
-        <mesh material={M.dark} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.04, 0.04, 0.03, 10]} />
-        </mesh>
-      </group>
-      {/* Sawdust chips */}
-      {dustSeeds.map((_, i) => (
-        <mesh
-          key={i}
-          ref={(el) => {
-            dust.current[i] = el;
-          }}
-          geometry={BOX}
-          material={M.sawdust}
-        />
-      ))}
-      {/* Little sawdust heap under the blade */}
-      <mesh material={M.sawdust} position={[SAW.x - 0.18, 0.13, SAW.z + 0.02]}>
-        <coneGeometry args={[0.1, 0.06, 6]} />
-      </mesh>
-    </group>
-  );
-}
-
-// --- Crane ---------------------------------------------------------------------------------
-
-const CRANE = { x: 1.1, z: -1.05, h: 0.95 };
-/** Pick-up (log pile) and drop-off (conveyor end), relative to the tower. */
-const PICK = { x: 0.72 - CRANE.x, z: -0.72 - CRANE.z };
-const DROP = { x: 1.2 - CRANE.x, z: BELT.z - CRANE.z };
-const CYCLE = 12; // seconds per pick-and-drop
-
-const angOf = (p: { x: number; z: number }) => Math.atan2(-p.z, p.x); // rotation.y
-const distOf = (p: { x: number; z: number }) => Math.hypot(p.x, p.z);
-
-function Crane({ phase }: { phase: number }) {
-  const slew = useRef<THREE.Group>(null);
-  const trolley = useRef<THREE.Group>(null);
-  const cable = useRef<THREE.Mesh>(null);
-  const hook = useRef<THREE.Group>(null);
-  const claws = useRef<Array<THREE.Group | null>>([]);
-  const carried = useRef<THREE.Mesh>(null);
-
-  const a0 = angOf(PICK);
-  let a1 = angOf(DROP);
-  if (a1 - a0 > Math.PI) a1 -= Math.PI * 2;
-  if (a0 - a1 > Math.PI) a1 += Math.PI * 2;
-  const d0 = distOf(PICK);
-  const d1 = distOf(DROP);
-  const jibY = CRANE.h + 0.06;
-  const ease = (k: number) => k * k * (3 - 2 * k);
-
-  useFrame((state) => {
-    const t = (state.clock.getElapsedTime() + phase * 2.3) % CYCLE;
-    const u = t / CYCLE;
-    // Phases: 0–.15 lower at pile, .15–.25 grab+lift, .25–.5 swing to belt,
-    // .5–.6 lower, .6–.7 release+lift, .7–1 swing back.
-    let ang: number, dist: number, drop: number, closed: boolean, holding: boolean;
-    const low = jibY - 0.58; // claws at the pile top
-    const high = jibY - 0.22;
-    if (u < 0.15) {
-      ang = a0; dist = d0; drop = high + (low - high) * ease(u / 0.15); closed = false; holding = false;
-    } else if (u < 0.25) {
-      const k = (u - 0.15) / 0.1;
-      ang = a0; dist = d0; drop = low + (high - low) * ease(Math.max(0, k * 1.4 - 0.4)); closed = true; holding = true;
-    } else if (u < 0.5) {
-      const k = ease((u - 0.25) / 0.25);
-      ang = a0 + (a1 - a0) * k; dist = d0 + (d1 - d0) * k; drop = high; closed = true; holding = true;
-    } else if (u < 0.6) {
-      ang = a1; dist = d1; drop = high + (low + 0.1 - high) * ease((u - 0.5) / 0.1); closed = true; holding = true;
-    } else if (u < 0.7) {
-      const k = (u - 0.6) / 0.1;
-      ang = a1; dist = d1; drop = low + 0.1 + (high - low - 0.1) * ease(Math.max(0, k * 1.4 - 0.4)); closed = false; holding = false;
-    } else {
-      const k = ease((u - 0.7) / 0.3);
-      ang = a1 + (a0 - a1) * k; dist = d1 + (d0 - d1) * k; drop = high; closed = false; holding = false;
-    }
-    if (slew.current) slew.current.rotation.y = ang;
-    if (trolley.current) trolley.current.position.x = dist;
-    const hookY = drop; // hook top, in tower-local Y
-    if (hook.current) hook.current.position.y = hookY - jibY;
-    if (cable.current) {
-      const len = jibY - 0.02 - hookY;
-      cable.current.scale.y = Math.max(0.001, len);
-      cable.current.position.y = -0.02 - len / 2;
-    }
-    const open = closed ? 0.15 : 0.7;
-    claws.current.forEach((c, i) => {
-      if (c) c.rotation.z = (i % 2 ? 1 : -1) * open;
-    });
-    if (carried.current) carried.current.visible = holding;
-  });
-
-  const legs: Array<[number, number]> = [
-    [-0.13, -0.13],
-    [0.13, -0.13],
-    [0.13, 0.13],
-    [-0.13, 0.13],
-  ];
-  const jibLen = 1.25;
-  return (
-    <group position={[CRANE.x, 0.1, CRANE.z]}>
-      {/* Dark steel tower */}
-      <Box p={[0, 0.02, 0]} s={[0.34, 0.04, 0.34]} m={M.dark} />
-      {legs.map(([lx, lz]) => (
-        <Rod key={`${lx}${lz}`} from={[lx, 0, lz]} to={[lx * 0.55, CRANE.h, lz * 0.55]} w={0.025} m={M.dark} />
-      ))}
-      {[0.25, 0.5, 0.75].map((f) => {
-        const k = 1 - 0.45 * f;
-        const y = CRANE.h * f;
-        return [-1, 1].map((sd) => (
-          <group key={`${f}${sd}`}>
-            <Rod from={[-0.13 * k, y, sd * 0.13 * k]} to={[0.13 * k, y + CRANE.h * 0.25, sd * 0.13 * (k - 0.11)]} w={0.012} m={M.dark} />
-            <Rod from={[sd * 0.13 * k, y, -0.13 * k]} to={[sd * 0.13 * (k - 0.11), y + CRANE.h * 0.25, 0.13 * k]} w={0.012} m={M.dark} />
-          </group>
-        ));
-      })}
-      {/* Slewing top: cab, yellow lattice jib, counter-jib + weight */}
-      <group ref={slew} position={[0, CRANE.h - 0.1, 0]}>
-        <Box p={[0, 0.05, 0]} s={[0.2, 0.06, 0.2]} m={M.yellow} cast />
-        <Box p={[-0.02, 0.15, 0.1]} s={[0.12, 0.12, 0.1]} m={M.dark} cast />
-        <Box p={[0.04, 0.16, 0.152]} s={[0.05, 0.05, 0.004]} m={M.glass} />
-        {/* Tower head (A-frame) */}
-        <Rod from={[0, 0.08, -0.05]} to={[0, 0.42, 0]} w={0.02} m={M.yellow} />
-        <Rod from={[0, 0.08, 0.05]} to={[0, 0.42, 0]} w={0.02} m={M.yellow} />
-        {/* Jib: 3 chords + zig-zag lacing */}
-        <group position={[0, 0.16, 0]}>
-          <Box p={[jibLen / 2, 0, -0.035]} s={[jibLen, 0.018, 0.018]} m={M.yellow} cast />
-          <Box p={[jibLen / 2, 0, 0.035]} s={[jibLen, 0.018, 0.018]} m={M.yellow} cast />
-          <Box p={[jibLen / 2, 0.07, 0]} s={[jibLen, 0.018, 0.018]} m={M.yellow} cast />
-          {Array.from({ length: 10 }).map((_, i) => {
-            const x0 = (i * jibLen) / 10;
-            const x1 = ((i + 1) * jibLen) / 10;
-            return (
-              <group key={i}>
-                <Rod from={[x0, 0, -0.035]} to={[x1, 0.07, 0]} w={0.008} m={M.yellow} />
-                <Rod from={[x0, 0, 0.035]} to={[x1, 0.07, 0]} w={0.008} m={M.yellow} />
-              </group>
-            );
-          })}
-          {/* Counter-jib + weight */}
-          <Box p={[-0.2, 0.02, 0]} s={[0.4, 0.03, 0.08]} m={M.yellow} cast />
-          <Box p={[-0.36, -0.03, 0]} s={[0.1, 0.1, 0.1]} m={M.dark} cast />
-          {/* Pendant cables */}
-          <Rod from={[0, 0.26, 0]} to={[jibLen * 0.8, 0.07, 0]} w={0.005} m={M.cable} />
-          <Rod from={[0, 0.26, 0]} to={[-0.36, 0.02, 0]} w={0.005} m={M.cable} />
-        </group>
-        {/* Trolley + hoist cable + grabber (positions animated) */}
-        <group ref={trolley} position={[d0, 0.16 - 0.02, 0]}>
-          <Box p={[0, 0, 0]} s={[0.06, 0.025, 0.08]} m={M.dark} />
-          <mesh ref={cable} geometry={BOX} material={M.cable} position={[0, -0.2, 0]} scale={[0.006, 0.3, 0.006]} />
-          <group ref={hook} position={[0, -0.3, 0]}>
-            <Box p={[0, -0.01, 0]} s={[0.06, 0.03, 0.05]} m={M.dark} />
-            {[0, 1, 2, 3].map((i) => (
-              <group
-                key={i}
-                position={[0, -0.025, 0]}
-                rotation={[0, (i < 2 ? 0 : Math.PI / 2), 0]}
-              >
-                <group
-                  ref={(el) => {
-                    claws.current[i] = el;
-                  }}
-                >
-                  <Box p={[(i % 2 ? 1 : -1) * 0.02, -0.035, 0]} s={[0.012, 0.07, 0.025]} m={M.dark} />
-                </group>
-              </group>
-            ))}
-            {/* The log being carried (crosswise in the claws) */}
-            <mesh
-              ref={carried}
-              geometry={LOG_GEOM}
-              material={LOG_MATS}
-              position={[0, -0.075, 0]}
-              rotation={[0, Math.PI / 2, 0]}
-              scale={[0.3, 0.045, 0.045]}
-              castShadow
-            />
-          </group>
-        </group>
-      </group>
-    </group>
-  );
-}
-
-// --- Stacks (instanced) ----------------------------------------------------------------------
-
-interface LogSpec {
-  p: V3;
-  len: number;
-  r: number;
-  yaw: number;
-}
-interface BoardSpec {
-  p: V3;
-  s: V3;
-  yaw: number;
-  shade: number;
-}
-
-/** Pyramid log pile: `rows` bottom count, along X (yaw 0) or Z (yaw π/2). */
-function logPile(out: LogSpec[], cx: number, cz: number, rows: number, len: number, r: number, alongZ: boolean): void {
-  const yaw = alongZ ? Math.PI / 2 : 0;
-  for (let row = 0; row < rows; row++) {
-    const n = rows - row;
-    for (let i = 0; i < n; i++) {
-      const off = (i - (n - 1) / 2) * r * 2.02;
-      const y = 0.1 + r + row * r * 1.72;
-      const jitter = ((i * 31 + row * 17) % 7) * 0.006 - 0.018;
-      out.push({
-        p: alongZ ? [cx + off, y, cz + jitter] : [cx + jitter, y, cz + off],
-        len: len * (0.94 + ((i * 13 + row * 7) % 5) * 0.03),
-        r: r * (0.92 + ((i * 11 + row) % 4) * 0.04),
-        yaw,
-      });
-    }
-  }
-}
-
-/** Plank stack: `layers` × `n` boards along X, with crosswise stickers. */
-function plankStack(out: BoardSpec[], cx: number, cz: number, n: number, layers: number, len: number): void {
-  const bw = 0.07;
-  const bh = 0.025;
-  for (let l = 0; l < layers; l++) {
-    const y = 0.1 + 0.02 + l * (bh + 0.012) + bh / 2;
-    for (let i = 0; i < n; i++) {
-      out.push({
-        p: [cx, y, cz + (i - (n - 1) / 2) * (bw + 0.006)],
-        s: [len, bh, bw],
-        yaw: 0,
-        shade: 0.9 + ((i * 7 + l * 3) % 5) * 0.04,
-      });
-    }
-    // Stickers between layers (darker)
-    [-len * 0.35, 0, len * 0.35].forEach((sx) =>
-      out.push({
-        p: [cx + sx, y - bh / 2 - 0.006, cz],
-        s: [0.02, 0.012, n * (bw + 0.006)],
-        yaw: 0,
-        shade: 0.62,
-      }),
-    );
-  }
-}
-
-function Stacks() {
-  const { logs, boards, posts } = useMemo(() => {
-    const logs: LogSpec[] = [];
-    const boards: BoardSpec[] = [];
-    const posts: Array<[number, number, number]> = []; // x, z, height
-    const pileWithPosts = (cx: number, cz: number, rows: number, len: number, r: number, alongZ: boolean) => {
-      logPile(logs, cx, cz, rows, len, r, alongZ);
-      const half = rows * r * 1.05 + 0.02;
-      const h = 0.06 + rows * r * 1.7;
-      if (alongZ) {
-        posts.push([cx - half, cz - len * 0.3, h], [cx + half, cz - len * 0.3, h], [cx - half, cz + len * 0.3, h], [cx + half, cz + len * 0.3, h]);
-      } else {
-        posts.push([cx - len * 0.3, cz - half, h], [cx - len * 0.3, cz + half, h], [cx + len * 0.3, cz - half, h], [cx + len * 0.3, cz + half, h]);
-      }
-    };
-    // Back-right pile under the crane (pick-up)
-    pileWithPosts(0.72, -0.72, 4, 0.55, 0.045, false);
-    pileWithPosts(0.62, -1.25, 3, 0.5, 0.045, false);
-    // Right yard
-    pileWithPosts(1.05, 0.45, 4, 0.5, 0.045, true);
-    pileWithPosts(1.15, 1.05, 3, 0.5, 0.05, false);
-    pileWithPosts(0.35, 0.45, 3, 0.5, 0.045, false);
-    // Front
-    pileWithPosts(0.55, 1.15, 4, 0.55, 0.045, false);
-    pileWithPosts(-0.75, 1.15, 3, 0.45, 0.045, false);
-    // Plank stacks
-    plankStack(boards, 0.3, 0.85, 4, 3, 0.45);
-    plankStack(boards, 0.85, 0.75, 3, 4, 0.4);
-    plankStack(boards, -1.15, -0.05, 3, 3, 0.35);
-    // Offcuts scattered around
-    for (let i = 0; i < 14; i++) {
-      const a = i * 2.39;
-      const rr = 0.3 + ((i * 37) % 10) * 0.1;
-      const x = 0.55 + Math.cos(a) * rr * 0.75;
-      const z = 0.35 + Math.sin(a) * rr * 0.75;
-      if (Math.abs(x) > 1.4 || Math.abs(z) > 1.4) continue;
-      boards.push({ p: [x, 0.112, z], s: [0.09, 0.012, 0.018], yaw: a, shade: 0.75 });
-    }
-    return { logs, boards, posts };
-  }, []);
-
-  const logRef = useRef<THREE.InstancedMesh>(null);
-  const boardRef = useRef<THREE.InstancedMesh>(null);
-
-  useLayoutEffect(() => {
-    const d = new THREE.Object3D();
-    const lm = logRef.current;
-    if (lm) {
-      logs.forEach((l, i) => {
-        d.position.set(...l.p);
-        d.rotation.set(0, l.yaw, 0);
-        d.scale.set(l.len, l.r, l.r);
-        d.updateMatrix();
-        lm.setMatrixAt(i, d.matrix);
-      });
-      lm.instanceMatrix.needsUpdate = true;
-      lm.computeBoundingSphere();
-    }
-    const bm = boardRef.current;
-    if (bm) {
-      const base = new THREE.Color('#d9a86c');
-      const c = new THREE.Color();
-      boards.forEach((b, i) => {
-        d.position.set(...b.p);
-        d.rotation.set(0, b.yaw, 0);
-        d.scale.set(...b.s);
-        d.updateMatrix();
-        bm.setMatrixAt(i, d.matrix);
-        bm.setColorAt(i, c.copy(base).multiplyScalar(b.shade));
-      });
-      bm.instanceMatrix.needsUpdate = true;
-      if (bm.instanceColor) bm.instanceColor.needsUpdate = true;
-      bm.computeBoundingSphere();
-    }
-  }, [logs, boards]);
-
-  return (
-    <group>
-      <instancedMesh ref={logRef} args={[LOG_GEOM, LOG_MATS, logs.length]} castShadow receiveShadow />
-      <instancedMesh ref={boardRef} args={[BOX, M.board, boards.length]} castShadow receiveShadow />
-      {posts.map(([x, z, h], i) => (
-        <Box key={i} p={[x, 0.1 + h / 2, z]} s={[0.022, h, 0.022]} m={M.post} cast />
-      ))}
-    </group>
-  );
-}
-
-// --- Sawdust, carts, crates, trucks -------------------------------------------------------------
-
-function SawdustPile() {
-  return (
-    <group>
-      <mesh material={M.sawdust} position={[-1.05, 0.2, 0.55]} castShadow receiveShadow>
-        <coneGeometry args={[0.32, 0.2, 9]} />
-      </mesh>
-      <mesh material={M.sawdust} position={[-0.82, 0.15, 0.72]} castShadow receiveShadow>
-        <coneGeometry args={[0.16, 0.1, 7]} />
-      </mesh>
-      {/* Crates + barrels */}
-      <Box p={[-0.62, 0.15, 0.42]} s={[0.1, 0.1, 0.1]} m={M.crate} cast />
-      <Box p={[-0.62, 0.24, 0.42]} s={[0.08, 0.08, 0.08]} m={M.crate} cast />
-      <Box p={[-0.5, 0.15, 0.47]} s={[0.09, 0.09, 0.09]} m={M.crate} cast />
-      {[
-        [-0.66, 0.6],
-        [-0.56, 0.64],
-      ].map(([x, z]) => (
-        <mesh key={x} material={M.barrel} position={[x, 0.16, z]} castShadow>
-          <cylinderGeometry args={[0.035, 0.035, 0.1, 10]} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-function CartTrack() {
-  const z = 1.0;
-  return (
-    <group>
-      <Box p={[-1.0, 0.113, z - 0.04]} s={[0.85, 0.012, 0.01]} m={M.steel} />
-      <Box p={[-1.0, 0.113, z + 0.04]} s={[0.85, 0.012, 0.01]} m={M.steel} />
-      {Array.from({ length: 7 }).map((_, i) => (
-        <Box key={i} p={[-1.38 + i * 0.125, 0.106, z]} s={[0.025, 0.006, 0.12]} m={M.post} />
-      ))}
-      {[
-        [-1.18, M.sawdust],
-        [-0.92, M.logEnd],
-      ].map(([x, load], i) => (
-        <group key={i} position={[x as number, 0.1, z]}>
-          <Box p={[0, 0.07, 0]} s={[0.17, 0.08, 0.11]} m={M.dark} cast />
-          <Box p={[0, 0.11, 0]} s={[0.15, 0.015, 0.09]} m={load as THREE.Material} />
-          {[-0.05, 0.05].map((wx) => (
-            <mesh key={wx} material={M.tire} position={[wx, 0.022, 0]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.02, 0.02, 0.12, 8]} />
-            </mesh>
-          ))}
-        </group>
-      ))}
-    </group>
-  );
-}
-
-function Truck({ p, yaw, body }: { p: V3; yaw: number; body: THREE.Material }) {
-  return (
-    <group position={p} rotation={[0, yaw, 0]}>
-      {/* Cab at +X, flatbed with logs behind */}
-      <Box p={[0.08, 0.08, 0]} s={[0.09, 0.08, 0.11]} m={body} cast />
-      <Box p={[0.105, 0.1, 0]} s={[0.04, 0.035, 0.1]} m={M.glass} />
-      <Box p={[-0.04, 0.055, 0]} s={[0.16, 0.025, 0.11]} m={M.dark} cast />
-      <mesh geometry={LOG_GEOM} material={LOG_MATS} position={[-0.04, 0.09, -0.025]} scale={[0.15, 0.022, 0.022]} castShadow />
-      <mesh geometry={LOG_GEOM} material={LOG_MATS} position={[-0.04, 0.09, 0.025]} scale={[0.15, 0.022, 0.022]} castShadow />
-      {[-0.07, 0.08].map((wx) =>
-        [-0.058, 0.058].map((wz) => (
-          <mesh key={`${wx}${wz}`} material={M.tire} position={[wx, 0.022, wz]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.022, 0.022, 0.018, 8]} />
-          </mesh>
-        )),
-      )}
-    </group>
-  );
-}
-
-function Trucks() {
-  return (
-    <group>
-      <Truck p={[-0.29, 0.11, 0.95]} yaw={Math.PI / 2} body={M.truckRed} />
-      <Truck p={[-0.75, 0.11, 0.05]} yaw={0} body={M.truckBlue} />
+      <Parts g={geoms().mill} />
+      <Machines phase={phase} />
+      <Steam origin={[HALL.x + 0.5, Y + HALL.h + 0.62, HALL.z - 0.12]} count={6} rise={0.7} spread={0.22} size={0.07} color="#d5d6d6" phase={phase} />
+      <Steam origin={[SAW.x + 0.05, Y + 0.14, SAW.z + 0.02]} count={4} rise={0.16} spread={0.12} size={0.022} color="#e8c890" phase={phase + 0.7} />
     </group>
   );
 }

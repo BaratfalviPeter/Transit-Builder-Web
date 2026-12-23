@@ -47,6 +47,9 @@ export const BELT_SPEED = 1.5;
 export const STATION_CAPACITY = 100;
 /** Delivered items a stop can hold for its industry (a power plant's coal stock). */
 export const INBOUND_CAPACITY = 300;
+/** Smoothing of a refinery's activity / shown output (seconds). */
+const REFINE_TAU = 3;
+const REFINE_RATE_TAU = 20;
 /** Machine input / output buffer sizes. */
 const IN_CAP = 4;
 const OUT_CAP = 3;
@@ -170,6 +173,8 @@ export class ProductionSim {
   private power = new Map<string, number>();
   /** Output handed to each stop so far (for the shares between them). */
   private outCount = new Map<number, number>();
+  /** Refinery id → how it works (see `refinery`). */
+  private refining = new Map<number, { run: number; rate: number }>();
   /** Stop id → its industry's key (for counting what is taken). */
   private stopIndustry = new Map<number, string>();
 
@@ -189,6 +194,7 @@ export class ProductionSim {
 
   /** Continue saved stocks, or (null) start empty. */
   importState(s: ProductionSave | null): void {
+    this.refining.clear();
     const num = <T>(o: Record<string, T> | undefined) => new Map(Object.entries(o ?? {}).map(([k, v]) => [Number(k), v]));
     this.stock = num(s?.stock);
     this.inbound = num(s?.inbound);
@@ -429,10 +435,23 @@ export class ProductionSim {
       const n = Math.min(Math.floor(budget), oil);
       // Unused capacity doesn't pile up while there's no oil.
       this.carry.set(key, n > 0 ? budget - n : Math.min(budget, 1));
-      if (n <= 0 || !inb) continue;
-      const made = this.store(st.id, 'fuel', n, oilCenter(st), 0);
-      inb.oil = (inb.oil ?? 0) - made;
+      const made = n > 0 && inb ? this.store(st.id, 'fuel', n, oilCenter(st), 0) : 0;
+      if (made > 0 && inb) inb.oil = (inb.oil ?? 0) - made;
+      // How hard it works (its flare, smoke, fans, panel): smoothed over a few seconds
+      // (whole units come out in single ticks: only the smoothed value is cut to 1).
+      const r = this.refining.get(st.id) ?? { run: 0, rate: 0 };
+      const now = made / dt;
+      r.run += (now / (REFINERY_RATE * (st.units ?? 1)) - r.run) * (1 - Math.exp(-dt / REFINE_TAU));
+      r.rate += (now - r.rate) * (1 - Math.exp(-dt / REFINE_RATE_TAU));
+      this.refining.set(st.id, r);
     }
+  }
+
+  /** A refinery at work: `run` 0–1 of its capacity just now, `rate` units a second lately, and why it stands (null: it works). */
+  refinery(id: number): { run: number; rate: number; idle: 'nooil' | 'full' | null } {
+    const r = this.refining.get(id) ?? { run: 0, rate: 0 };
+    const full = this.stationTotal(id) >= DEPOT_CAPACITY;
+    return { run: Math.min(1, r.run), rate: r.rate, idle: full ? 'full' : (this.inbound.get(id)?.oil ?? 0) < 1 && r.run < 0.05 ? 'nooil' : null };
   }
 
   private tickFixed(map: TerrainMap, dt: number): void {

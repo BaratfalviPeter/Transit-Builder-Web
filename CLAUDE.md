@@ -374,6 +374,11 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   fatelepet hivatkozás szerint hasonlította, gyakran ugyanazt választotta): 6 térképből 6 eléri az 5000 lakost a
   648–791. napon (3: 648, 4: 651, 5: 666, 7: 791, 9: 699, 11: 734), csőd nélkül. Embernek kb. 2× ennyi.
   Futtatás: `node bot.cjs <seed> <napok> <tőke>`; a `botd.ts` járatonkénti bontást ad (`diag`).
+- HUD MÉRETEZÉS (2026-12, a felhasználó kérte: mindig teljesen látszódjon; `src/ui/useHudFit.ts`): MÉR, nem ablakszélesség szerint dönt. Felső
+  sor `data-fit` 0–3 (minden / billentyűjelek nélkül / csak ikonok / a menü a pénzsáv alá); eszköztár: `--tool-w` 74–56 px egy sorban, alatta
+  két 11-es sor (`data-rows="wrap"`, Építés alul); alacsony ablak (`data-low`, < 720 px): alacsonyabb gombok. A `--hud-top` / `--hud-bottom` változó
+  adja a helyet a paneleknek, feladatlistának, építési kártyáknak — új lebegő elem ezeket használja, ne fix px-et. A súgósor több sorba törik.
+  `.ui` z-index 11 (a térkép feliratai fölött). Teszt: scratchpad `hud.cjs 1440x700 …` (kilógás / átfedés / levágott felirat, minden panellel).
 - BEÁLLÍTÁSOK + VISSZAJELZÉS: a Játék panelen (M, ⚙️) grafika, kamera-érzékenység, „Görgővel az egér felé
   zoomol” (`cameraSettings.ts` `setZoomToCursor`, localStorage `tb.zoomToCursor`, a `CameraRig` `zoomToCursor`).
   Visszajelzés (`src/ui/feedback.ts` `feedbackUrl`): GitHub issue (issues/new) előre kitöltve a játék
@@ -408,6 +413,14 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   ezzel készült az erőmű, a vasútállomás és a kamionrakodó. Modul-szintű gyorsítótárba építsd, ne renderenként.
   Az árnyék be van sütve → a mozgó részeknek `<Parts cast={false}>` (különben az árnyékuk ott marad). `modelKit`-es
   modellt NE tegyél `StaticBatch`-be (`Industries.tsx` `MERGED`): már össze van vonva, és a villogó / eltűnő részek újraépítést okoznának.
+- MODELL-FELÚJÍTÁS (2026-12, a felhasználó kérte: „az összeset szebbre”): `src/render/modelParts.ts` = közös paletta (`C`) és alkatrészek
+  (`gable`, `gridWindow`, `girder`, `mast`, `tree`, `lamp`, `planks`…), `Kit.at(p, turn, f)` = saját keret; ÚJ MODELLHEZ EZEKET HASZNÁLD.
+  Stílus: meleg falak, krém szegély, épületenként egy hangsúlyszín, rácsos világító ablak. BÁNYA: csigavonalú külszíni gödör (a telek
+  lyuk a terepben), aknatorony, mosó, silók. FATELEP: rönktó, vízikerék, fűrészcsarnok. RAKTÁR: kapunként színes, számozott oromzat, a
+  foglalt kapu redőnye felhúzva (`openGate`). OLAJFÚRÓ: csak új színek (sárga lábak, piros-fehér torony). OLAJDEPÓ: fehér tartályok
+  narancs sávval, téglaépületek (`tankGeoms`, `houseGeoms`; a finomító telke is ezt az irodát / szivattyúházat kapja). VÁROS: `cityModels.ts`
+  (5 szint × 4 kinézet: kertes ház → emeletes ház → bérház bolttal → erkélyes tömb → torony), fajtánként instancolva
+  (`CityBuildings.tsx`, ~700 háromszög / épület, egész város < 90 000); növekedéskor újrasüti az árnyékot.
 - GYÁR MODELL (2026-12): `GoodsFactoryModel.tsx` — a játékhoz igazítva deszkából árut készít (a régi acélmű volt): deszkarakások →
   görgősor be → fűrészfogtetős csarnok → dobozok ki szalagon → robotkar raklapra rakja → konténerek, furgon; torony forgó
   fogaskerekekkel és víztartállyal, fűrészpor-ciklonok, téglakémény. ~17 000 háromszög. A régi `FactoryModel.tsx` a nézőben
@@ -489,6 +502,15 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   is (`lotGives`). A megállók rajza a megállólista változására is frissül (`StationsM`). Csak benzin van; a többi
   melléktermék (fűtőolaj, dízel, kerozin, bitumen) az `ötletek.md`-ben. Modellnéző: Refinery, RefineryMax. Teszt:
   scratchpad `refine.ts` (vonat: depó → finomító), `refcity.ts` (kamion: finomító → város).
+  ÚJ MODELL + MŰKÖDÉS (2026-12; a fenti oszlop / kemence / fáklya leírást felváltja): `RefineryModel.tsx` `RefineryPlant`
+  (`modelKit`, egységszámonként gyorsítótárazva, a `StaticBatch`-en KÍVÜL: `noPlant`, eltolás: `oilLotShift`): kemence → lepárlóoszlop
+  (sztripper, hőcserélők, reflux tartály) → csőhíd 4 léghűtő ventilátorral → olaj- és benzintartály (úszó tető + külső mérce a készlet
+  szerint) + gázgömb, rácsos fáklyatorony. 2. egység: vákuumoszlop, 3.: krakkoló (`REFINERY_UNIT_NAMES`); addig sárga keretes üres alap.
+  A kapacitás egységenként ugyanannyi. ÁLLAPOT: `ProductionSim.refinery(id)` → `run` (0–1, simítva; ettől nő a láng, füstöl,
+  forognak a ventilátorok, szól a hang — álló üzemnél csak őrláng), `rate` (egység/s), `idle` ('nooil' | 'full'); a panel ezt írja ki.
+  HOLTPONT javítva: ha „csak tele induljon” mellett a benzinre váró kamionok minden állást (vonat: a vágányt) elfoglalták, az olajat hozó nem
+  fért be → soha nem lett benzin. Most a legtelibb elindul azzal, amije van (`makesRoom`, `trackNeeded`). Teszt: scratchpad
+  `t/ref.ts` (kamion), `t/rtr.ts` (vonat, egyirányú jelzőkkel; jelző nélkül egyvágányú körön szembe kerülnek), `refgame.cjs` (kép).
 - OLAJLÁNC-HANGOLÁS (2026-11, scratchpad `oilbot.ts <seed> <napok>`: valódi térképen fúró → cső → depó → kamion →
   finomító → kamion → város, a bot kamiont vesz, ha torlódik, oszlopot, ha a finomítóban áll az olaj). Előtte 2 év
   alatt sem térült meg (~28 000 $ befektetés, ±0 $/hó). Most: hosszabb utakon (13 / 29 mező) átlag +2158 $/hó, 2 év
@@ -597,8 +619,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
+- Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Nyitott PR: #122 FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
-  látni, és kérte a folytatást). Következő jelölt: a bánya, a fatelep vagy a raktár. Felvetve: a kamionok a számozott kapuknál álljanak meg.
+  látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
   felhasználó szerint lehet, hogy jobb volt nélküle (nehezítés) — `ötletek.md`, döntés később.
 - Mergelve: #103 (a 0 billentyű magyar billentyűzeten), #104 (olajdepó javításai: U alakú kamionforgalom, hátul be
@@ -622,7 +645,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 ## Következő lépések
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).
 - Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
-  új árulánc (farm → malom → élelmiszergyár → város), maradék modellek (bánya, fatelep, raktár, olajfúró).
+  új árulánc (farm → malom → élelmiszergyár → város), az ipari épületek szintenként (1–5) láthatóan bővüljenek a saját telkükön (a rakodó külön marad, mert a játékos választja az oldalát és a számát).
 - A gazdaság hangolása játék közben (díjak, kereslet, növekedési ütem, PAY_SPEED, LEVEL_RATE)
 - Jelzők / vonatok finomítása (a felhasználó jóváhagyta; konkrétumok tőle)
 - Úttípusok: földút + főút + felújítás KÉSZ; autópálya 1–2. rész KÉSZ; később: látványosabb csomópont (rombusz, lóhere)

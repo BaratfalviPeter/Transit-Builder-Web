@@ -126,9 +126,11 @@
 /* Checklist: under the top-left bar. */
 .tut-list.ui-help__card {
   position: absolute;
-  top: 72px;
-  left: 12px;
-  width: 290px;
+  top: calc(var(--hud-top, 56px) + 8px);
+  left: 14px;
+  width: min(290px, calc(100% - 28px));
+  max-height: calc(100% - var(--hud-top, 56px) - var(--hud-bottom, 140px) - 16px);
+  box-sizing: border-box;
   pointer-events: auto;
   color: #eef0f4;
   font-size: 13px;

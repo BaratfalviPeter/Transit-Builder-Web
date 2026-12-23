@@ -100,12 +100,13 @@
   gap: 4px;
   flex: 1;
 }
-.set__modes button {
+.ui .set__modes button {
+  min-width: 0;
   flex: 1;
   padding: 5px 4px;
   font-size: 11px;
 }
-.set__modes button.is-on {
+.ui .set__modes button.is-on {
   background: rgba(96, 165, 250, 0.3);
   border-color: rgba(96, 165, 250, 0.8);
   font-weight: 700;

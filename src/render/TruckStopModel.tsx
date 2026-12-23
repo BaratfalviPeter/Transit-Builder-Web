@@ -21,6 +21,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { YARD_LX } from '../sim';
 import { Kit, Parts, rnd, type Geoms, type V3 } from './modelKit';
+import { digit } from './modelParts';
 
 export interface TruckStopModelProps {
   position?: V3;
@@ -82,17 +83,6 @@ function dock(k: Kit): void {
     k.cyl(C.yellow, [x, D, -0.045], 0.016, 0.016, 0.085, 10);
     k.cyl(C.black, [x, D + 0.045, -0.045], 0.0165, 0.0165, 0.016, 10);
   }
-}
-
-/** Digits as strokes of a seven-segment display. */
-const DIGIT: Record<number, string> = { 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc' };
-function digit(k: Kit, n: number, x: number, y: number, z: number, h: number): void {
-  const w = h * 0.52, t = h * 0.17;
-  const seg: Record<string, [number, number, number, number]> = {
-    a: [0, h / 2, w, t], g: [0, 0, w, t], d: [0, -h / 2, w, t],
-    b: [w / 2, h / 4, t, h / 2 + t], c: [w / 2, -h / 4, t, h / 2 + t], f: [-w / 2, h / 4, t, h / 2 + t], e: [-w / 2, -h / 4, t, h / 2 + t],
-  };
-  for (const s of DIGIT[n]) k.box(C.white, [x + seg[s][0] - (n === 1 ? w / 2 : 0), y + seg[s][1], z], [seg[s][2], seg[s][3], 0.004]);
 }
 
 function warehouse(k: Kit): void {

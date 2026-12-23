@@ -123,6 +123,31 @@ export function stationGeom(anchor: readonly [number, number], side: Side, ext =
 /** Where a built station lies. */
 export const geomOf = (s: Station): StationGeom => stationGeom(s.anchor, s.side, s.ext, s.yard);
 
+/** Truck stops with a yard: their road cells → the way out to the front (cells), per station list. */
+const yardFronts = new WeakMap<readonly Station[], Map<string, [number, number]>>();
+
+/**
+ * Would the step between two neighbouring cells cross the front of a truck
+ * stop's yard? Its road row joins the network only at its two ends.
+ */
+export function yardFront(map: TerrainMap, ax: number, az: number, bx: number, bz: number): boolean {
+  const list = map.stations;
+  if (!list?.length) return false;
+  let m = yardFronts.get(list);
+  if (!m) {
+    m = new Map();
+    for (const s of list) {
+      if (s.kind !== 'truck' || !s.yard) continue;
+      const g = geomOf(s);
+      for (const [x, z] of g.track) m.set(`${x},${z}`, g.out);
+    }
+    yardFronts.set(list, m);
+  }
+  if (!m.size) return false;
+  const a = m.get(`${ax},${az}`), b = m.get(`${bx},${bz}`);
+  return (!!a && bx - ax === a[0] && bz - az === a[1]) || (!!b && ax - bx === b[0] && az - bz === b[1]);
+}
+
 /** The station (if any) on that side of that industry. */
 export function stationOn(map: TerrainMap, anchor: readonly [number, number], side: Side): Station | null {
   return map.stations?.find((s) => s.kind !== 'depot' && s.kind !== 'oil' && s.kind !== 'refinery' && s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1] && s.side === side) ?? null;

@@ -149,13 +149,15 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - KAMIONRAKODÓ UDVARA (`src/sim/truckYard.ts`, 2026-12; a felhasználó kérte, mint a raktárnál): az új rakodó 3 sor mély (rámpa + épület,
   beállók, út; `Station.yard`, `StationGeom.yard`, `geomOf(st)`), 4 számozott kapu (`YARD_BAY_LX`, a modell ajtói is ebből). A mentett régi
   (2 soros, `yard` nélküli) megállókon a kamion továbbra is az úton áll meg. A raktár helyi rendszerét használja (`frame`), de az út KÖZÚT:
-  bármelyik végéről vagy elölről beköthető, átmenő forgalom is mehet rajta. Menet (`transport.ts` `tickYard`): a sor előtt (`gateHold`)
+  átmenő forgalom is mehet rajta. Utat CSAK A KÉT VÉGÉN lehet bekötni (a felhasználó kérte; `stations.ts` `yardFront`, a `groundStepOk` és a
+  `roadStep` használja). A felhasználó választása: ELŐBB TOLAT, AZTÁN FORDUL — rakodás után továbbmegy a túlsó végére; ha arra visz az útja,
+  egyenesen ki, különben a FORDULÓN (`yardLoop`, mindkét végén, a szélső kapu mellett) vissza a másik sávba (`yardWayOut(…, came)`). Kivétel: a −1
+  irányból érkező, 0. kapunál álló kamion helyben fordul ki. Menet (`transport.ts` `tickYard`): a sor előtt (`gateHold`)
   `enterYard` kaput foglal (a legtávolabbit), a sávot a kapun túlig meghosszabbítja (még 'drive' állapot, `depot.phase` 'in') → 'back' → 'load'
   → `yardWayOut`: egyből 'drive' (`t.leaving`: a kapu csak utána szabad; `t.head`: a rámpától induló sávdarab, `joinLanes`). Szabályok:
   `yardWayFree` (ki manőverezhet egyszerre), `zones` (a tolató helyét a forgalom kihagyja; 7 s után a kihajtani akarót kiengedi,
-  `courtesy`), `YARD_PATIENCE` (4 s után nem jöhet be újabb). Új kamion a kapunál áll elő. Teszt (scratchpad, headless): 20 elrendezés 6–20 kamionnal —
-  ütközés / ugrás 0; csak 3 rakodó + 21 kamion egyetlen úton torlódik (a régivel teljesen beállt). A bevétel a régivel azonos, ha a
-  termelés a szűk keresztmetszet; egy megállás kb. 7 s-mal hosszabb.
+  `courtesy`), `YARD_PATIENCE` (4 s után nem jöhet be újabb). Új kamion a kapunál áll elő. Teszt (scratchpad `t/yard.ts`): 21 elrendezés 6–21
+  kamionnal — ütközés / ugrás / beállás 0. A kiengedésnél az EGÉSZ sor zárva a kívülről jövőknek (különben a fordulóból jövőkkel holtpont).
 - ÚTTÍPUSOK (`src/sim/roads.ts`, 2026-11): FÖLDÚT (eszköz `dirtroad`, E, $4 / cella, fenntartás 0,3) és FŐÚT
   (`road`, 1, $10, fenntartás 1). Mindkettő `CellType.Road`; a földút-cellák a `map.dirt` halmazban (mentve tömbként;
   régi mentés: minden főút). FELÚJÍTÁS: főutat húzva a földútra `UPGRADE_PRICE` ($6) / cella (`dirtOnPath`,

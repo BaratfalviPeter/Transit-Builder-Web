@@ -166,7 +166,7 @@ function gridLines(hole: boolean): THREE.BufferGeometry {
 function ViewerTrack({ kind }: { kind: 'rail' | 'road' }) {
   if (kind === 'road')
     return (
-      <group position={[0, 0, 0.25]}>
+      <group position={[0, 0, 0.75]}>
         <mesh position={[0, 0.012, 0]} receiveShadow>
           <boxGeometry args={[3.6, 0.024, 0.46]} />
           <meshStandardMaterial color="#3a3d42" roughness={1} />

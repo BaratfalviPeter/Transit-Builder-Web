@@ -28,6 +28,7 @@
  */
 
 import { hasRailAt } from './railNet';
+import { yardFront } from './stations';
 import { CellType, cornerHeightAt, HILL_STEP, type TerrainMap } from './terrain';
 
 export type StructureKind = 'bridge' | 'tunnel';
@@ -310,8 +311,9 @@ export function structureStep(map: TerrainMap, p: { x: number; z: number }, q: {
   return Math.abs(sx) === Math.abs(dx) && Math.abs(sz) === Math.abs(dz) ? s : null;
 }
 
-/** May a ground road / rail step from cell p to the neighbouring cell q? (Not along under / over a span.) */
+/** May a ground road / rail step from cell p to the neighbouring cell q? (Not along under / over a span, nor in at the front of a truck stop.) */
 export function groundStepOk(map: TerrainMap, p: { x: number; z: number }, q: { x: number; z: number }): boolean {
+  if (yardFront(map, p.x, p.z, q.x, q.z)) return false;
   const rp = structureAt(map, p.x, p.z), rq = structureAt(map, q.x, q.z);
   if (!rp || !rq || rp.s !== rq.s) return true;
   if (rp.role !== 'interior' && rq.role !== 'interior') return true;

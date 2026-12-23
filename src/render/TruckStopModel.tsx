@@ -3,7 +3,7 @@
  * side of an industry lot: a raised ramp, a warehouse with four numbered dock
  * doors (rubber shelters, stop / go lights, levellers), small canopies, a
  * glazed two-storey office, a roof sign with a truck, and a forklift shuttling
- * along the ramp. Goods stack up between the doors as its storage fills.
+ * along the ramp. Goods stack up beside the doors as its storage fills.
  *
  * Same frame as StationModel: design units (scaled ×2 in the game), 3 long
  * along X, local +Z away from the industry; the dock row is z ∈ [−0.5, 0]
@@ -19,7 +19,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { YARD_BAY_LX } from '../sim';
+import { YARD_BAY_LX, yardLoop } from '../sim';
 import { Kit, Parts, rnd, type Geoms, type V3 } from './modelKit';
 
 export interface TruckStopModelProps {
@@ -237,7 +237,7 @@ function crate(k: Kit, x: number, y: number, z: number, s: number, c: string, d 
 function props(k: Kit): void {
   // Empty pallets, a drum pair, a person with a clipboard, a planter by the door.
   for (let i = 0; i < 5; i++) k.box(i % 2 ? C.pallet : '#9f7748', [-1.42, D + 0.009 + i * 0.017, -0.19], [0.085, 0.012, 0.085], [0, i * 0.05, 0]);
-  for (const [x, c] of [[0.81, C.blue], [0.81 - 0.062, C.brick]] as const) {
+  for (const [x, c] of [[1.36, C.blue], [1.298, C.brick]] as const) {
     k.cyl(c, [x, D, -0.205], 0.027, 0.027, 0.075, 10);
     k.ring(C.dark, [x, D + 0.045, -0.205], 0.027, 0.003, 10);
   }
@@ -293,16 +293,21 @@ function yardGeoms(): Geoms {
     // Tyre marks into the bay.
     for (const s of [-1, 1]) k.box('#3a3c40', [x + s * 0.042, top + 0.0005, 0.29], [0.022, 0.001, 0.4]);
   });
-  // The office end: parked pallets, a kerb and two bollards.
-  k.box(C.concrete, [1.17, 0.014, 0.1], [0.62, 0.028, 0.19]);
-  k.box(C.joint, [1.17, 0.014, 0.198], [0.62, 0.03, 0.01]);
-  for (const [x, n] of [[0.98, 4], [1.1, 2]] as const)
-    for (let i = 0; i < n; i++) k.box(i % 2 ? C.pallet : '#9f7748', [x, 0.035 + i * 0.017, 0.1], [0.085, 0.012, 0.085], [0, i * 0.06, 0]);
-  for (const x of [0.88, 1.46]) k.cyl(C.yellow, [x, 0.0, 0.24], 0.014, 0.014, 0.09, 10);
+  // The turning loops at both ends: asphalt under the road's end cells, the way round painted on.
+  for (const e of [-1, 1] as const) {
+    k.box('#45484d', [e * 1.25, 0.0055, 0.75], [0.49, 0.011, 0.5]);
+    const pts = yardLoop(e).map(([lx, lz]) => [(lx - 2.5) / 2, (lz - 3.5) / 2]);
+    for (let n = 1; n < pts.length; n++) {
+      if (n % 2 && n !== pts.length - 1) continue; // dashes
+      const [ax, az] = pts[n - 1], [bx, bz] = pts[n];
+      if (Math.max(az, bz) > 0.56) continue; // (the road's own marks there)
+      k.box(C.yellow, [(ax + bx) / 2, top + 0.0008, (az + bz) / 2], [Math.hypot(bx - ax, bz - az), 0.0012, 0.013], [0, -Math.atan2(bz - az, bx - ax), 0]);
+    }
+  }
   return (yardCache = k.build());
 }
 
-/** The goods waiting: 0–18 pieces between the doors, in layers of six. */
+/** The goods waiting: 0–18 pieces beside the doors, in layers of six. */
 const STOCK_MAX = 18;
 const stocks = new Map<number, Geoms>();
 function stockGeoms(n: number): Geoms {
@@ -311,10 +316,10 @@ function stockGeoms(n: number): Geoms {
     const k = new Kit();
     for (let i = 0; i < n; i++) {
       const layer = Math.floor(i / 6), c = i % 6;
-      // The three gaps between the doors, two stacks in each.
-      const x = DOORS[Math.floor(c / 2)] + 0.28 + (c % 2 ? 0.049 : -0.049);
-      if (layer === 0) k.box(C.pallet, [x, D + 0.007, -0.182], [0.094, 0.013, 0.09]);
-      crate(k, x, D + 0.013 + layer * 0.08, -0.182, 0.08 - rnd(i) * 0.006, i % 2 ? C.crate : C.crateDark);
+      // Along the wall left of the doors.
+      const x = -1.32 + c * 0.088;
+      if (layer === 0) k.box(C.pallet, [x, D + 0.007, -0.182], [0.084, 0.013, 0.09]);
+      crate(k, x, D + 0.013 + layer * 0.076, -0.182, 0.076 - rnd(i) * 0.006, i % 2 ? C.crate : C.crateDark);
     }
     stocks.set(n, (g = k.build()));
   }

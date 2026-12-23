@@ -316,10 +316,8 @@ interface YardClaim {
   truck: number;
   kind: 'in' | 'out';
   bay: number;
-  /** At a truck stop: which way along its road (0: straight across). */
-  dir?: DepotDir | 0;
-  /** … and where it turns in from / off to a road in front (local lx; null: at an end). */
-  front?: number | null;
+  /** At a truck stop: which way along its road. */
+  dir?: DepotDir;
 }
 
 /** Prices: a locomotive and each wagon; half is refunded when sold. */
@@ -991,9 +989,10 @@ export class TransportSim {
       if (!st) continue;
       const { bay, dir } = v;
       if (letOut) {
-        // Waited long for a gap: the traffic leaves it one.
+        // Waited long for a gap: the traffic leaves it one: it stays off the stop
+        // altogether (or those coming round the loop could not clear the way).
         const way = v.wayOut!;
-        this.zones.push({ inside: (x, z) => inYardZone(st, bay, way, x, z), yard: true, courtesy: true, owner: t.id });
+        this.zones.push({ inside: (x, z) => inYardZone(st, bay, way, x, z, true), yard: true, courtesy: true, owner: t.id });
       } else if (hasYard(st)) {
         // On its road (open to all) only once it is about to turn / turning
         // (held up on its way there, it must not hold up others in turn).
@@ -1773,11 +1772,10 @@ export class TransportSim {
    * behind the other from the same end. In and out: only where neither
    * crosses the other's path. Out: the same way.
    */
-  private yardWayFree(id: number, kind: 'in' | 'out', bay: number, dir: DepotDir | 0, front: number | null, t: Truck): boolean {
+  private yardWayFree(id: number, kind: 'in' | 'out', bay: number, dir: DepotDir, t: Truck): boolean {
     for (const c of this.yardList(id)) {
       if (c.truck === t.id) continue;
-      const d = c.dir ?? 0;
-      if (!dir || !d) return false;
+      const d = c.dir ?? dir;
       if (kind === c.kind) {
         if (d !== dir) return false;
         continue;
@@ -1786,8 +1784,6 @@ export class TransportSim {
       // Out ahead of it the same way: well past where it swings; the other
       // way (in the other lane): from a bay before that.
       if (d === dir ? (outBay - inBay) * inDir < 2 : (inBay - outBay) * inDir <= 0) return false;
-      // Turning in / off in front of that very bay: they would cross.
-      if ([front, c.front ?? null].some((x) => x !== null && Math.abs(YARD_BAY_LX[outBay] - x) < 2.1)) return false;
     }
     return true;
   }
@@ -1803,7 +1799,7 @@ export class TransportSim {
         const bay = dir > 0 ? YARD_BAY_LX.length - 1 - k : k;
         if (bays[bay] !== null) continue;
         const way = yardWayIn(st, t.path, bay, dir);
-        if (way && this.yardWayFree(st.id, 'in', bay, dir, way.front, t)) return { bay, way };
+        if (way && this.yardWayFree(st.id, 'in', bay, dir, t)) return { bay, way };
       }
     return null;
   }
@@ -1814,7 +1810,7 @@ export class TransportSim {
     if (!pick) return false;
     const { bay, way } = pick;
     this.bayList(here.id)[bay] = t.id;
-    this.yardList(here.id).push({ truck: t.id, kind: 'in', bay, dir: way.dir, front: way.front });
+    this.yardList(here.id).push({ truck: t.id, kind: 'in', bay, dir: way.dir });
     t.path = way.cells;
     const lane = this.laneOf(way.cells, map);
     // End it exactly at the turn point.
@@ -1927,7 +1923,7 @@ export class TransportSim {
       }
       const next = (t.target + 1) % line.stops.length;
       const route = this.route(map, here, byId.get(line.stops[next]) ?? null);
-      const out = route && yardWayOut(here, route, v.bay);
+      const out = route && yardWayOut(here, route, v.bay, v.bayLane ? v.dir : 0);
       if (!out) {
         // No road there: off the map until there is one (frees the door).
         noRoute.add(line.id);
@@ -1940,12 +1936,12 @@ export class TransportSim {
         return;
       }
       const wait = (o: number | null) => {
-        v.wayOut = out.dir || 1;
+        v.wayOut = out.dir;
         t.blocked += 0.3;
         t.timer = 0.3;
         t.waitFor = o;
       };
-      if (!this.yardWayFree(here.id, 'out', v.bay, out.dir, out.front, t)) {
+      if (!this.yardWayFree(here.id, 'out', v.bay, out.dir, t)) {
         wait(this.yardList(here.id).find((c) => c.truck !== t.id)?.truck ?? null);
         return;
       }
@@ -1959,7 +1955,7 @@ export class TransportSim {
         return;
       }
       this.serveStop(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn);
-      this.yardList(here.id).push({ truck: t.id, kind: 'out', bay: v.bay, dir: out.dir, front: out.front });
+      this.yardList(here.id).push({ truck: t.id, kind: 'out', bay: v.bay, dir: out.dir });
       this.setPath(t, null, map);
       t.path = out.cells;
       t.lane = lane;
@@ -1967,7 +1963,7 @@ export class TransportSim {
       t.s = v.sDock;
       t.v = 0;
       t.waitFor = null;
-      t.leaving = { stop: here.id, bay: v.bay, until: head.length + TRUCK_HITCH + TRAILER_AXLE + 0.2 };
+      t.leaving = { stop: here.id, bay: v.bay, until: head.cum[Math.min(out.turn, head.cum.length) - 1] + TRUCK_HITCH + TRAILER_AXLE + 0.2 };
       t.depot = null;
       t.target = next;
       t.state = 'drive';

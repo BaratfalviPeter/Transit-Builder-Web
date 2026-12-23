@@ -16,6 +16,7 @@
 import { CellType, canBuildRoadAt, type TerrainMap } from './terrain';
 import { hasRailAt } from './railNet';
 import { trackStepOk } from './pathfind';
+import { yardFront } from './stations';
 import { interiorAt, structurePrice, structureProblem, type StructureKind } from './structures';
 
 const hasCrossing = (map: TerrainMap, x: number, z: number) => hasRailAt(map, x, z);
@@ -59,10 +60,11 @@ const isRoad = (map: TerrainMap, x: number, z: number) => x >= 0 && z >= 0 && x 
 
 /**
  * May a vehicle drive from road cell (x, z) to the neighbouring road cell
- * (nx, nz)? Ordinary roads: always. Motorway: only with the traffic; on /
+ * (nx, nz)? Ordinary roads: always (but a truck stop's yard only at its ends). Motorway: only with the traffic; on /
  * off only from / to a ramp on the outer side, or straight on at its ends.
  */
 export function roadStep(map: TerrainMap, x: number, z: number, nx: number, nz: number): boolean {
+  if (yardFront(map, x, z, nx, nz)) return false;
   if (!map.highway?.size) return true;
   const a = hwAt(map, x, z), b = hwAt(map, nx, nz);
   if (a < 0 && b < 0) return true;

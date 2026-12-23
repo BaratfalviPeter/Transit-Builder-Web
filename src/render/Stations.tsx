@@ -214,6 +214,16 @@ export function StationPreview({
           </mesh>
         );
       })}
+      {/* A truck stop: the road joins at its two ends. */}
+      {hover.yard &&
+        [0, 1].map((k) => {
+          const [a, b] = k ? [g.track[g.track.length - 1], g.track[g.track.length - 2]] : [g.track[0], g.track[1]];
+          return (
+            <Html key={k} zIndexRange={[9, 0]} position={[(2 * a[0] - b[0] - half) * cellSize, y + 0.3 * cellSize, (2 * a[1] - b[1] - half) * cellSize]} center style={{ pointerEvents: 'none' }}>
+              <div className="station-tip">út ide</div>
+            </Html>
+          );
+        })}
       <Html zIndexRange={[10, 0]} position={[pos[0], pos[1] + cellSize * 1.4, pos[2]]} center style={{ pointerEvents: 'none' }}>
         <div className={'station-tip' + (ok ? '' : ' is-bad')}>{ok ? (kind === 'truck' ? `🚚 Kamionrakodó · $${cost}` : `🚉 Vasútállomás · ${6 + 2 * hover.ext} cellás peron · $${cost} · Q: hossz`) : reason}</div>
       </Html>

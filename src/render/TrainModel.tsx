@@ -1,25 +1,27 @@
 /**
- * TrainModel — a diesel locomotive and the freight wagons (low-poly, after
- * the reference renders):
+ * TrainModel — a six-axle diesel locomotive and the freight wagons:
  *
- *   - Locomotive: a road-switcher — tall long hood with door panels, a big
- *     louvred grille and roof radiators, a full-width cab with an overhanging
- *     roof, a low short nose with two wrap-round yellow bands and twin
- *     headlights, yellow walkway stripe, handrails and end steps, big
- *     bogies and a rounded fuel tank, some rust. Body colour per train; the
- *     line's colour as a band under the cab windows;
- *   - wagons by cargo: hopper (ore), tank (oil), boxcar (goods), stake flat
- *     car (logs / planks). Loaded or empty: the load is its own mesh.
+ *   - Locomotive: a road-switcher — raked low nose, cab with a raised roof,
+ *     long hood with doors, intake grilles and radiator fans, handrails,
+ *     snowplough. Body colour per train; the line's colour as a band all round;
+ *   - wagons by cargo (WAGON_FOR): hopper (coal), tank (oil, petrol), boxcar
+ *     (goods), stake flat car (planks), each with a mark in the line's colour.
+ *     The hopper's and the flat car's load is its own mesh.
  *
  * Units: design units (the game scales them by TRAIN_SCALE). Origin: the car's centre at RAIL-TOP
  * height, +X forward. Every car is CAR_LEN long (the loco LOCO_LEN), its
  * bogies CAR_BOGIE / LOCO_BOGIE from the centre — a renderer places each car
- * by putting its two bogies on the track.
+ * by putting its two bogies on the track. Keep within z ±0.15, y ≤ 0.56
+ * (the station's shed, the tunnels and the filling rack count on it).
+ *
+ * Draw calls: merged vertex-coloured parts (modelKit), cached per colours:
+ * loco 2, wagon 1, load 1, and a contact shadow under each car.
  */
 
 import { forwardRef, useMemo } from 'react';
 import * as THREE from 'three';
-import { ball, box, buildParts, cyl, FIXED_MAT, paintMat, profile, type Part } from './lowPoly';
+import { paintMat } from './lowPoly';
+import { coalHeap, contactShadow, Kit, Parts, rnd, SHADOW_MAT, type Geoms } from './modelKit';
 import type { Item } from '../sim';
 
 // Design units (the game draws trains ×TRAIN_SCALE, see sim/rail.ts).
@@ -47,396 +49,471 @@ export const WAGON_FOR: Record<Item, WagonKind> = {
 };
 
 /** Locomotive body colours (a train's pick depends on its id). */
-export const LOCO_COLORS = ['#3b5664', '#5e2a24', '#2f4532', '#3b404b', '#5b4a28', '#223a5a'];
+export const LOCO_COLORS = ['#3d86b0', '#c9472f', '#3c9160', '#e09a2c', '#737b92', '#3a63b5'];
 
 const DARK = '#25272b';
-const FRAME = '#2e3135';
-const STEEL = '#4a4f55';
-const WHEEL = '#34373b';
-const YELLOW = '#e3b52b';
-const GLASS = '#1c252d';
-const LAMP = '#ffe9a0';
-const RED = '#c8261e';
-const RUST = '#7a4f33';
-const RUST_L = '#8d5d3c';
+const FRAME = '#34373c';
+const STEEL = '#8a9096';
+const CHROME = '#c0c5ca';
+const WHEEL = '#54585d';
+const YELLOW = '#e8bb2c';
+const GLASS = '#1d2a35';
+const SHINE = '#56748a';
+const CREAM = '#efe8d6';
+const LAMP = '#fff0bd';
+const RED = '#d8291f';
 const GRILLE = '#1f2226';
+const WOOD = '#a57a4d';
+
+const SIDES = [1, -1] as const;
+
+/** `color` made darker (< 1) or lighter (> 1). */
+const shade = (color: string, f: number) => `#${new THREE.Color(color).multiplyScalar(f).getHexString()}`;
+
+/** A drum along X (radius, length) / along Z. */
+const drumX = (k: Kit, color: string, x: number, y: number, z: number, r: number, len: number, seg = 12) =>
+  k.add(new THREE.CylinderGeometry(r, r, len, seg).rotateZ(Math.PI / 2).translate(x, y, z), color);
+const drumZ = (k: Kit, color: string, x: number, y: number, z: number, r: number, len: number, seg = 12) =>
+  k.add(new THREE.CylinderGeometry(r, r, len, seg).rotateX(Math.PI / 2).translate(x, y, z), color);
 
 // ---------------------------------------------------------------- running gear
 
-/** Two-axle bogie centred at x: side frames with springs, wheels on the rails. */
-function bogie(x: number, big = false): Part[] {
-  const r = big ? 0.04 : 0.034;
-  const span = big ? 0.075 : 0.065;
-  const out: Part[] = [box(DARK, [x, 0.06, 0], [big ? 0.26 : 0.22, 0.03, 0.17])];
-  for (const z of [-0.105, 0.105]) {
-    out.push(box(FRAME, [x, 0.045, z], [big ? 0.28 : 0.24, 0.04, 0.014]));
-    out.push(box(STEEL, [x, 0.05, z * 1.06], [0.05, 0.035, 0.01])); // spring nest
-    for (const dx of [-span, span]) out.push(cyl(DARK, 'z', [x + dx, r, z * 1.08], 0.016, 0.01, 8)); // axle boxes
+/** A bogie centred at x: wheels on the rails, side frames with springs and axle boxes. */
+function bogie(k: Kit, x: number, axles: number[], r: number): void {
+  const end = axles[axles.length - 1];
+  for (const dx of axles) {
+    drumX(k, DARK, x + dx, r, 0, 0.008, 0.012, 6);
+    for (const s of SIDES) {
+      drumZ(k, WHEEL, x + dx, r, s * HALF_GAUGE, r, 0.018, 16);
+      drumZ(k, STEEL, x + dx, r, s * (HALF_GAUGE + 0.0095), r * 0.78, 0.002, 14);
+      drumZ(k, FRAME, x + dx, r, s * (HALF_GAUGE + 0.011), r * 0.62, 0.002, 12);
+      // Axle box with its bright cap.
+      k.box(DARK, [x + dx, r + 0.002, s * 0.107], [0.032, 0.032, 0.016]);
+      drumZ(k, STEEL, x + dx, r, s * 0.1165, 0.01, 0.006, 8);
+    }
+    k.box(DARK, [x + dx, r, 0], [0.012, 0.012, HALF_GAUGE * 2]);
   }
-  for (const dx of [-span, span])
-    for (const z of [-HALF_GAUGE, HALF_GAUGE]) out.push(cyl(WHEEL, 'z', [x + dx, r, z], r, 0.016, 12));
-  return out;
+  for (const s of SIDES) {
+    // Side frame: a beam, cranked down to the axle boxes at its ends.
+    k.plate(FRAME, [[-end - 0.034, 0.05], [-end - 0.02, 0.05], [-end + 0.03, 0.036], [end - 0.03, 0.036], [end + 0.02, 0.05], [end + 0.034, 0.05], [end + 0.034, 0.064], [end - 0.01, 0.075], [-end + 0.01, 0.075], [-end - 0.034, 0.064]], 0.012, [x, 0, s * 0.106]);
+    for (let i = 0; i + 1 < axles.length; i++) {
+      const mid = x + (axles[i] + axles[i + 1]) / 2;
+      for (const d of [-0.012, 0.012]) k.cyl(STEEL, [mid + d, 0.036, s * 0.113], 0.0075, 0.0075, 0.034, 8);
+      k.box(DARK, [mid, 0.036, s * 0.113], [0.044, 0.006, 0.018]);
+    }
+  }
+  k.box(DARK, [x, 0.064, 0], [end * 1.2, 0.03, 0.19]);
 }
 
-/** Knuckle coupler + small end beam at a car end (sign = +1 front / −1 back). */
-function coupler(halfLen: number, sign: number, y = 0.1): Part[] {
-  const x = sign * halfLen;
-  return [
-    box(DARK, [x - sign * 0.01, y, 0], [0.03, 0.04, 0.24]),
-    box(STEEL, [x + sign * 0.025, y - 0.005, 0], [0.05, 0.02, 0.025]),
-    box(STEEL, [x + sign * 0.05, y - 0.005, 0], [0.015, 0.03, 0.035]),
-  ];
+/** Knuckle coupler, air hose and the end beam (sign: +1 front, −1 back). */
+function coupler(k: Kit, half: number, sign: number, y = 0.1): void {
+  const x = sign * half;
+  k.box(DARK, [x - sign * 0.012, y, 0], [0.026, 0.044, 0.25]);
+  k.box(STEEL, [x + sign * 0.018, y - 0.006, 0], [0.045, 0.02, 0.024]);
+  k.box(STEEL, [x + sign * 0.043, y - 0.006, 0.006], [0.02, 0.03, 0.034]);
+  k.pipe(DARK, [[x + sign * 0.002, y - 0.01, 0.05], [x + sign * 0.026, y - 0.02, 0.05], [x + sign * 0.03, y - 0.055, 0.046]], 0.005, 0.012, 5);
 }
 
-/** Wagon underframe: centre sill, side sills, bogies, couplers. */
-function underframe(len: number, deckY = 0.12): Part[] {
-  return [
-    box(DARK, [0, deckY - 0.025, 0], [len - 0.08, 0.035, 0.07]),
-    box(FRAME, [0, deckY - 0.01, 0.12], [len - 0.06, 0.03, 0.015]),
-    box(FRAME, [0, deckY - 0.01, -0.12], [len - 0.06, 0.03, 0.015]),
-    ...bogie(-CAR_BOGIE),
-    ...bogie(CAR_BOGIE),
-    ...coupler(len / 2, 1),
-    ...coupler(len / 2, -1),
-  ];
+/** Wagon underframe: sills, bogies, brake gear, couplers, tail lamps. */
+function underframe(k: Kit, deck: number, sill = FRAME): void {
+  const h = CAR_LEN / 2;
+  k.box(DARK, [0, deck - 0.026, 0], [CAR_LEN - 0.06, 0.034, 0.07]);
+  for (const s of SIDES) k.box(sill, [0, deck - 0.012, s * 0.126], [CAR_LEN - 0.05, 0.028, 0.012]);
+  for (const x of [-CAR_BOGIE, 0, CAR_BOGIE]) k.box(DARK, [x, deck - 0.018, 0], [0.05, 0.024, 0.24]);
+  for (const x of [-CAR_BOGIE, CAR_BOGIE]) bogie(k, x, [-0.066, 0.066], 0.036);
+  drumX(k, STEEL, -0.13, 0.07, 0.07, 0.022, 0.11, 10);
+  k.box(DARK, [0.12, 0.072, -0.07], [0.07, 0.034, 0.04]);
+  k.bar(STEEL, [-0.28, 0.062, 0], [0.28, 0.062, 0], 0.008);
+  for (const e of SIDES) {
+    coupler(k, h, e);
+    for (const s of SIDES) {
+      k.box(YELLOW, [e * (h - 0.02), 0.052, s * 0.128], [0.036, 0.006, 0.02]); // foot step
+      k.box(FRAME, [e * (h - 0.004), 0.074, s * 0.128], [0.004, 0.046, 0.018]);
+    }
+  }
+  for (const s of SIDES) k.box(RED, [-h - 0.0015, 0.102, s * 0.1], [0.004, 0.018, 0.022]);
 }
 
-/** Rust streaks / patches on a vertical face at z (flat, slightly proud). */
-function rust(spots: Array<[number, number, number, number]>, z: number): Part[] {
-  return spots.map(([x, y, w, h], i) => box(i % 2 ? RUST : RUST_L, [x, y, z], [w, h, 0.002]));
+/** A ladder flat against a side (z) from y0 to y1 at x. */
+function ladder(k: Kit, x: number, z: number, y0: number, y1: number, color = STEEL): void {
+  for (const d of [-0.018, 0.018]) k.bar(color, [x + d, y0, z], [x + d, y1, z], 0.005);
+  for (let y = y0 + 0.02; y < y1; y += 0.034) k.box(color, [x, y, z], [0.036, 0.005, 0.005]);
 }
 
 // ---------------------------------------------------------------- locomotive
 
-const LOCO: Part[] = (() => {
-  const L = LOCO_LEN;
-  const h = L / 2;
-  const deck = 0.145; // walkway top
-  const hood = { x0: -h + 0.04, x1: 0.24, w: 0.19, top: 0.42 };
-  const cab = { x0: 0.24, x1: 0.5, w: 0.27, top: 0.5 };
-  const nose = { x0: 0.5, x1: h - 0.05, w: 0.19, top: 0.33 };
-  const hx = (hood.x0 + hood.x1) / 2, hl = hood.x1 - hood.x0;
-  const p: Part[] = [
-    // Frame / walkway, yellow stripe on its edge
-    box(FRAME, [0, deck - 0.02, 0], [L - 0.04, 0.04, 0.29]),
-    box(YELLOW, [0, deck - 0.015, 0.1455], [L - 0.06, 0.022, 0.002]),
-    box(YELLOW, [0, deck - 0.015, -0.1455], [L - 0.06, 0.022, 0.002]),
-    // Long hood, with a slightly narrower cap (soft top edges)
-    box('paint', [hx, (deck + hood.top) / 2 - 0.008, 0], [hl, hood.top - deck - 0.016, hood.w]),
-    box('paint', [hx, hood.top - 0.008, 0], [hl - 0.01, 0.016, hood.w - 0.02]),
-    // Cab with an overhanging roof
-    box('paint', [(cab.x0 + cab.x1) / 2, (deck + cab.top) / 2, 0], [cab.x1 - cab.x0, cab.top - deck, cab.w]),
-    box('paintDark', [(cab.x0 + cab.x1) / 2, cab.top + 0.01, 0], [cab.x1 - cab.x0 + 0.03, 0.02, cab.w + 0.02]),
-    // Short nose with a bevelled front top
-    box('paint', [(nose.x0 + nose.x1) / 2 - 0.01, (deck + nose.top) / 2, 0], [nose.x1 - nose.x0 - 0.02, nose.top - deck, nose.w]),
-    box('paint', [nose.x1 - 0.03, nose.top - 0.03, 0], [0.06, 0.06, nose.w], [0, 0, 0.6]),
-    box('paint', [nose.x1 - 0.02, (deck + nose.top - 0.05) / 2, 0], [0.04, nose.top - deck - 0.05, nose.w]),
-  ];
-  // Two yellow bands round the nose (sides + front)
-  for (const y of [0.2, 0.245]) {
-    p.push(box(YELLOW, [(nose.x0 + nose.x1) / 2, y, nose.w / 2 + 0.001], [nose.x1 - nose.x0, 0.016, 0.002]));
-    p.push(box(YELLOW, [(nose.x0 + nose.x1) / 2, y, -nose.w / 2 - 0.001], [nose.x1 - nose.x0, 0.016, 0.002]));
-    p.push(box(YELLOW, [nose.x1 + 0.001, y, 0], [0.002, 0.016, nose.w]));
+function locoKit(paint: string, stripe: string): Kit {
+  const k = new Kit();
+  k.slot = 'metal';
+  const h = LOCO_LEN / 2;
+  const deep = shade(paint, 0.6), roof = '#7b8188';
+  const deck = 0.15;
+  const HW = 0.19, CW = 0.27, NW = 0.204; // hood, cab, nose widths
+  const H0 = -h + 0.055, H1 = 0.2; // long hood
+  const C1 = 0.44, N1 = h - 0.055; // cab front, nose front
+  const hx = (H0 + H1) / 2, hl = H1 - H0;
+
+  // Frame with a cream edge, walkway, hazard-striped end beams, snowplough.
+  k.box(FRAME, [0, deck - 0.022, 0], [LOCO_LEN - 0.03, 0.044, 0.29]);
+  k.box('#494d53', [0, deck + 0.001, 0], [LOCO_LEN - 0.05, 0.003, 0.284]);
+  for (const s of SIDES) k.box(CREAM, [0, deck - 0.012, s * 0.1455], [LOCO_LEN - 0.04, 0.014, 0.002]);
+  for (const e of SIDES) {
+    k.box(DARK, [e * (h - 0.012), 0.096, 0], [0.026, 0.1, 0.27]);
+    for (let i = 0; i < 9; i++) k.box(i % 2 ? CREAM : RED, [e * (h + 0.0015), 0.13, (i - 4) * 0.03], [0.002, 0.028, 0.03]);
+    coupler(k, h, e, 0.095);
+    k.plate(YELLOW, [[-0.125, 0.018], [0.125, 0.018], [0.135, 0.062], [-0.135, 0.062]], 0.008, [e * (h + 0.006), 0, 0], Math.PI / 2);
+    k.box(DARK, [e * (h + 0.0105), 0.04, 0], [0.002, 0.044, 0.006]);
   }
-  // Twin headlights + number board on the nose, a light on the cab and the hood end
-  p.push(cyl(LAMP, 'x', [nose.x1 - 0.004, 0.29, 0.026], 0.017, 0.012, 12));
-  p.push(cyl(LAMP, 'x', [nose.x1 - 0.004, 0.29, -0.026], 0.017, 0.012, 12));
-  p.push(box(DARK, [nose.x1 - 0.03, 0.315, 0], [0.03, 0.02, 0.07]));
-  p.push(cyl(LAMP, 'x', [hood.x0 - 0.003, 0.39, 0.025], 0.012, 0.008, 10));
-  p.push(cyl(LAMP, 'x', [hood.x0 - 0.003, 0.39, -0.025], 0.012, 0.008, 10));
-  p.push(box(RED, [hood.x0 - 0.002, 0.3, 0.07], [0.004, 0.014, 0.014]));
-  p.push(box(RED, [hood.x0 - 0.002, 0.3, -0.07], [0.004, 0.014, 0.014]));
-  // Cab: front windows, side windows, doors, line-colour band, horn
-  for (const z of [-0.065, 0.065]) p.push(box(GLASS, [cab.x1 + 0.001, 0.43, z], [0.002, 0.06, 0.09]));
-  for (const z of [-0.065, 0.065]) p.push(box(GLASS, [cab.x0 - 0.001, 0.43, z], [0.002, 0.05, 0.07]));
-  for (const s of [-1, 1]) {
-    p.push(box(GLASS, [cab.x0 + 0.07, 0.43, s * (cab.w / 2 + 0.001)], [0.08, 0.06, 0.002]));
-    p.push(box(DARK, [cab.x0 + 0.07, 0.43, s * (cab.w / 2 + 0.002)], [0.09, 0.006, 0.002])); // window bar
-    p.push(box('paintDark', [cab.x1 - 0.06, 0.29, s * (cab.w / 2 + 0.001)], [0.07, 0.17, 0.002])); // door
-    p.push(box('stripe', [cab.x0 + 0.07, 0.38, s * (cab.w / 2 + 0.002)], [0.12, 0.018, 0.002]));
-  }
-  p.push(cyl(DARK, 'x', [cab.x0 + 0.06, cab.top + 0.035, 0.05], 0.008, 0.06, 6)); // horn
-  p.push(box(DARK, [cab.x0 + 0.05, cab.top + 0.025, 0.05], [0.01, 0.02, 0.01]));
-  // Long hood: door panels (seams), big louvred grille at the rear top,
-  // roof radiators with fans, exhaust stacks, dynamic-brake grille.
-  for (const s of [-1, 1]) {
-    const z = s * (hood.w / 2 + 0.001);
-    for (let x = hood.x0 + 0.1; x < hood.x1 - 0.02; x += 0.085) p.push(box('paintDark', [x, 0.28, z], [0.004, 0.24, 0.002]));
-    p.push(box(GRILLE, [hood.x0 + 0.17, 0.355, z], [0.24, 0.07, 0.003]));
-    for (let k = 0; k < 6; k++) p.push(box(STEEL, [hood.x0 + 0.17, 0.33 + k * 0.01, z * 1.005], [0.23, 0.003, 0.002]));
-    p.push(box(GRILLE, [hood.x0 + 0.62, 0.37, z], [0.14, 0.04, 0.003]));
-  }
-  for (const x of [hood.x0 + 0.13, hood.x0 + 0.3]) {
-    p.push(box(GRILLE, [x, hood.top + 0.004, 0], [0.15, 0.008, 0.15]));
-    p.push(cyl(DARK, 'y', [x, hood.top + 0.01, 0], 0.05, 0.008, 14));
-    for (let k = -2; k <= 2; k++) p.push(box(STEEL, [x + k * 0.025, hood.top + 0.009, 0], [0.004, 0.004, 0.14]));
-  }
-  p.push(cyl(DARK, 'y', [hood.x0 + 0.5, hood.top + 0.025, 0.025], 0.017, 0.05, 8));
-  p.push(cyl(DARK, 'y', [hood.x0 + 0.55, hood.top + 0.025, -0.02], 0.017, 0.05, 8));
-  p.push(box('paintDark', [hood.x0 + 0.66, hood.top + 0.01, 0], [0.16, 0.02, 0.15])); // brake housing
-  // Wear: a few dull streaks under the grilles
-  p.push(box('paintDark', [hood.x0 + 0.17, 0.3, hood.w / 2 + 0.0015], [0.2, 0.012, 0.002]));
-  p.push(box('paintDark', [hood.x0 + 0.17, 0.3, -hood.w / 2 - 0.0015], [0.2, 0.012, 0.002]));
-  // Handrails (yellow) on stanchions along both walkways, end railings and
-  // diagonal step rails, yellow steps at the four corners.
-  for (const s of [-1, 1]) {
-    const z = s * 0.135;
-    p.push(box(YELLOW, [hx, 0.3, z], [hl - 0.04, 0.008, 0.008]));
-    for (let x = hood.x0 + 0.02; x <= hood.x1; x += 0.155) p.push(box(YELLOW, [x, 0.225, z], [0.008, 0.15, 0.008]));
-    p.push(box(YELLOW, [nose.x0 + 0.08, 0.26, z], [0.15, 0.008, 0.008]));
-    p.push(box(YELLOW, [nose.x1 - 0.005, 0.22, z], [0.008, 0.15, 0.008]));
-    for (const e of [-1, 1]) {
-      const ex = e * (h - 0.035);
-      p.push(box(YELLOW, [ex, 0.2, z], [0.008, 0.11, 0.008]));
-      p.push(box(YELLOW, [ex - e * 0.04, 0.1, z * 1.05], [0.07, 0.006, 0.006], [0, 0, e * -0.9])); // step rail
-      for (let k = 0; k < 3; k++) p.push(box(YELLOW, [ex + e * 0.005, 0.04 + k * 0.035, z * 1.02], [0.04, 0.006, 0.05])); // steps
+
+  // Long hood: chamfered top edges, line band between cream lines, doors.
+  const hood = (color: string, x: number, len: number, w: number, top: number) => {
+    const a = w / 2;
+    k.plate(color, [[-a, deck], [a, deck], [a, top - 0.026], [a - 0.022, top], [-a + 0.022, top], [-a, top - 0.026]], len, [x, 0, 0], Math.PI / 2);
+  };
+  hood(paint, hx, hl, HW, 0.43);
+  hood(roof, hx - 0.03, hl - 0.1, 0.13, 0.436);
+  /** The livery along a side: line band with cream edges. */
+  const band = (x0: number, x1: number, w: number) => {
+    for (const s of SIDES) {
+      const x = (x0 + x1) / 2, l = x1 - x0;
+      k.box(stripe, [x, 0.226, s * (w / 2 + 0.0012)], [l, 0.036, 0.003]);
+      for (const y of [0.204, 0.248]) k.box(CREAM, [x, y, s * (w / 2 + 0.001)], [l, 0.007, 0.003]);
+    }
+  };
+  band(H0, H1, HW);
+  band(H1, C1, CW);
+  for (const s of SIDES) {
+    const z = s * (HW / 2 + 0.001);
+    for (let i = 0; i < 8; i++) {
+      const x = H0 + 0.27 + i * 0.073;
+      k.box(deep, [x, 0.3, z], [0.003, 0.19, 0.002]);
+      for (const y of [0.17, 0.27, 0.34]) k.box(CHROME, [x + 0.01, y, z + s * 0.001], [0.008, 0.004, 0.003]);
+      if (i % 2 === 0) for (let q = 0; q < 3; q++) k.box(deep, [x + 0.036, 0.29 + q * 0.012, z], [0.042, 0.005, 0.003]);
+    }
+    // Radiator intake at the rear, dynamic-brake grille, engine-air filter.
+    for (const [x, w, y, hh] of [[H0 + 0.14, 0.21, 0.34, 0.1], [H0 + 0.56, 0.17, 0.377, 0.046], [H1 - 0.06, 0.08, 0.365, 0.07]]) {
+      k.box(CHROME, [x, y, z], [w + 0.008, hh + 0.008, 0.003]);
+      k.box(GRILLE, [x, y, z + s * 0.001], [w, hh, 0.003]);
+      const n = Math.round(w / 0.014);
+      for (let i = 1; i < n; i++) k.box('#555a61', [x - w / 2 + (i * w) / n, y, z + s * 0.0025], [0.004, hh, 0.002]);
     }
   }
-  for (const e of [-1, 1]) p.push(box(YELLOW, [e * (h - 0.035), 0.255, 0], [0.008, 0.008, 0.27]));
-  // Fuel tank (rounded), air tanks, pilots, bogies, couplers
-  p.push(cyl(DARK, 'x', [0.0, 0.075, 0], 0.055, 0.46, 12));
-  p.push(ball(DARK, [0.23, 0.075, 0], [0.025, 0.055, 0.055], 10));
-  p.push(ball(DARK, [-0.23, 0.075, 0], [0.025, 0.055, 0.055], 10));
-  p.push(cyl(STEEL, 'x', [0.0, 0.11, 0.115], 0.018, 0.3, 8));
-  p.push(cyl(STEEL, 'x', [0.0, 0.11, -0.115], 0.018, 0.3, 8));
-  for (const e of [-1, 1]) {
-    p.push(box(DARK, [e * (h - 0.02), 0.06, 0], [0.03, 0.06, 0.24]));
-    p.push(box(YELLOW, [e * (h - 0.005), 0.045, 0], [0.004, 0.012, 0.2]));
+  // Roof: three fans under guards, brake blister, exhaust, lifting eyes.
+  for (const x of [H0 + 0.1, H0 + 0.225, H0 + 0.35]) {
+    k.cyl('#494d53', [x, 0.434, 0], 0.052, 0.055, 0.014, 18);
+    k.cyl(GRILLE, [x, 0.448, 0], 0.046, 0.046, 0.001, 18);
+    for (let i = 0; i < 4; i++) k.box(STEEL, [x, 0.451, 0], [0.088, 0.002, 0.007], [0, (i * Math.PI) / 4 + 0.2, 0]);
+    k.ring(CHROME, [x, 0.4525, 0], 0.03, 0.0018, 16);
+    k.cyl(CHROME, [x, 0.45, 0], 0.01, 0.01, 0.006, 8);
   }
-  p.push(...bogie(-LOCO_BOGIE, true), ...bogie(LOCO_BOGIE, true));
-  p.push(...coupler(h, 1, 0.1), ...coupler(h, -1, 0.1));
-  return p;
-})();
+  k.plate(paint, [[-0.09, 0.4], [0.09, 0.4], [0.09, 0.44], [0.065, 0.458], [-0.065, 0.458], [-0.09, 0.44]], 0.19, [H0 + 0.56, 0, 0], Math.PI / 2);
+  for (const x of [-0.045, 0.045]) k.cyl(GRILLE, [H0 + 0.56 + x, 0.458, 0], 0.034, 0.036, 0.007, 14);
+  k.box(DARK, [H0 + 0.71, 0.45, 0], [0.07, 0.034, 0.05]);
+  k.box('#0f1012', [H0 + 0.71, 0.4675, 0], [0.054, 0.002, 0.034]);
+  for (const x of [H0 + 0.02, H1 - 0.03]) for (const s of SIDES) k.box(YELLOW, [x, 0.436, s * 0.062], [0.014, 0.012, 0.004]);
+
+  // Cab: raked front, arched roof with overhang, window bands.
+  k.plate(paint, [[H1, deck], [C1, deck], [C1, 0.365], [C1 - 0.018, 0.492], [H1, 0.492]], CW, [0, 0, 0]);
+  const cx = (H1 + C1) / 2, arch: Array<[number, number]> = [[-0.146, 0.484], [0.146, 0.484], [0.142, 0.498], [0.095, 0.516], [0.04, 0.523], [-0.04, 0.523], [-0.095, 0.516], [-0.142, 0.498]];
+  k.plate(roof, arch, C1 - H1 + 0.036, [cx - 0.002, 0, 0], Math.PI / 2);
+  const lean = Math.atan2(0.018, 0.127);
+  const onFront = (y: number, off: number, z: number): [number, number, number] => [C1 - (y - 0.365) * Math.tan(lean) + off, y, z];
+  for (const s of SIDES) {
+    k.box(DARK, onFront(0.425, 0, s * 0.066), [0.004, 0.086, 0.118], [0, 0, lean]);
+    k.box(GLASS, onFront(0.425, 0.0015, s * 0.066), [0.004, 0.074, 0.106], [0, 0, lean]);
+    k.box(SHINE, onFront(0.425, 0.0035, s * 0.066 + 0.02), [0.002, 0.066, 0.012], [0.4, 0, lean]);
+    k.box(DARK, onFront(0.402, 0.004, s * 0.05), [0.002, 0.004, 0.07], [s * 0.4, 0, lean]);
+    // Rear windows over the walkway, side windows, sunshade, door, mirror.
+    k.box(GLASS, [H1 - 0.001, 0.425, s * 0.116], [0.003, 0.07, 0.026]);
+    const z = s * (CW / 2 + 0.001);
+    k.box(DARK, [cx - 0.01, 0.415, z], [0.15, 0.088, 0.003]);
+    for (const d of [-0.037, 0.037]) {
+      k.box(GLASS, [cx - 0.01 + d, 0.415, z + s * 0.001], [0.066, 0.076, 0.003]);
+      k.box(SHINE, [cx - 0.01 + d, 0.415, z + s * 0.002], [0.009, 0.066, 0.003], [0, 0, -0.35]);
+    }
+    k.box(CREAM, [cx - 0.01, 0.365, z + s * 0.004], [0.14, 0.008, 0.01]);
+    k.box(deep, [cx - 0.01, 0.468, z + s * 0.007], [0.16, 0.004, 0.018], [s * 0.35, 0, 0]);
+    k.box(CREAM, [cx - 0.01, 0.305, z + s * 0.0005], [0.082, 0.04, 0.003]);
+    for (const d of [-0.024, -0.008, 0.008, 0.024]) k.box(deep, [cx - 0.01 + d, 0.305, z + s * 0.002], [0.008, 0.026, 0.003]);
+    k.box(DARK, [C1 - 0.022, 0.425, s * 0.146], [0.005, 0.04, 0.016]);
+  }
+  // Horn cluster, antenna dome, rotating beacon's foot.
+  for (const [dz, l] of [[-0.016, 0.05], [0, 0.066], [0.016, 0.05]]) k.add(new THREE.CylinderGeometry(0.0085, 0.003, l, 8).rotateZ(-Math.PI / 2).translate(cx + 0.03 + l / 2, 0.536, dz), CHROME);
+  k.box(DARK, [cx + 0.03, 0.529, 0], [0.012, 0.012, 0.04]);
+  k.cyl(CREAM, [cx - 0.06, 0.521, 0.05], 0.016, 0.02, 0.014, 10);
+  k.cyl(DARK, [cx - 0.06, 0.521, -0.05], 0.013, 0.014, 0.008, 10);
+
+  // Short nose: raked and rounded, bands wrapping round its front, chevron.
+  k.plate(paint, [[C1, deck], [N1, deck], [N1, 0.262], [N1 - 0.012, 0.296], [N1 - 0.045, 0.326], [N1 - 0.09, 0.342], [C1, 0.352]], NW, [0, 0, 0]);
+  band(C1, N1, NW);
+  k.box(stripe, [N1 + 0.0012, 0.226, 0], [0.003, 0.036, NW + 0.005]);
+  for (const y of [0.204, 0.248]) k.box(CREAM, [N1 + 0.001, y, 0], [0.003, 0.007, NW + 0.004]);
+  k.box(deep, [N1 + 0.001, 0.176, 0.045], [0.002, 0.04, 0.07]);
+  k.box(CHROME, [N1 + 0.003, 0.176, 0.075], [0.003, 0.01, 0.004]);
+  for (const s of SIDES) k.box(GRILLE, [(C1 + N1) / 2 + 0.01, 0.295, s * (NW / 2 + 0.001)], [0.09, 0.04, 0.002]);
+  // Headlights in a housing over the windscreen; number boards beside.
+  k.box(DARK, [C1 + 0.002, 0.489, 0], [0.026, 0.03, 0.08]);
+  for (const s of SIDES) k.box(CREAM, [C1 + 0.004, 0.49, s * 0.082], [0.016, 0.02, 0.058]);
+  for (const s of SIDES) for (const i of [-1, 0, 1]) k.box(DARK, [C1 + 0.0125, 0.49, s * 0.082 + i * 0.013], [0.002, 0.012, 0.006]);
+  k.box(DARK, [H0 - 0.004, 0.385, 0], [0.012, 0.03, 0.07]);
+
+  // Handrails with stanchions, end railings, corner steps.
+  for (const s of SIDES) {
+    const z = s * 0.137, top = 0.262;
+    k.bar(YELLOW, [H0 + 0.01, top, z], [H1 - 0.012, top, z], 0.007);
+    for (let i = 0; i <= 6; i++) k.bar(YELLOW, [H0 + 0.01 + (i * (hl - 0.022)) / 6, deck, z], [H0 + 0.01 + (i * (hl - 0.022)) / 6, top, z], 0.0065);
+    k.bar(YELLOW, [C1 + 0.03, top, z], [N1, top, z], 0.007);
+    for (const x of [C1 + 0.03, N1]) k.bar(YELLOW, [x, deck, z], [x, top, z], 0.0065);
+    for (const e of SIDES) {
+      const x = e * (h - 0.016);
+      k.bar(YELLOW, [x, 0.07, z], [x, top, z], 0.007);
+      k.bar(YELLOW, [x, top, z], [x, top, s * 0.035], 0.007);
+      k.bar(YELLOW, [x, deck, s * 0.035], [x, top, s * 0.035], 0.0065);
+      k.box(DARK, [e * (h - 0.043), 0.085, s * 0.132], [0.05, 0.09, 0.02]);
+      for (let i = 0; i < 3; i++) k.box(CREAM, [e * (h - 0.043), 0.046 + i * 0.034, s * 0.143], [0.046, 0.005, 0.012]);
+    }
+  }
+  // Belly: fuel tank with bevelled sides and filler, air reservoirs, bogies.
+  k.plate(FRAME, [[-0.09, 0.03], [0.09, 0.03], [0.124, 0.058], [0.124, 0.12], [-0.124, 0.12], [-0.124, 0.058]], 0.34, [0, 0, 0], Math.PI / 2);
+  for (const x of [-0.11, 0, 0.11]) k.plate(DARK, [[-0.0915, 0.0285], [0.0915, 0.0285], [0.1265, 0.057], [0.1265, 0.12], [-0.1265, 0.12], [-0.1265, 0.057]], 0.007, [x, 0, 0], Math.PI / 2);
+  for (const s of SIDES) {
+    drumX(k, STEEL, 0.06, 0.11, s * 0.133, 0.012, 0.18, 8);
+    k.box(RED, [-0.07, 0.095, s * 0.126], [0.022, 0.022, 0.005]);
+  }
+  for (const x of [-LOCO_BOGIE, LOCO_BOGIE]) bogie(k, x, [-0.1, 0, 0.1], 0.043);
+
+  k.as('glow', () => {
+    for (const s of SIDES) {
+      drumX(k, LAMP, C1 + 0.0155, 0.489, s * 0.018, 0.0125, 0.003, 12);
+      drumX(k, LAMP, h + 0.001, 0.165, s * 0.1, 0.011, 0.006, 10); // ditch lights
+      drumX(k, LAMP, H0 - 0.011, 0.385, s * 0.017, 0.011, 0.003, 10);
+      k.box(RED, [H0 - 0.001, 0.3, s * 0.07], [0.003, 0.016, 0.016]);
+    }
+    k.cyl('#ffa52e', [cx - 0.06, 0.529, -0.05], 0.009, 0.011, 0.016, 10);
+  });
+  return k;
+}
 
 // ---------------------------------------------------------------- wagons
 
-/** Open hopper: tapering ends, ribbed X-braced side panels, a top rim. */
-const HOPPER: Part[] = (() => {
-  const L = CAR_LEN;
-  const t = L / 2 - 0.03; // top half-length
-  const b = 0.36; // bottom half-length
-  const top = 0.4;
-  const p: Part[] = [
-    ...underframe(L),
-    profile('paint', [[-t, top], [t, top], [t, 0.27], [b, 0.15], [-b, 0.15], [-t, 0.27]], 0.26),
-    box(DARK, [0, top - 0.004, 0], [2 * t - 0.03, 0.006, 0.24]), // the open top (inside)
-    // Discharge gates under the body
-    box(DARK, [-0.17, 0.13, 0], [0.12, 0.05, 0.16]),
-    box(DARK, [0.17, 0.13, 0], [0.12, 0.05, 0.16]),
-  ];
-  // Rim round the top
-  for (const z of [-0.132, 0.132]) p.push(box(FRAME, [0, top + 0.005, z], [2 * t + 0.01, 0.014, 0.012]));
-  for (const x of [-t, t]) p.push(box(FRAME, [x, top + 0.005, 0], [0.012, 0.014, 0.27]));
-  // Side posts and X braces in each panel, end corner posts
-  const posts = [-t, -0.27, 0, 0.27, t];
-  for (const z of [-0.1315, 0.1315]) {
-    for (const x of posts) p.push(box(FRAME, [x, 0.33, z], [0.016, 0.14, 0.005]));
-    for (let k = 0; k < posts.length - 1; k++) {
-      const cx = (posts[k] + posts[k + 1]) / 2;
-      const w = posts[k + 1] - posts[k];
-      const ang = Math.atan2(0.12, w);
-      const len = Math.hypot(w, 0.12);
-      p.push(box(FRAME, [cx, 0.33, z], [len, 0.01, 0.004], [0, 0, ang]));
-      p.push(box(FRAME, [cx, 0.33, z], [len, 0.01, 0.004], [0, 0, -ang]));
-    }
-    p.push(box(FRAME, [0, 0.265, z], [2 * t, 0.012, 0.005])); // belt rail
+/** Open hopper (coal): raked ends, ribbed sides, three discharge chutes. */
+const HOP = { t: CAR_LEN / 2 - 0.03, b: 0.33, y0: 0.15, ym: 0.215, y1: 0.4, W: 0.268 };
+function hopperKit(stripe: string): Kit {
+  const k = new Kit();
+  k.slot = 'metal';
+  const paint = '#96503a', deep = shade(paint, 0.62);
+  const { t, b, y0, ym, y1, W } = HOP;
+  underframe(k, 0.12, deep);
+  // Body: two sides, sloping ends and floor inside (open top).
+  for (const s of SIDES) k.plate(paint, [[-t, ym + 0.03], [-b, y0], [b, y0], [t, ym + 0.03], [t, y1], [-t, y1]], 0.008, [0, 0, s * (W / 2 - 0.004)]);
+  for (const e of SIDES) {
+    k.bar(paint, [e * t, ym + 0.026, 0], [e * b, y0, 0], W - 0.012, 0.008);
+    k.box(paint, [e * (t - 0.003), (ym + 0.03 + y1) / 2, 0], [0.007, y1 - ym - 0.03, W - 0.006]);
+    // End posts, slope braces, brake wheel.
+    for (const z of [-0.075, 0, 0.075]) k.box(deep, [e * (t + 0.003), (ym + y1) / 2 + 0.014, z], [0.008, y1 - ym - 0.03, 0.014]);
+    for (const s of SIDES) k.bar(FRAME, [e * (t - 0.006), 0.13, s * 0.11], [e * (t - 0.006), ym + 0.035, s * 0.11], 0.014);
+    for (const s of SIDES) ladder(k, e * (t - 0.036), s * (W / 2 + 0.0085), 0.13, y1 - 0.01, CHROME);
   }
-  p.push(...rust([[-0.3, 0.3, 0.06, 0.05], [0.2, 0.36, 0.05, 0.03]], 0.134));
-  // Tail lights
-  p.push(box(RED, [-(L / 2 - 0.035), 0.3, 0.1], [0.004, 0.02, 0.02]));
-  p.push(box(RED, [-(L / 2 - 0.035), 0.3, -0.1], [0.004, 0.02, 0.02]));
-  return p;
-})();
-
-/** Ore heap: a mound of lumpy rocks above the rim. */
-const ORE_LOAD: Part[] = (() => {
-  const p: Part[] = [box('load', [0, 0.405, 0], [CAR_LEN - 0.1, 0.02, 0.24])];
-  let seed = 11;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 34; i++) {
-    const x = (rnd() - 0.5) * (CAR_LEN - 0.18);
-    const z = (rnd() - 0.5) * 0.19;
-    const mound = 1 - Math.abs(x) / (CAR_LEN / 2); // higher in the middle
-    const r = 0.03 + rnd() * 0.028;
-    p.push({ mat: 'load', shape: 'rock', pos: [x, 0.41 + mound * 0.035 + rnd() * 0.012, z], size: [r * 1.2, r * 0.9, r], rot: [rnd() * 3, rnd() * 3, rnd() * 3] });
-  }
-  return p;
-})();
-
-/** Tank car: rounded barrel on saddles, bands, top platform with railing. */
-const TANK: Part[] = (() => {
-  const L = CAR_LEN;
-  const half = L / 2 - 0.12;
-  const y = 0.255;
-  const r = 0.12;
-  const p: Part[] = [
-    ...underframe(L),
-    box(STEEL, [0, 0.122, 0], [L - 0.06, 0.008, 0.25]), // running board
-    cyl('paint', 'x', [0, y, 0], r, 2 * half, 16),
-    ball('paint', [half, y, 0], [0.07, r, r], 16),
-    ball('paint', [-half, y, 0], [0.07, r, r], 16),
-    // Saddles
-    box(DARK, [-0.34, 0.15, 0], [0.05, 0.06, 0.2]),
-    box(DARK, [0.34, 0.15, 0], [0.05, 0.06, 0.2]),
-    // Dome, hatch and the top platform with railing
-    cyl(DARK, 'y', [0, y + r + 0.012, 0], 0.04, 0.03, 12),
-    box(STEEL, [0, y + r + 0.004, 0], [0.24, 0.008, 0.16]),
-    // Discharge pipe + valve underneath
-    cyl(DARK, 'z', [0, 0.14, 0], 0.012, 0.22, 8),
-    cyl(RED, 'y', [0, 0.15, 0.09], 0.012, 0.012, 8),
-  ];
-  for (const x of [-0.42, -0.14, 0.14, 0.42]) p.push(cyl(DARK, 'x', [x, y, 0], r + 0.003, 0.012, 16)); // bands
-  for (const s of [-1, 1]) {
-    p.push(box(STEEL, [0, y + r + 0.05, s * 0.08], [0.24, 0.006, 0.006]));
-    for (const x of [-0.115, 0, 0.115]) p.push(box(STEEL, [x, y + r + 0.027, s * 0.08], [0.006, 0.045, 0.006]));
-    // Ladders down both sides
-    for (const dz of [0.0, 0.035]) p.push(box(STEEL, [0.04 + dz, 0.25, s * (r + 0.008)], [0.004, 0.22, 0.004]));
-    for (let k = 0; k < 6; k++) p.push(box(STEEL, [0.058, 0.16 + k * 0.035, s * (r + 0.008)], [0.035, 0.004, 0.004]));
-    // Hazard plates + stencil panels
-    p.push(box(RED, [half - 0.06, y + 0.02, s * (r - 0.004)], [0.035, 0.025, 0.004], [s * 0.2, 0, 0]));
-    p.push(box('#e8e4d8', [-0.25, y - 0.03, s * (r - 0.003)], [0.08, 0.035, 0.004], [s * 0.25, 0, 0]));
-  }
-  // Hazard stripes on the end beams
-  for (const e of [-1, 1])
-    for (let k = -2; k <= 2; k++) p.push(box(k % 2 ? YELLOW : DARK, [e * (L / 2 - 0.035), 0.1, k * 0.045], [0.004, 0.035, 0.045]));
-  return p;
-})();
-
-/** Boxcar: ribbed sides, arched roof, sliding door, end ladders. */
-const BOX_CAR: Part[] = (() => {
-  const L = CAR_LEN;
-  const top = 0.42;
-  const base = 0.13;
-  const p: Part[] = [
-    ...underframe(L),
-    box('paint', [0, (top + base) / 2, 0], [L - 0.06, top - base, 0.27]),
-    // Arched roof: a flattened cylinder along the car, roof walk boards
-    { mat: 'paint', shape: 'cylX', pos: [0, top, 0], size: [0.04, L - 0.05, 0.14], seg: 16 },
-    box(DARK, [-0.25, top + 0.04, 0], [0.18, 0.006, 0.03]),
-    box(DARK, [0.25, top + 0.04, 0], [0.18, 0.006, 0.03]),
-  ];
-  for (const s of [-1, 1]) {
-    const z = s * 0.136;
-    // Vertical ribs and a belt rail
-    for (let x = -L / 2 + 0.07; x < L / 2 - 0.04; x += 0.085) {
-      if (Math.abs(x - 0.05) < 0.14) continue; // the door
-      p.push(box('paintDark', [x, (top + base) / 2, z], [0.014, top - base, 0.005]));
+  k.box(deep, [0, y1 - 0.035, 0], [t * 2 - 0.02, 0.004, W - 0.02]); // the hold, seen empty
+  k.box(shade(paint, 0.4), [0, y1 - 0.0325, 0], [t * 1.3, 0.003, W - 0.05]);
+  for (const s of SIDES) {
+    const z = s * (W / 2 + 0.003);
+    for (let i = 0; i <= 8; i++) {
+      const x = -0.44 + i * 0.11;
+      const foot = Math.abs(x) <= b ? y0 : y0 + ((Math.abs(x) - b) / (t - b)) * (ym + 0.03 - y0);
+      k.box(deep, [x, (foot + y1) / 2, z], [0.012, y1 - foot, 0.008]);
     }
-    p.push(box('paintDark', [0, 0.27, z], [L - 0.07, 0.01, 0.005]));
-    // Sliding door with frame and track
-    p.push(box('paintDark', [0.05, 0.265, s * 0.1375], [0.26, 0.25, 0.004]));
-    for (const dx of [-0.13, 0.13]) p.push(box(FRAME, [0.05 + dx, 0.265, s * 0.139], [0.012, 0.26, 0.005]));
-    p.push(box(FRAME, [0.05, top - 0.01, s * 0.139], [0.3, 0.012, 0.006]));
-    p.push(box(FRAME, [0.05, base + 0.01, s * 0.139], [0.3, 0.012, 0.006]));
-    // Corner ladders
-    for (const e of [-1, 1]) {
-      const lx = e * (L / 2 - 0.07);
-      for (let k = 0; k < 5; k++) p.push(box(STEEL, [lx, 0.17 + k * 0.05, s * 0.14], [0.04, 0.005, 0.005]));
-      p.push(box(YELLOW, [e * (L / 2 - 0.03), 0.3, s * 0.125], [0.004, 0.06, 0.005])); // grab iron
+    // The line's band on a cream field, rims.
+    k.box(CREAM, [0, 0.322, s * (W / 2 + 0.0055)], [0.42, 0.058, 0.004]);
+    k.box(stripe, [0, 0.322, s * (W / 2 + 0.007)], [0.41, 0.046, 0.003]);
+    for (let i = 0; i < 5; i++) k.box(CREAM, [-0.06 + i * 0.03, 0.322, s * (W / 2 + 0.0085)], [0.016, 0.02, 0.002]);
+    k.box(deep, [0, y1 + 0.003, z - s * 0.003], [2 * t + 0.01, 0.014, 0.016]);
+  }
+  for (const e of SIDES) k.box(deep, [e * t, y1 + 0.003, 0], [0.016, 0.014, W + 0.006]);
+  // Chutes with gates between the bogies.
+  for (const x of [-0.17, 0, 0.17]) {
+    k.plate(deep, [[-0.07, 0.155], [0.07, 0.155], [0.036, 0.075], [-0.036, 0.075]], 0.16, [x, 0, 0]);
+    k.box(STEEL, [x, 0.073, 0], [0.076, 0.008, 0.172]);
+    for (const s of SIDES) drumZ(k, YELLOW, x + 0.028, 0.095, s * 0.086, 0.011, 0.006, 8);
+  }
+  return k;
+}
+function hopperLoad(): Kit {
+  const k = new Kit();
+  coalHeap(k, 0, HOP.y1 - 0.006, HOP.t * 2 - 0.02, HOP.W - 0.02, 0.062);
+  return k;
+}
+
+/** Tank car (oil, petrol): barrel on saddles, manway with a railed platform. */
+function tankKit(stripe: string): Kit {
+  const k = new Kit();
+  k.slot = 'metal';
+  const paint = '#cdd0d0', half = CAR_LEN / 2 - 0.1, y = 0.262, r = 0.122;
+  underframe(k, 0.12);
+  for (const s of SIDES) k.box(STEEL, [0, 0.126, s * 0.115], [CAR_LEN - 0.06, 0.005, 0.04]);
+  const drum = (color: string, x: number, len: number, R: number) => k.add(new THREE.CylinderGeometry(R, R, len, 26, 1, true).rotateZ(Math.PI / 2).translate(x, y, 0), color);
+  drum(paint, 0, half * 2, r);
+  for (const e of SIDES) {
+    k.add(new THREE.SphereGeometry(1, 26, 7, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ((-e * Math.PI) / 2).scale(0.05, r, r).translate(e * half, y, 0), shade(paint, 0.9));
+    drum(STEEL, e * half, 0.008, r + 0.002);
+    // Saddles, end railing.
+    k.plate(FRAME, [[-0.105, 0.12], [0.105, 0.12], [0.115, 0.2], [0.07, 0.165], [0, 0.15], [-0.07, 0.165], [-0.115, 0.2]], 0.05, [e * 0.36, 0, 0], Math.PI / 2);
+    drum(FRAME, e * 0.36, 0.016, r + 0.003);
+    for (const s of SIDES) k.bar(YELLOW, [e * (CAR_LEN / 2 - 0.03), 0.12, s * 0.12], [e * (CAR_LEN / 2 - 0.03), 0.215, s * 0.12], 0.006);
+    k.bar(YELLOW, [e * (CAR_LEN / 2 - 0.03), 0.215, -0.12], [e * (CAR_LEN / 2 - 0.03), 0.215, 0.12], 0.006);
+  }
+  // The line's colour: a wide belt round the middle, cream edges, drop badges.
+  drum(stripe, 0, 0.21, r + 0.0015);
+  for (const x of [-0.11, 0.11]) drum(CREAM, x, 0.012, r + 0.002);
+  const drop: Array<[number, number]> = [[0, 0.03]];
+  for (let i = 0; i <= 8; i++) {
+    const a = 0.5 - (i / 8) * (Math.PI + 1);
+    drop.push([Math.cos(a) * 0.0175, -0.008 + Math.sin(a) * 0.0175]);
+  }
+  for (const s of SIDES) {
+    drumZ(k, CREAM, 0.055, y, s * (r + 0.001), 0.036, 0.008, 20);
+    k.plate(DARK, drop, 0.003, [0.055, y - 0.001, s * (r + 0.0065)]);
+    ladder(k, -0.045, s * (r + 0.011), 0.128, y + r + 0.012);
+    k.box('#e8762b', [half - 0.075, y + 0.01, s * (r + 0.001)], [0.044, 0.032, 0.004]);
+    k.box(DARK, [half - 0.075, y + 0.01, s * (r + 0.0025)], [0.044, 0.003, 0.002]);
+    for (const [w, dy] of [[0.1, 0.03], [0.07, 0.014], [0.085, -0.002]]) k.box('#5b6066', [-0.27, y + dy, s * (r - 0.0015 + 0.0005)], [w, 0.006, 0.006]);
+    // Platform rail.
+    const z = s * 0.078, ty = y + r + 0.006;
+    k.bar(YELLOW, [-0.12, ty + 0.044, z], [0.12, ty + 0.044, z], 0.0055);
+    for (const x of [-0.12, 0, 0.12]) k.bar(YELLOW, [x, ty, z], [x, ty + 0.044, z], 0.0055);
+  }
+  k.box(FRAME, [0, y + r + 0.005, 0], [0.25, 0.006, 0.164]);
+  k.cyl(paint, [0, y + r, 0], 0.042, 0.045, 0.03, 16);
+  k.cyl(STEEL, [0, y + r + 0.03, 0], 0.036, 0.046, 0.006, 16);
+  k.cyl(RED, [0.078, y + r, 0.02], 0.011, 0.013, 0.03, 8);
+  k.cyl(STEEL, [-0.078, y + r, -0.02], 0.014, 0.016, 0.022, 8);
+  // Bottom outlet.
+  k.cyl(DARK, [0, 0.08, 0], 0.02, 0.014, 0.07, 10);
+  return k;
+}
+
+/** Boxcar (goods): corrugated sides, sliding door, arched roof, parcel badge. */
+function boxKit(stripe: string): Kit {
+  const k = new Kit();
+  k.slot = 'metal';
+  const paint = '#c98a3c', deep = shade(paint, 0.66), roof = '#a9adb0';
+  const L = CAR_LEN - 0.05, y0 = 0.13, y1 = 0.42, W = 0.262;
+  underframe(k, 0.12);
+  k.box(shade(paint, 0.9), [0, (y0 + y1) / 2, 0], [L, y1 - y0, W]);
+  k.plate(roof, [[-W / 2 - 0.007, y1 - 0.006], [W / 2 + 0.007, y1 - 0.006], [W / 2 + 0.005, y1 + 0.006], [0.09, y1 + 0.026], [0.03, y1 + 0.037], [-0.03, y1 + 0.037], [-0.09, y1 + 0.026], [-W / 2 - 0.005, y1 + 0.006]], L + 0.012, [0, 0, 0], Math.PI / 2);
+  for (let i = 0; i < 10; i++) {
+    const x = -L / 2 + 0.03 + (i * (L - 0.06)) / 9;
+    k.plate(shade(roof, 0.75), [[-W / 2 - 0.007, y1 + 0.006], [-0.09, y1 + 0.026], [-0.03, y1 + 0.037], [0.03, y1 + 0.037], [0.09, y1 + 0.026], [W / 2 + 0.007, y1 + 0.006], [0.09, y1 + 0.029], [0.03, y1 + 0.041], [-0.03, y1 + 0.041], [-0.09, y1 + 0.029]], 0.007, [x, 0, 0], Math.PI / 2);
+  }
+  k.box(FRAME, [0, y1 + 0.043, 0], [L - 0.04, 0.005, 0.034]);
+  const D = 0.15; // half the door's width
+  for (const s of SIDES) {
+    const z = s * (W / 2);
+    for (const e of SIDES)
+      for (let i = 0; i < 9; i++) k.box(paint, [e * (D + 0.028 + i * 0.043), (y0 + y1) / 2, z], [0.023, y1 - y0 - 0.03, 0.01]);
+    for (const y of [y0 + 0.007, y1 - 0.01]) k.box(deep, [0, y, z + s * 0.002], [L, 0.014, 0.012]);
+    // Door on its rails, two leaves with bracing and handles.
+    k.box(CREAM, [0, (y0 + y1) / 2, z + s * 0.004], [D * 2, y1 - y0 - 0.034, 0.008]);
+    k.box(stripe, [0, (y0 + y1) / 2, z + s * 0.0065], [D * 2 - 0.016, y1 - y0 - 0.05, 0.006]);
+    k.box(CREAM, [0, (y0 + y1) / 2, z + s * 0.009], [0.005, y1 - y0 - 0.05, 0.003]);
+    for (const x of [-0.016, 0.016]) k.box(CHROME, [x, 0.245, z + s * 0.011], [0.006, 0.05, 0.004]);
+    // Parcel badge across the door.
+    k.box(CREAM, [0, 0.32, z + s * 0.01], [0.082, 0.072, 0.004]);
+    k.box(paint, [0, 0.32, z + s * 0.012], [0.066, 0.056, 0.003]);
+    k.box(CREAM, [0, 0.32, z + s * 0.0135], [0.011, 0.056, 0.002]);
+    k.box(CREAM, [0, 0.33, z + s * 0.0135], [0.066, 0.009, 0.002]);
+    k.box(FRAME, [0.08, y1 - 0.014, z + s * 0.011], [0.48, 0.007, 0.007]);
+    k.box(FRAME, [0.08, y0 + 0.012, z + s * 0.011], [0.48, 0.007, 0.007]);
+    for (const e of SIDES) ladder(k, e * (L / 2 - 0.026), z + s * 0.011, 0.12, e < 0 ? y1 : 0.25, CHROME);
+  }
+  for (const e of SIDES) {
+    // Ribbed ends, corner posts, brake wheel.
+    for (let i = 0; i < 6; i++) k.box(paint, [e * (L / 2 + 0.002), y0 + 0.03 + i * 0.046, 0], [0.012, 0.024, W - 0.03]);
+    for (const s of SIDES) k.box(deep, [e * (L / 2), (y0 + y1) / 2, s * (W / 2 - 0.004)], [0.012, y1 - y0, 0.014]);
+    drumX(k, YELLOW, e * (L / 2 + 0.012), 0.33, -0.07, 0.024, 0.004, 12);
+    drumX(k, deep, e * (L / 2 + 0.0135), 0.33, -0.07, 0.015, 0.004, 10);
+  }
+  return k;
+}
+
+/** Stake flat car (planks): boarded deck, fish-bellied sills in the line's colour. */
+const FLAT_Y = 0.146;
+function flatKit(stripe: string): Kit {
+  const k = new Kit();
+  k.slot = 'metal';
+  const L = CAR_LEN - 0.05;
+  underframe(k, 0.125);
+  for (let i = 0; i < 20; i++) k.box(i % 2 ? WOOD : shade(WOOD, 0.8 + rnd(i) * 0.12), [-L / 2 + ((i + 0.5) * L) / 20, FLAT_Y - 0.007, 0], [L / 20 - 0.003, 0.014, 0.262]);
+  for (const s of SIDES) {
+    k.plate(stripe, [[-L / 2, 0.15], [-L / 2, 0.122], [-0.3, 0.122], [-0.2, 0.094], [0.2, 0.094], [0.3, 0.122], [L / 2, 0.122], [L / 2, 0.15]], 0.01, [0, 0, s * 0.137]);
+    k.box(CREAM, [0, 0.145, s * 0.1425], [L, 0.006, 0.002]);
+    for (let i = 0; i < 6; i++) k.box(CREAM, [-0.05 + i * 0.02, 0.115, s * 0.1425], [0.01, 0.015, 0.002]);
+    for (const x of [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5]) {
+      k.box(DARK, [x, 0.137, s * 0.142], [0.026, 0.022, 0.012]);
+      k.box(YELLOW, [x, 0.25, s * 0.138], [0.014, 0.21, 0.011]);
+      k.box(CHROME, [x, 0.357, s * 0.138], [0.017, 0.006, 0.014]);
     }
   }
-  // End posts, tail lights
-  for (const e of [-1, 1]) for (const z of [-0.09, 0, 0.09]) p.push(box('paintDark', [e * (L / 2 - 0.028), (top + base) / 2, z], [0.006, top - base, 0.014]));
-  p.push(box(RED, [-(L / 2 - 0.025), 0.17, 0.1], [0.006, 0.022, 0.02]));
-  p.push(box(RED, [-(L / 2 - 0.025), 0.17, -0.1], [0.006, 0.022, 0.02]));
-  return p;
-})();
-
-/** Stake flat car: a deck with tall stakes. */
-const FLAT: Part[] = (() => {
-  const L = CAR_LEN;
-  const p: Part[] = [...underframe(L, 0.13), box(FRAME, [0, 0.137, 0], [L - 0.04, 0.02, 0.28])];
-  // Side sills (slightly deeper in the middle)
-  for (const z of [-0.138, 0.138]) p.push(profile(FRAME, [[-L / 2 + 0.03, 0.15], [L / 2 - 0.03, 0.15], [L / 2 - 0.03, 0.125], [0.3, 0.1], [-0.3, 0.1], [-L / 2 + 0.03, 0.125]], 0.012, [0, 0, z]));
-  // Tall stakes
-  for (const z of [-0.132, 0.132]) for (let k = -3; k <= 3; k++) p.push(box(DARK, [k * 0.16, 0.24, z], [0.016, 0.2, 0.016]));
-  return p;
-})();
-
-/** Logs (rear half, a pyramid with chains) + plank bundles (front half, strapped). */
-const LOGS_LOAD: Part[] = (() => {
-  const p: Part[] = [];
-  const rows: Array<[number, number]> = [
-    [0.175, 4],
-    [0.228, 4],
-    [0.281, 3],
-  ];
-  for (const [y, n] of rows)
-    for (let k = 0; k < n; k++) {
-      const z = (k - (n - 1) / 2) * 0.056;
-      const len = 0.5 + ((k * 7 + y * 100) % 3) * 0.015;
-      p.push(cyl('load', 'x', [-0.26, y, z], 0.028, len, 9));
-      p.push(cyl('#dcbf8f', 'x', [-0.26 + len / 2 + 0.001, y, z], 0.024, 0.003, 9));
-      p.push(cyl('#dcbf8f', 'x', [-0.26 - len / 2 - 0.001, y, z], 0.024, 0.003, 9));
-    }
-  // Chains over the logs
-  for (const x of [-0.4, -0.12]) p.push(box(DARK, [x, 0.23, 0], [0.006, 0.16, 0.24]));
-  return p;
-})();
-const PLANK_LOAD: Part[] = (() => {
-  const p: Part[] = [];
-  for (const x of [0.15, 0.39])
-    for (const z of [-0.06, 0.06])
-      for (const y of [0.195, 0.29]) {
-        p.push(box('#e3b46c', [x, y, z], [0.22, 0.09, 0.105]));
-        // Plank seams on the bundle's end and the straps
-        for (let k = -2; k <= 2; k++) p.push(box('#c9964f', [x + 0.111, y + k * 0.018, z], [0.002, 0.003, 0.1]));
-        p.push(box(DARK, [x - 0.06, y, z], [0.008, 0.092, 0.107]));
-        p.push(box(DARK, [x + 0.06, y, z], [0.008, 0.092, 0.107]));
+  // Bulkheads.
+  for (const e of SIDES) {
+    for (const z of [-0.12, -0.04, 0.04, 0.12]) k.box(FRAME, [e * (L / 2 - 0.008), 0.25, z], [0.014, 0.21, 0.014]);
+    for (let i = 0; i < 5; i++) k.box(shade(WOOD, 0.9), [e * (L / 2 - 0.017), 0.175 + i * 0.038, 0], [0.008, 0.03, 0.25]);
+    k.box(FRAME, [e * (L / 2 - 0.01), 0.36, 0], [0.018, 0.01, 0.258]);
+  }
+  return k;
+}
+/** The flat car's load: strapped bundles of planks. */
+function plankLoad(): Kit {
+  const k = new Kit();
+  const y0 = FLAT_Y, len = 0.325;
+  for (const cx of [-0.345, 0, 0.345])
+    for (const [layer, n] of [[0, 5], [1, 4]]) {
+      const b = y0 + layer * 0.112;
+      for (const d of [-0.11, 0.11]) k.box('#7d5634', [cx + d, b + 0.006, 0], [0.014, 0.012, 0.25]);
+      for (let l = 0; l < n; l++)
+        for (let i = 0; i < 7; i++) {
+          const r = rnd(l * 7 + i + cx * 50 + layer * 31);
+          k.box(r > 0.5 ? '#dcae72' : '#cc9a5c', [cx + (r - 0.5) * 0.012, b + 0.022 + l * 0.02, (i - 3) * 0.035], [len, 0.017, 0.0325]);
+        }
+      for (const d of [-0.085, 0.085]) {
+        k.box(DARK, [cx + d, b + 0.012 + n * 0.01, 0], [0.008, n * 0.02 + 0.003, 0.249]);
       }
-  return p;
-})();
-
-const GEO = {
-  loco: buildParts(LOCO),
-  hopper: buildParts(HOPPER),
-  tank: buildParts(TANK),
-  box: buildParts(BOX_CAR),
-  flat: buildParts(FLAT),
-  ore: buildParts(ORE_LOAD),
-  logs: buildParts([...LOGS_LOAD, ...PLANK_LOAD]),
-};
-
-const WAGON_PAINT: Record<WagonKind, string> = { hopper: '#6a5242', tank: '#5f6b74', box: '#6e655c', flat: FRAME };
-const LOAD_COLOR = { ore: '#2a2622', logs: '#b88a54' };
-
-/** `color` darkened (for seams, doors, the cab roof). */
-function darker(color: string, k = 0.72): string {
-  return '#' + new THREE.Color(color).multiplyScalar(k).getHexString();
+    }
+  return k;
 }
 
-function Meshes({ geo, mats }: { geo: Record<string, THREE.BufferGeometry>; mats: Record<string, THREE.Material> }) {
-  return (
-    <>
-      {Object.entries(geo).map(([k, g]) => (
-        <mesh key={k} geometry={g} material={mats[k] ?? FIXED_MAT} castShadow={k !== 'stripe'} />
-      ))}
-    </>
-  );
+// ---------------------------------------------------------------- caches + components
+
+const cache = new Map<string, Geoms>();
+function cached(key: string, make: () => Kit): Geoms {
+  let g = cache.get(key);
+  if (!g) cache.set(key, (g = make().build()));
+  return g;
 }
+const WAGON_KIT: Record<WagonKind, (stripe: string) => Kit> = { hopper: hopperKit, tank: tankKit, box: boxKit, flat: flatKit };
+
+/** Contact shadows on the track bed (a moving train can't cast into the baked shadow map). */
+const LOCO_SHADOW = contactShadow(-LOCO_LEN / 2, LOCO_LEN / 2, 0.15, -0.026);
+const WAGON_SHADOW = contactShadow(-CAR_LEN / 2, CAR_LEN / 2, 0.14, -0.026);
 
 /** The locomotive (origin: centre at rail-top height, +X forward). */
 export const Locomotive = forwardRef<THREE.Group, { color: string; stripe: string }>(function Locomotive({ color, stripe }, ref) {
-  const mats = useMemo(
-    () => ({ paint: paintMat(color, 0.7), paintDark: paintMat(darker(color), 0.7), stripe: paintMat(stripe, 0.5) }),
-    [color, stripe],
-  );
   return (
     <group ref={ref} rotation-order="YZX">
-      <Meshes geo={GEO.loco} mats={mats} />
+      <Parts g={cached(`loco|${color}|${stripe}`, () => locoKit(color, stripe))} cast={false} />
+      <mesh geometry={LOCO_SHADOW} material={SHADOW_MAT} />
     </group>
   );
 });
 
-/** A freight wagon; `loaded` shows its cargo. */
-export const Wagon = forwardRef<THREE.Group, { kind: WagonKind; loaded?: boolean }>(function Wagon({ kind, loaded = true }, ref) {
-  const mats = useMemo(() => ({ paint: paintMat(WAGON_PAINT[kind], 0.85), paintDark: paintMat(darker(WAGON_PAINT[kind], 0.82), 0.85) }), [kind]);
-  const load = kind === 'hopper' ? GEO.ore : kind === 'flat' ? GEO.logs : null;
-  const loadMats = useMemo(() => ({ load: paintMat(kind === 'hopper' ? LOAD_COLOR.ore : LOAD_COLOR.logs, 0.9) }), [kind]);
+/** A freight wagon; `loaded` shows its cargo, `stripe` is the line's colour. */
+export const Wagon = forwardRef<THREE.Group, { kind: WagonKind; loaded?: boolean; stripe?: string }>(function Wagon({ kind, loaded = true, stripe = '#4f7f9c' }, ref) {
   return (
     <group ref={ref} rotation-order="YZX">
-      <Meshes geo={GEO[kind]} mats={mats} />
-      {loaded && load && <Meshes geo={load} mats={loadMats} />}
+      <Parts g={cached(`${kind}|${stripe}`, () => WAGON_KIT[kind](stripe))} cast={false} />
+      {loaded && kind === 'hopper' && <Parts g={cached('load|hopper', hopperLoad)} cast={false} />}
+      {loaded && kind === 'flat' && <Parts g={cached('load|flat', plankLoad)} cast={false} />}
+      <mesh geometry={WAGON_SHADOW} material={SHADOW_MAT} />
     </group>
   );
 });
@@ -450,7 +527,7 @@ export function LocoPreview() {
         <Locomotive color={LOCO_COLORS[0]} stripe="#e74c3c" />
       </group>
       <group position={[0.3 - (LOCO_LEN + CAR_LEN) / 2 - CAR_GAP, 0, 0]}>
-        <Wagon kind="hopper" />
+        <Wagon kind="hopper" stripe="#e74c3c" />
       </group>
     </group>
   );
@@ -461,11 +538,11 @@ export function WagonsPreview() {
     <group scale={2.4} position={[0, 0.105 * 2.4, 0]}>
       <PreviewTrack len={3.7} />
       <group position={[step, 0, 0]}>
-        <Wagon kind="tank" />
+        <Wagon kind="tank" stripe="#3498db" />
       </group>
-      <Wagon kind="box" />
+      <Wagon kind="box" stripe="#f1c40f" />
       <group position={[-step, 0, 0]}>
-        <Wagon kind="flat" />
+        <Wagon kind="flat" stripe="#2ecc71" />
       </group>
     </group>
   );
@@ -487,17 +564,17 @@ export function TrainPreview() {
             <Locomotive color={LOCO_COLORS[0]} stripe="#e74c3c" />
           </group>
           <group position={[0.62 - (LOCO_LEN + CAR_LEN) / 2 - CAR_GAP, 0, 0]}>
-            <Wagon kind="hopper" />
+            <Wagon kind="hopper" stripe="#e74c3c" />
           </group>
         </group>
         <group position={[-0.55, 0, 0.32]}>
           <PreviewTrack len={3.8} />
           <group position={[step, 0, 0]}>
-            <Wagon kind="tank" />
+            <Wagon kind="tank" stripe="#3498db" />
           </group>
-          <Wagon kind="box" />
+          <Wagon kind="box" stripe="#f1c40f" />
           <group position={[-step, 0, 0]}>
-            <Wagon kind="flat" />
+            <Wagon kind="flat" stripe="#2ecc71" />
           </group>
         </group>
       </group>

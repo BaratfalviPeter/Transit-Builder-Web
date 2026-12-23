@@ -26,11 +26,12 @@ import { LumberMillModel } from '../render/LumberMillModel';
 import { PowerPlantModel } from '../render/PowerPlantModel';
 import { CoalPlantModel } from '../render/CoalPlantModel';
 import { FactoryModel } from '../render/FactoryModel';
+import { GoodsFactoryModel } from '../render/GoodsFactoryModel';
 import { OilRigModel } from '../render/OilRigModel';
 import { OilDepotMaxPreview, OilDepotMinPreview, OilDepotMixPreview, OilDepotModel, RefineryMaxPreview, RefineryPreview } from '../render/OilDepotModel';
 import { StationModel } from '../render/StationModel';
 import { TruckStopModel } from '../render/TruckStopModel';
-import { TankerPreview, TruckPreview } from '../render/TruckModel';
+import { TankerPreview, TruckClosePreview, TruckPreview } from '../render/TruckModel';
 import { LocoPreview, TrainPreview, WagonsPreview } from '../render/TrainModel';
 import { DepotPreview } from '../render/DepotModel';
 import { CrossingPreview } from '../render/LevelCrossings';
@@ -47,7 +48,11 @@ type V3 = [number, number, number];
  * open water around it instead of a lawn. `zoom`: camera distance factor for
  * tall models.
  */
-export const VIEWER_MODELS: Array<{
+export /** The stops half full (their goods show). */
+const StationPreview = ({ phase }: { phase?: number }) => <StationModel phase={phase} fill={0.6} />;
+const TruckStopPreview = ({ phase }: { phase?: number }) => <TruckStopModel phase={phase} fill={0.6} />;
+
+const VIEWER_MODELS: Array<{
   id: string;
   label: string;
   Comp: ComponentType<{ phase?: number }>;
@@ -62,7 +67,8 @@ export const VIEWER_MODELS: Array<{
   { id: 'LumberMillModel', label: 'Fatelep', Comp: LumberMillModel },
   { id: 'CoalPlantModel', label: 'Erőmű', Comp: CoalPlantModel },
   { id: 'PowerPlantModel', label: 'Erőmű (régi)', Comp: PowerPlantModel },
-  { id: 'FactoryModel', label: 'Gyár', Comp: FactoryModel },
+  { id: 'GoodsFactoryModel', label: 'Gyár', Comp: GoodsFactoryModel },
+  { id: 'FactoryModel', label: 'Gyár (régi)', Comp: FactoryModel },
   { id: 'OilRigModel', label: 'Olajfúró', Comp: OilRigModel, water: true, zoom: 1.2, lookY: 0.9 },
   { id: 'OilDepotModel', label: 'Olajdepó (2 kamion, 1 vágány)', Comp: OilDepotModel },
   { id: 'OilDepotMin', label: 'Olajdepó (1 kamion, 1 vágány)', Comp: OilDepotMinPreview },
@@ -70,9 +76,10 @@ export const VIEWER_MODELS: Array<{
   { id: 'OilDepotMax', label: 'Olajdepó (5 kamion, 3 vágány)', Comp: OilDepotMaxPreview, zoom: 1.6 },
   { id: 'Refinery', label: 'Finomító (1 oszlop)', Comp: RefineryPreview },
   { id: 'RefineryMax', label: 'Finomító (3 oszlop, 5 kamion, 3 vágány)', Comp: RefineryMaxPreview, zoom: 1.6 },
-  { id: 'StationModel', label: 'Vasútállomás', Comp: StationModel, track: 'rail', zoom: 0.8, lookY: 0.15 },
-  { id: 'TruckStopModel', label: 'Kamionrakodó', Comp: TruckStopModel, track: 'road', zoom: 0.8, lookY: 0.15 },
+  { id: 'StationModel', label: 'Vasútállomás', Comp: StationPreview, track: 'rail', zoom: 0.8, lookY: 0.15 },
+  { id: 'TruckStopModel', label: 'Kamionrakodó', Comp: TruckStopPreview, track: 'road', zoom: 0.8, lookY: 0.15 },
   { id: 'Truck', label: 'Kamion', Comp: TruckPreview, zoom: 1.0, lookY: 0.3 },
+  { id: 'TruckClose', label: 'Kamion közelről', Comp: TruckClosePreview, zoom: 1.0, lookY: 0.6 },
   { id: 'Tanker', label: 'Tartálykamion', Comp: TankerPreview, zoom: 1.0, lookY: 0.3 },
   { id: 'Train', label: 'Vonat', Comp: TrainPreview, zoom: 1.25, lookY: 0.4 },
   { id: 'Loco', label: 'Mozdony közelről', Comp: LocoPreview, zoom: 1.9, lookY: 0.6 },

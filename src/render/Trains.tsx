@@ -9,7 +9,6 @@ import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
-  isOilLot,
   CAR_GAP,
   CAR_LEN,
   interiorAt,
@@ -26,6 +25,7 @@ import {
   type Train,
 } from '../sim';
 import { sampleTrack, structureSamples, type TrackSamples } from './railGeometry';
+import { lineCargo } from './lineCargo';
 import { GHOST } from './Structures';
 
 const GHOST_BOX = new THREE.BoxGeometry(1, 1, 1);
@@ -65,11 +65,11 @@ function useTrackHeights(map: TerrainMap) {
 }
 
 /** What each wagon shows: its type and whether it is loaded. */
-function wagonLoads(t: Train, last: WagonKind[], empty: WagonKind = 'box'): Array<{ kind: WagonKind; loaded: boolean }> {
+function wagonLoads(t: Train, last: WagonKind[], empty: WagonKind): Array<{ kind: WagonKind; loaded: boolean }> {
   const items = (Object.keys(t.cargo) as Item[]).filter((i) => (t.cargo[i] ?? 0) > 0).sort((a, b) => (t.cargo[b] ?? 0) - (t.cargo[a] ?? 0));
   const out: Array<{ kind: WagonKind; loaded: boolean }> = [];
   for (const it of items) for (let k = Math.ceil((t.cargo[it] ?? 0) / WAGON_CAPACITY); k > 0 && out.length < t.wagons; k--) out.push({ kind: WAGON_FOR[it], loaded: true });
-  while (out.length < t.wagons) out.push({ kind: empty === 'tank' ? 'tank' : (last[out.length] ?? empty), loaded: false });
+  while (out.length < t.wagons) out.push({ kind: last[out.length] ?? empty, loaded: false });
   out.forEach((w, i) => (last[i] = w.kind));
   return out;
 }
@@ -78,15 +78,15 @@ function TrainView({
   id,
   color,
   stripe,
-  tank,
+  empty,
   map,
   height,
 }: {
   id: number;
   color: string;
   stripe: string;
-  /** Its line serves an oil depot: tank wagons (empty too). */
-  tank: boolean;
+  /** What its wagons are before their first load (by its line). */
+  empty: WagonKind;
   map: TerrainMap;
   height: (edge: number, along: number) => number;
 }) {
@@ -97,7 +97,6 @@ function TrainView({
   /** Each car's see-through stand-in while it is in a tunnel. */
   const ghosts = useRef<Array<THREE.Mesh | null>>([]);
   const last = useRef<WagonKind[]>([]);
-  const empty: WagonKind = tank ? 'tank' : 'box';
   const [loads, setLoads] = useState(() => wagonLoads({ cargo: {}, wagons: 0 } as unknown as Train, last.current, empty));
   const sig = useRef('');
   const half = (map.size - 1) / 2;
@@ -156,7 +155,7 @@ function TrainView({
       </group>
       {loads.map((w, j) => (
         <group key={j} ref={(g) => (cars.current[j + 1] = g)} scale={TRAIN_SCALE}>
-          <Wagon kind={w.kind} loaded={w.loaded} />
+          <Wagon kind={w.kind} loaded={w.loaded} stripe={stripe} />
         </group>
       ))}
       {[LOCO_LEN, ...loads.map(() => CAR_LEN)].map((l, k) => (
@@ -179,8 +178,7 @@ export function Trains({ map, cellSize }: { map: TerrainMap; cellSize: number })
   const snap = useTransportSnapshot(); // re-render on fleet / line changes
   const height = useTrackHeights(map);
   const colors = new Map(snap.lines.map((l) => [l.id, l.color]));
-  const oilStops = new Set((map.stations ?? []).filter(isOilLot).map((s) => s.id));
-  const tankLines = new Set(snap.lines.filter((l) => l.stops.some((id) => oilStops.has(id))).map((l) => l.id));
+  const empties = new Map(snap.lines.map((l) => [l.id, WAGON_FOR[lineCargo(l, map) ?? 'goods']]));
   return (
     <group scale={cellSize}>
       {sim.allTrains().map((t) => (
@@ -189,7 +187,7 @@ export function Trains({ map, cellSize }: { map: TerrainMap; cellSize: number })
           id={t.id}
           color={LOCO_COLORS[t.id % LOCO_COLORS.length]}
           stripe={colors.get(t.lineId) ?? '#888'}
-          tank={tankLines.has(t.lineId)}
+          empty={empties.get(t.lineId) ?? 'box'}
           map={map}
           height={height}
         />

@@ -30,13 +30,15 @@ import {
   TRUCK_HITCH,
   useTransport,
   useTransportSnapshot,
+  type Item,
   type Line,
   type TerrainMap,
 } from '../sim';
 import { groundAtGrid } from './railGeometry';
 import { DECK_LIFT, GHOST } from './Structures';
 import { CELL_STYLE } from './terrainStyle';
-import { TANK_COLORS, Tractor, Trailer, truckColors, type TruckColors } from './TruckModel';
+import { TANK_COLORS, Tractor, Trailer, truckColors, type TrailerKind, type TruckColors } from './TruckModel';
+import { lineCargo } from './lineCargo';
 import { OIL_DRIVE_TOP } from './OilDepotModel';
 import './transport.css';
 
@@ -99,8 +101,20 @@ function trailerYaw(
   return yaw;
 }
 
+/** The trailer that carries each kind of cargo. */
+const TRAILER_FOR: Record<Item, TrailerKind> = { ore: 'tipper', crushed: 'tipper', log: 'flat', plank: 'flat', oil: 'tank', fuel: 'tank', goods: 'box' };
+
+/** What a truck carries most of (null = empty). */
+function mainCargo(cargo: Partial<Record<Item, number>>): Item | null {
+  let best: Item | null = null;
+  for (const k of Object.keys(cargo) as Item[]) if ((cargo[k] ?? 0) > (best ? (cargo[best] ?? 0) : 0)) best = k;
+  return best;
+}
+
 /** One articulated truck, placed every frame from the simulation. */
-function TruckView({ id, colors, tank, map, cellSize }: { id: number; colors: TruckColors; tank: boolean; map: TerrainMap; cellSize: number }) {
+function TruckView({ id, colors, home, map, cellSize }: { id: number; colors: TruckColors; home: TrailerKind; map: TerrainMap; cellSize: number }) {
+  // The trailer goes with the cargo; empty, it keeps the last one's.
+  const [show, setShow] = useState<{ kind: TrailerKind | null; loaded: boolean }>({ kind: null, loaded: false });
   const sim = useTransport();
   const root = useRef<THREE.Group>(null);
   const tractor = useRef<THREE.Group>(null);
@@ -122,6 +136,9 @@ function TruckView({ id, colors, tank, map, cellSize }: { id: number; colors: Tr
     const g = root.current, tr = tractor.current, tl = trailer.current;
     const t = sim.allTrucks().find((q) => q.id === id);
     if (!g || !tr || !tl || !t) return;
+    const item = mainCargo(t.cargo);
+    const kind = item ? TRAILER_FOR[item] : show.kind;
+    if (kind !== show.kind || !!item !== show.loaded) setShow({ kind, loaded: !!item });
     const p = sim.drawPose(t);
     g.visible = !!p; // in the depot: not on the map yet
     if (!p) return;
@@ -161,7 +178,7 @@ function TruckView({ id, colors, tank, map, cellSize }: { id: number; colors: Tr
   return (
     <group ref={root} scale={cellSize} visible={false}>
       <Tractor ref={tractor} colors={colors} />
-      <Trailer ref={trailer} colors={colors} kind={tank ? 'tank' : 'box'} />
+      <Trailer ref={trailer} colors={colors} kind={show.kind ?? home} loaded={show.loaded} />
       <mesh ref={ghost} geometry={GHOST_BOX} material={GHOST.vehicle} scale={[0.75, 0.22, 0.2]} visible={false} renderOrder={20} />
     </group>
   );
@@ -171,9 +188,7 @@ export function Trucks({ map, cellSize }: { map: TerrainMap; cellSize: number })
   const sim = useTransport();
   const snap = useTransportSnapshot(); // re-render on fleet / line changes
   const colors = new Map(snap.lines.map((l) => [l.id, l.color]));
-  // Lines that serve an oil depot / refinery run tanker trucks.
-  const oilIds = new Set((map.stations ?? []).filter(isOilLot).map((s) => s.id));
-  const tanker = new Set(snap.lines.filter((l) => l.stops.some((id) => oilIds.has(id))).map((l) => l.id));
+  const homes = new Map(snap.lines.map((l) => [l.id, TRAILER_FOR[lineCargo(l, map) ?? 'goods']]));
   return (
     <group>
       {sim.allTrucks().map((t) => (
@@ -181,7 +196,7 @@ export function Trucks({ map, cellSize }: { map: TerrainMap; cellSize: number })
           key={t.id}
           id={t.id}
           colors={{ ...truckColors(t.id), stripe: colors.get(t.lineId) ?? '#888', tank: TANK_COLORS[t.id % TANK_COLORS.length] }}
-          tank={tanker.has(t.lineId)}
+          home={homes.get(t.lineId) ?? 'box'}
           map={map}
           cellSize={cellSize}
         />

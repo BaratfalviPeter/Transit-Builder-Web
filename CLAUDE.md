@@ -135,9 +135,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Sima mozgás: a szimuláció 50 ms-onként lép (`useTransport` TICK_MS), a renderer a két
   utolsó lépés között interpolál (`drawPose` / `trainDrawS`, `prevS` + `prevLane`/`prevPath`,
   `tickAt`/`tickGap`). Új renderelő kódban NE a nyers `pose()`/`t.s`-t használd.
-- Kamionok: csuklós (`TruckModel.tsx`: `Tractor` / `Trailer` (`kind` 'box' | 'tank': ponyvás vagy tartályos pótkocsi,
-  ugyanazzal az alvázzal / kerekekkel; a tartály szín a `TruckColors.tank`, `TANK_COLORS`; a játékban még nincs használva), origó a nyeregnél, 5 háló /
-  kamion). A PÓTKOCSI VONTATVA (`Transport.tsx` `trailerYaw`, csak a rajz): a tengelyét a nyereg húzza (traktrix), így
+- Kamionok: csuklós (`TruckModel.tsx`: `Tractor` / `Trailer` (`kind` 'box' | 'flat' | 'tipper' | 'tank'), origó a nyeregnél; lásd KAMION MODELL). A PÓTKOCSI VONTATVA (`Transport.tsx` `trailerYaw`, csak a rajz): a tengelyét a nyereg húzza (traktrix), így
   kanyarban levágja az ívet, utána beáll; tolatáskor / ugrásnál a sáv szerinti póz, max. kilengés `MAX_SWING` 1,25 rad
   (a szimuláció ütközésvizsgálata a sáv szerinti pózt használja), sávpálya `buildLane` (jobb sáv 0,2, kanyarív), `pose` → nyereg, vontató- és
   pótkocsi-irány. KRESZ a `transport.ts`-ben: `heldUp` (követés, jobbkéz), `junctionWait`
@@ -375,6 +373,29 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   háromszög, de kevés rajzolási hívás (26 / képkocka a nézőben, a réginél 190). Ezért a dev modellszerkesztő nem tudja
   részenként szerkeszteni. A régi `PowerPlantModel.tsx` a nézőben maradt („Erőmű (régi)”), és a közös segédei (`Box`,
   `Pipe`, `Elbow`, `Steam`) miatt NEM törölhető.
+- MODELLKÉSZLET (`src/render/modelKit.tsx`): `Kit` (wall / box / cyl / bar / pipe / plate / ring…, `as('metal'|'glow')`) + `<Parts g>`;
+  ezzel készült az erőmű, a vasútállomás és a kamionrakodó. Modul-szintű gyorsítótárba építsd, ne renderenként.
+  Az árnyék be van sütve → a mozgó részeknek `<Parts cast={false}>` (különben az árnyékuk ott marad). `modelKit`-es
+  modellt NE tegyél `StaticBatch`-be (`Industries.tsx` `MERGED`): már össze van vonva, és a villogó / eltűnő részek újraépítést okoznának.
+- GYÁR MODELL (2026-12): `GoodsFactoryModel.tsx` — a játékhoz igazítva deszkából árut készít (a régi acélmű volt): deszkarakások →
+  görgősor be → fűrészfogtetős csarnok → dobozok ki szalagon → robotkar raklapra rakja → konténerek, furgon; torony forgó
+  fogaskerekekkel és víztartállyal, fűrészpor-ciklonok, téglakémény. ~17 000 háromszög. A régi `FactoryModel.tsx` a nézőben
+  („Gyár (régi)”).
+- VONAT MODELL (2026-12, újramodellezve): `TrainModel.tsx`, `modelKit`-tel, színenként gyorsítótárazva; a járat színe a mozdonyon körbefut és
+  minden kocsin látszik (`Wagon stripe`). Kocsik: nyitott szenes (púpos rakomány: `coalHeap`, közös a billenccsel), tartály, dobozkocsi, rakoncás
+  deszkás. Üresen a járat első ipara szerinti kocsi (`lineCargo.ts`, a kamionnál is), rakodás után az utolsó marad. Árnyékuk saját puha
+  folt (`contactShadow`, `modelKit.tsx`), mert az árnyék be van sütve. Kötött méret: hossz LOCO_LEN / CAR_LEN, z ±0,15, y ≤ 0,56.
+- KAMION MODELL (2026-12, újramodellezve): `TruckModel.tsx`, `modelKit`-tel (színenként gyorsítótárazott, összevont geometria; ~6–7000
+  háromszög rakománnyal, kb. 6 rajzolási hívás / kamion). A pótkocsi a RAKOMÁNYTÓL függ (`Transport.tsx` `TRAILER_FOR`): szén → billencs,
+  deszka → platós, áru → ponyvás, olaj / benzin → tartály; a platón és a billencsen látszik a rakomány (`loaded`; mindig teli kupac,
+  a mennyiséget nem mutatja). Üresen az utolsó rakomány pótkocsija marad, induláskor a járat első ipara dönt (`lineCargo`). A járat
+  színe a pótkocsi sávján. Az árnyék be van sütve, ezért a kamion alatt saját puha folt van (`contactShadow`). A külső méret
+  kötött: x −0,63…0,28, z ±0,11, y ≤ 0,28. Modellnéző: Truck, TruckClose, Tanker.
+- VASÚTÁLLOMÁS / KAMIONRAKODÓ MODELL (2026-12, újramodellezve): állomás = téglaépület óratoronnyal, íves üvegtetős csarnok
+  híddaruval, forgódaru, a készlet a csarnok MELLETT, a szabad peronon (felülről látszik); `ext` a peront nyújtja. A vonat
+  helye a modellben z 0,15–0,35, y ≤ 0,40: oda semmi nem lóghat (a régi daru ládája belelógott). Rakodó = 4 számozott kapu
+  (2 nyitva), járó targonca, iroda, készlet a kapuk között. `StaticBatch` NÉLKÜL rajzolva (`Stations.tsx`), mert már
+  össze vannak vonva; ~9000 / ~7000 háromszög. A modellnéző 60%-os készlettel mutatja.
 - `StaticBatch` megtartja a csúcsszínt (vertexColors anyagnál) — e nélkül a
   lowPoly-modellek feketék.
 - Víz emelése: az első emelés a part szintjére (0) tölti fel szárazföldnek
@@ -403,7 +424,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   párhuzamosan megy, utána fordul be (a fal adatai: `WALL_BEND_Z` az `oilDepot.ts`-ben, a modell is ezt használja). A depó modellje a játékban `OIL_GAME_SINK`-kel lesüllyesztve (a betonlap a
   talajjal egy szintben, nincs lépcső az útról), a kamion az aszfalton gurul (`Transport.tsx` `OIL_SLAB` =
   `OIL_DRIVE_TOP` × 2). A töltőtető (`CAN_Y` 0,42) a tartálykamionhoz méretezve (a felhasználó jelezte, hogy a
-  kamion túl kicsinek tűnt), a sorompó és a tábla kisebb, az olajdepót kiszolgáló járatok tartályos pótkocsit kapnak. Átvevő: CSAK a
+  kamion túl kicsinek tűnt), a sorompó és a tábla kisebb, az olajat / benzint vivő kamionok tartályos pótkocsit kapnak. Átvevő: CSAK a
   finomító (az erőmű 2026-11 óta nem vesz át olajat, csak szenet — a felhasználó kérte). Teszt: a böngészőben `__tb` hookkal (depó a parthoz, cső, út az
   erőműig, járat) — kb. $1200 / forduló.
   VASÚTI RAKODÁS (2. rész): a depó vágánya (`oilTracks`: a telek bal oszlopa, hosszában, a két szélső cella
@@ -468,7 +489,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   - Valódi FPS itt nem mérhető (nincs GPU); a rajzolási hívások száma igen
     (Dev fül, `.dev__perf`).
 - Modellnéző: `/?model=MineModel&view=iso&ui=0` (id a `VIEWER_MODELS`-ből, `src/dev/ModelViewer.tsx`:
-  MineModel, LumberMillModel, CoalPlantModel (az erőmű), PowerPlantModel (a régi), FactoryModel, OilRigModel, StationModel, TruckStopModel,
+  MineModel, LumberMillModel, CoalPlantModel (az erőmű), PowerPlantModel (a régi), GoodsFactoryModel (a gyár), FactoryModel (a régi), OilRigModel, StationModel, TruckStopModel,
   Truck, Tanker, Train, Loco, Wagons, Depot, Crossing, OilDepotModel, Refinery, RefineryMax; view = iso | front | side | back | top; ui=0 = panel
   nélkül; kész: `body[data-viewer-ready="<id>:<view>"]`; ismeretlen id → csendben az első modell).
 - MODELLKÉSZÍTŐ FOLYAMAT (a felhasználó hozta, 2026-11): `/new-model <Név>Model <ref/kép.png> [leírás]`
@@ -545,8 +566,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
-- Folyamatban: ÚJ ERŐMŰ-MODELL (`CoalPlantModel.tsx`; a felhasználó az új Claude-modell 3D-tudását akarta látni; ha tetszik,
-  jöhet a többi is, a leggyengébbektől: vasútállomás, kamionrakodó, gyár).
+- Mergelve (#119): új erőmű-modell. Folyamatban (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
+  látni, és kérte a folytatást). Következő jelölt: a bánya, a fatelep vagy a raktár. Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
   felhasználó szerint lehet, hogy jobb volt nélküle (nehezítés) — `ötletek.md`, döntés később.
 - Mergelve: #103 (a 0 billentyű magyar billentyűzeten), #104 (olajdepó javításai: U alakú kamionforgalom, hátul be

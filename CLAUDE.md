@@ -566,7 +566,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
-- Mergelve (#119): új erőmű-modell. Folyamatban (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
+- Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). Következő jelölt: a bánya, a fatelep vagy a raktár. Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
   felhasználó szerint lehet, hogy jobb volt nélküle (nehezítés) — `ötletek.md`, döntés később.
@@ -589,6 +589,11 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- A felhasználó most teszteli az új modelleket; SZÓL, ha kezdhetjük (addig ne kezdj bele). Utána (ő kérte):
+  1) HANGOK (most semmi hang nincs a játékban); 2) KAMIONRAKODÓ TOLATÓS BEÁLLÁSSAL, mint a raktárnál: a kamion a
+  számozott kapukhoz tolat be (most a megálló sorának elején áll meg; minta: `DepotVisit`, `bayPath`, `pickBay`).
+- Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
+  új árulánc (farm → malom → élelmiszergyár → város), maradék modellek (bánya, fatelep, raktár, olajfúró).
 - A gazdaság hangolása játék közben (díjak, kereslet, növekedési ütem, PAY_SPEED, LEVEL_RATE)
 - Jelzők / vonatok finomítása (a felhasználó jóváhagyta; konkrétumok tőle)
 - Úttípusok: földút + főút + felújítás KÉSZ; autópálya 1–2. rész KÉSZ; később: látványosabb csomópont (rombusz, lóhere)

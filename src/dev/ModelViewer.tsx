@@ -31,7 +31,7 @@ import { OilRigModel } from '../render/OilRigModel';
 import { OilDepotMaxPreview, OilDepotMinPreview, OilDepotMixPreview, OilDepotModel, RefineryMaxPreview, RefineryPreview } from '../render/OilDepotModel';
 import { StationModel } from '../render/StationModel';
 import { TruckStopModel } from '../render/TruckStopModel';
-import { TankerPreview, TruckPreview } from '../render/TruckModel';
+import { TankerPreview, TruckClosePreview, TruckPreview } from '../render/TruckModel';
 import { LocoPreview, TrainPreview, WagonsPreview } from '../render/TrainModel';
 import { DepotPreview } from '../render/DepotModel';
 import { CrossingPreview } from '../render/LevelCrossings';
@@ -79,6 +79,7 @@ const VIEWER_MODELS: Array<{
   { id: 'StationModel', label: 'Vasútállomás', Comp: StationPreview, track: 'rail', zoom: 0.8, lookY: 0.15 },
   { id: 'TruckStopModel', label: 'Kamionrakodó', Comp: TruckStopPreview, track: 'road', zoom: 0.8, lookY: 0.15 },
   { id: 'Truck', label: 'Kamion', Comp: TruckPreview, zoom: 1.0, lookY: 0.3 },
+  { id: 'TruckClose', label: 'Kamion közelről', Comp: TruckClosePreview, zoom: 1.0, lookY: 0.6 },
   { id: 'Tanker', label: 'Tartálykamion', Comp: TankerPreview, zoom: 1.0, lookY: 0.3 },
   { id: 'Train', label: 'Vonat', Comp: TrainPreview, zoom: 1.25, lookY: 0.4 },
   { id: 'Loco', label: 'Mozdony közelről', Comp: LocoPreview, zoom: 1.9, lookY: 0.6 },

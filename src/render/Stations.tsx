@@ -80,15 +80,14 @@ export function Stations({ map, cellSize }: { map: TerrainMap; cellSize: number 
         const parts = (Object.keys(stock) as Item[]).filter((k) => stock[k]).map((k) => `${ITEMS[k].icon} ${stock[k]}`);
         return (
           <group key={s.id}>
-            <StaticBatch enabled={batch}>
-              {stopKind(s) === 'truck' ? (
-                <TruckStopModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} fill={total / STATION_CAPACITY} />
-              ) : (
-                <StationModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} fill={total / STATION_CAPACITY} ext={s.ext ?? 0} />
-              )}
-            </StaticBatch>
+            {/* (Already merged geometry: no StaticBatch.) */}
+            {stopKind(s) === 'truck' ? (
+              <TruckStopModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} phase={s.id * 1.7} fill={total / STATION_CAPACITY} />
+            ) : (
+              <StationModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} phase={s.id * 1.7} fill={total / STATION_CAPACITY} ext={s.ext ?? 0} />
+            )}
             {total > 0 && (
-              <Html zIndexRange={[10, 0]} position={[pos[0], pos[1] + cellSize * 1.3, pos[2]]} center style={{ pointerEvents: 'none' }}>
+              <Html zIndexRange={[10, 0]} position={[pos[0], pos[1] + cellSize * 1.9, pos[2]]} center style={{ pointerEvents: 'none' }}>
                 <div className={'station-tip station-stock' + (total >= STATION_CAPACITY ? ' is-bad' : '')}>
                   {parts.join('  ')} · {total}/{STATION_CAPACITY}
                 </div>

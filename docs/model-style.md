@@ -86,7 +86,7 @@ A meglévő modellek közül ezeket kell mintának tekinteni:
 - `src/render/LumberMillModel.tsx` — FŐ MINTA (a felhasználó jóváhagyta): tiszta felépítés (alrészek külön
   függvényekben: `Ground`, `Barn`, `Crane`, `Stacks`…), közös `M` anyagok, InstancedMesh a sok
   egyforma elemre, animált daru, ~320 mesh.
-- `src/render/CoalPlantModel.tsx` — részletes minta egyetlen összevont geometriával (`Kit`): csúcsszín, a falak alul sötétebbek
+- `src/render/CoalPlantModel.tsx` — részletes minta összevont geometriával (`Kit`, `src/render/modelKit.tsx`): csúcsszín, a falak alul sötétebbek
   (`wall`), lekerekített csövek, rácsos szerkezetek. Itt a mesh-szám pár darab, a háromszög viszont ~21 000 — ennél
   többet ne; kis elemeknél nyitott végű rudak, kevés szegmens.
 - Segédek: `src/render/PowerPlantModel.tsx` (`Box`, `Pipe`, `Elbow`, `Steam`), `src/render/lowPoly.ts`.

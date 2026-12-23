@@ -47,7 +47,11 @@ type V3 = [number, number, number];
  * open water around it instead of a lawn. `zoom`: camera distance factor for
  * tall models.
  */
-export const VIEWER_MODELS: Array<{
+export /** The stops half full (their goods show). */
+const StationPreview = ({ phase }: { phase?: number }) => <StationModel phase={phase} fill={0.6} />;
+const TruckStopPreview = ({ phase }: { phase?: number }) => <TruckStopModel phase={phase} fill={0.6} />;
+
+const VIEWER_MODELS: Array<{
   id: string;
   label: string;
   Comp: ComponentType<{ phase?: number }>;
@@ -70,8 +74,8 @@ export const VIEWER_MODELS: Array<{
   { id: 'OilDepotMax', label: 'Olajdepó (5 kamion, 3 vágány)', Comp: OilDepotMaxPreview, zoom: 1.6 },
   { id: 'Refinery', label: 'Finomító (1 oszlop)', Comp: RefineryPreview },
   { id: 'RefineryMax', label: 'Finomító (3 oszlop, 5 kamion, 3 vágány)', Comp: RefineryMaxPreview, zoom: 1.6 },
-  { id: 'StationModel', label: 'Vasútállomás', Comp: StationModel, track: 'rail', zoom: 0.8, lookY: 0.15 },
-  { id: 'TruckStopModel', label: 'Kamionrakodó', Comp: TruckStopModel, track: 'road', zoom: 0.8, lookY: 0.15 },
+  { id: 'StationModel', label: 'Vasútállomás', Comp: StationPreview, track: 'rail', zoom: 0.8, lookY: 0.15 },
+  { id: 'TruckStopModel', label: 'Kamionrakodó', Comp: TruckStopPreview, track: 'road', zoom: 0.8, lookY: 0.15 },
   { id: 'Truck', label: 'Kamion', Comp: TruckPreview, zoom: 1.0, lookY: 0.3 },
   { id: 'Tanker', label: 'Tartálykamion', Comp: TankerPreview, zoom: 1.0, lookY: 0.3 },
   { id: 'Train', label: 'Vonat', Comp: TrainPreview, zoom: 1.25, lookY: 0.4 },

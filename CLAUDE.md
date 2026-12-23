@@ -375,6 +375,13 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   háromszög, de kevés rajzolási hívás (26 / képkocka a nézőben, a réginél 190). Ezért a dev modellszerkesztő nem tudja
   részenként szerkeszteni. A régi `PowerPlantModel.tsx` a nézőben maradt („Erőmű (régi)”), és a közös segédei (`Box`,
   `Pipe`, `Elbow`, `Steam`) miatt NEM törölhető.
+- MODELLKÉSZLET (`src/render/modelKit.tsx`): `Kit` (wall / box / cyl / bar / pipe / plate / ring…, `as('metal'|'glow')`) + `<Parts g>`;
+  ezzel készült az erőmű, a vasútállomás és a kamionrakodó. Modul-szintű gyorsítótárba építsd, ne renderenként.
+- VASÚTÁLLOMÁS / KAMIONRAKODÓ MODELL (2026-12, újramodellezve): állomás = téglaépület óratoronnyal, íves üvegtetős csarnok
+  híddaruval, forgódaru, a készlet a csarnok MELLETT, a szabad peronon (felülről látszik); `ext` a peront nyújtja. A vonat
+  helye a modellben z 0,15–0,35, y ≤ 0,40: oda semmi nem lóghat (a régi daru ládája belelógott). Rakodó = 4 számozott kapu
+  (2 nyitva), járó targonca, iroda, készlet a kapuk között. `StaticBatch` NÉLKÜL rajzolva (`Stations.tsx`), mert már
+  össze vannak vonva; ~9000 / ~7000 háromszög. A modellnéző 60%-os készlettel mutatja.
 - `StaticBatch` megtartja a csúcsszínt (vertexColors anyagnál) — e nélkül a
   lowPoly-modellek feketék.
 - Víz emelése: az első emelés a part szintjére (0) tölti fel szárazföldnek
@@ -545,8 +552,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
-- Folyamatban: ÚJ ERŐMŰ-MODELL (`CoalPlantModel.tsx`; a felhasználó az új Claude-modell 3D-tudását akarta látni; ha tetszik,
-  jöhet a többi is, a leggyengébbektől: vasútállomás, kamionrakodó, gyár).
+- Mergelve (#119): új erőmű-modell. Folyamatban (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó (a felhasználó az új Claude-modell 3D-tudását akarta
+  látni, és kérte a folytatást). Következő jelöltek: gyár (üres udvar), kamion.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
   felhasználó szerint lehet, hogy jobb volt nélküle (nehezítés) — `ötletek.md`, döntés később.
 - Mergelve: #103 (a 0 billentyű magyar billentyűzeten), #104 (olajdepó javításai: U alakú kamionforgalom, hátul be

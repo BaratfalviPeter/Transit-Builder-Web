@@ -146,18 +146,15 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   vonalig fékez, szabadon JUNCTION_SPEED). Kereszteződési várakozásnál a vonalig fékez
   (`toJunctionLine`), nem helyben áll meg. Megállóból a parkoló helyéről indul (`startS`),
   a `startBlocked` a mögötte érkezőket is nézi.
-- KAMIONRAKODÓ UDVARA (`src/sim/truckYard.ts`, 2026-12). A felhasználó így kéri: NINCS TOLATÁS (a tolatós kapus változatot kétszer
-  elvetette), utat CSAK A KÉT VÉGÉN lehet bekötni (`stations.ts` `yardFront`, a `groundStepOk` és a `roadStep` használja). A kamion előre
-  behajt, a rámpa mellett, azzal párhuzamosan sorban megáll (3 hely, `STAND_X`, oldalról rakodják), továbbgurul, a túlsó végén megfordul, és a
-  külső sávon kimegy; ha a túlsó végén van az útja, ott egyenesen ki. 3 sor mély: rámpa + épület, rakodósáv, út (`Station.yard`,
-  `geomOf(st)`); az út KÖZÚT, átmenő forgalom is mehet rajta. A mentett régi (2 soros, `yard` nélküli) megállókon a kamion az úton áll meg.
-  Egyszerre mindenki egy irányban áll a sávban (`yardHeading`: a bent lévőké, üresen `yardDir`: a bekötött végétől előre); a másik végről jövő
-  előbb elmegy a hely mellett és visszafordul. Menet (`transport.ts`): a sor előtt (`gateHold`) `enterYard` a legelső olyan helyet foglalja,
-  ami mögött nem áll senki → 'drive' / `depot.phase` 'in' → `tickYard` 'load' → `yardWayOut`: 'drive' (`t.leaving`, `t.head`, `joinLanes`).
-  Szabályok: be és ki egyszerre nem (`yardList`), kihajtás csak ha a kanyar után is elfér (`yardExitBlocked`), a belső sáv keresztezése
-  `inYardCrossing` zóna, 7 s után a forgalom kiengedi (`courtesy`), új kamion a sorban állók után áll elő (`NEW_TRUCK_WAIT`). Kapuk a
-  modellen: `YARD_DOOR_LX` (3). Teszt (scratchpad `t/yard.ts`): 2 rakodó 2–20 kamionnal minden irányban, 3 rakodó egy úton 9 és 15
-  kamionnal: ütközés / ugrás / beállás 0; 3 rakodó egyetlen úton 18+ kamionnal BEÁLL (ismert korlát, túl rövid az út a sornak).
+- KAMIONRAKODÓ UDVARA (`src/sim/truckYard.ts`, 2026-12): PONTOSAN ÚGY MŰKÖDIK, MINT A RAKTÁR (a felhasználó kérése; a három
+  saját kitalálású változatot — út az elejéről, forduló a végén, rámpa mellett sorban — elvetette). A rajzolt út a rakodó KÉT VÉGÉBE
+  csatlakozik (`stations.ts` `yardFront`, a `groundStepOk` és a `roadStep` használja): egyik végén behajtó, másikon kihajtó, a kettő közti út
+  egyirányú, mindkettőhöz kell út (különben „nincs út!”). 3 sor mély: rámpa + épület, állások, behajtó út (`Station.yard`, `geomOf(st)`);
+  `Station.flip` = fordított irány (lerakáskor Q). A `yardLot(st)` a megállót raktár-telekké alakítja, és a raktár kódja (`bayPath`,
+  `tickDepot`, `yardFits`, `roadRoute` `oneWay`) dolgozik vele (`backInLot`): kapu elé hajt, betolat, rakodik, a másik végén kimegy. 4 kapu
+  (`depot.ts` `YARD_LX`, a modell is ezt használja), a 0. a behajtóhoz legközelebbi. „Csak tele induljon”: a kapunál vár, de elindul, ha
+  minden kapu foglalt és kint vár valaki (`doorNeeded`). A mentett régi (2 soros, `yard` nélküli) megállókon a kamion az úton áll meg.
+  Teszt (scratchpad `t/yard.ts`): 2 rakodó, 6 oldal-párosítás, 2–16 kamion, fordítva is, teli rakománnyal is: ütközés / ugrás / beállás 0.
 - ÚTTÍPUSOK (`src/sim/roads.ts`, 2026-11): FÖLDÚT (eszköz `dirtroad`, E, $4 / cella, fenntartás 0,3) és FŐÚT
   (`road`, 1, $10, fenntartás 1). Mindkettő `CellType.Road`; a földút-cellák a `map.dirt` halmazban (mentve tömbként;
   régi mentés: minden főút). FELÚJÍTÁS: főutat húzva a földútra `UPGRADE_PRICE` ($6) / cella (`dirtOnPath`,
@@ -416,7 +413,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - VASÚTÁLLOMÁS / KAMIONRAKODÓ MODELL (2026-12, újramodellezve): állomás = téglaépület óratoronnyal, íves üvegtetős csarnok
   híddaruval, forgódaru, a készlet a csarnok MELLETT, a szabad peronon (felülről látszik); `ext` a peront nyújtja. A vonat
   helye a modellben z 0,15–0,35, y ≤ 0,40: oda semmi nem lóghat (a régi daru ládája belelógott). Rakodó = 4 számozott kapu
-  (2 nyitva), járó targonca, iroda, készlet a kapuk között. `StaticBatch` NÉLKÜL rajzolva (`Stations.tsx`), mert már
+  (nyitva, ha kamion áll ott), járó targonca, iroda, készlet a kapuk mellett. `StaticBatch` NÉLKÜL rajzolva (`Stations.tsx`), mert már
   össze vannak vonva; ~9000 / ~7000 háromszög. A modellnéző 60%-os készlettel mutatja.
 - `StaticBatch` megtartja a csúcsszínt (vertexColors anyagnál) — e nélkül a
   lowPoly-modellek feketék.
@@ -611,7 +608,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (rámpa mellett sorban, végén forduló): KÉSZ (a felhasználó teszteli).
+- 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).
 - Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
   új árulánc (farm → malom → élelmiszergyár → város), maradék modellek (bánya, fatelep, raktár, olajfúró).
 - A gazdaság hangolása játék közben (díjak, kereslet, növekedési ütem, PAY_SPEED, LEVEL_RATE)

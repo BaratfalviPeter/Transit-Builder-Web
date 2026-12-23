@@ -68,11 +68,12 @@ import {
   depotEntrance,
   depotExit,
   driveCells,
+  driveDir,
   inBayZone,
   isDepot,
   type DepotDir,
 } from './depot';
-import { hasYard, inYardCrossing, inYardRows, YARD_STANDS, yardDir, yardStand, yardWayIn, yardWayOut, type YardWayIn } from './truckYard';
+import { hasYard, YARD_BAYS, yardLot } from './truckYard';
 import { GATE_ZONE, STUB, isOilLot, isRefinery, lotAccepts, lotProduct, oilBayPath, oilCenter, oilLayout, oilStub, oilWorldToDesign } from './oilDepot';
 import { FIXED_PRODUCTION, type ProductionSim } from './production';
 
@@ -252,10 +253,6 @@ export interface Truck {
   state: 'stop' | 'drive' | 'noroute' | 'depot';
   /** The visit to a depot under way (state 'depot'). */
   depot: DepotVisit | null;
-  /** Pulling out of a truck stop's bay: it is free once `s` passes `until`. */
-  leaving?: { stop: number; bay: number; dir: DepotDir; until: number } | null;
-  /** Its lane began at a truck stop's bay: this piece, joined to the route's lane at `join`. */
-  head?: { lane: Lane; join: number } | null;
   timer: number;
   /** Seconds it has been held up by traffic. */
   blocked: number;
@@ -275,11 +272,7 @@ export interface Truck {
   since: Partial<Record<Item, number>>;
 }
 
-/**
- * A truck's visit to a depot: wait → in (past the bay) → back (in) → load → out.
- * At a truck stop's yard (truckYard.ts) it drives in as ordinary traffic (state
- * 'drive', phase 'in') to its stand (`bay`), and drives off straight from 'load'.
- */
+/** A truck's visit to a depot: wait → in (past the bay) → back (in) → load → out. */
 export interface DepotVisit {
   phase: 'wait' | 'in' | 'back' | 'load' | 'out';
   /** An oil depot's drive-through bay (see oilDepot.ts): in → load → out, no backing in. */
@@ -291,10 +284,6 @@ export interface DepotVisit {
   bayLane: Lane | null;
   sP: number;
   sDock: number;
-  /** The truck stop (id) it is at. */
-  stop?: number;
-  /** At a truck stop: on its way in it crosses the inner lane from sP to sDock. */
-  crosses?: boolean;
 }
 
 /** How far (cells) before a depot's drive a truck waits while its bays are full. */
@@ -308,18 +297,12 @@ const REVERSE_SPEED = 1.3;
  * entrance (so neither crosses the other's path).
  */
 const BAY_APART = 3;
-/** Seconds a loaded truck waits for its way out of a truck stop before the passing traffic leaves it a gap. */
-const YARD_COURTESY = 7;
-/** Seconds a new truck lets those queueing at its truck stop go first. */
-const NEW_TRUCK_WAIT = 25;
 
 /** A truck manoeuvring in a depot's yard: driving in to / pulling out of a bay. */
 interface YardClaim {
   truck: number;
   kind: 'in' | 'out';
   bay: number;
-  /** At a truck stop: which end it comes in at (+1: heading +lx). */
-  dir?: DepotDir;
 }
 
 /** Prices: a locomotive and each wagon; half is refunded when sold. */
@@ -424,13 +407,18 @@ export function stopCells(st: Station): Cell[] {
   return isDepot(st) ? driveCells(st) : geomOf(st).track;
 }
 
+/** The depot lot a stop is worked as: a depot itself, a truck stop with a yard — or null. */
+const backInLot = (st: Station): Station | null => (isDepot(st) ? st : hasYard(st) ? yardLot(st) : null);
+
 /** Road cells a truck heading TO a stop aims for (a depot: its entrance). */
 function arriveCells(st: Station): Cell[] {
-  return isDepot(st) ? [depotEntrance(st)] : stopCells(st);
+  const lot = backInLot(st);
+  return lot ? [depotEntrance(lot)] : stopCells(st);
 }
 /** Road cells a truck LEAVING a stop starts from (a depot: its exit). */
 function leaveCells(st: Station): Cell[] {
-  return isDepot(st) ? [depotExit(st)] : stopCells(st);
+  const lot = backInLot(st);
+  return lot ? [depotExit(lot)] : stopCells(st);
 }
 /**
  * Road route honouring the depots' one-way drives (entrance → exit). A depot
@@ -474,12 +462,13 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
   };
   const crossing = (x: number, z: number): 'x' | 'z' | null => (hasRailAt(map, x, z) ? (roadCrossingAxis(map, x, z) ?? 'x') : null);
   const goal = new Set(to.map(([x, z]) => x * n + z));
-  // A depot's drive is one-way (entrance → exit): no steps back along it.
+  // A depot's (a truck stop's) drive is one-way (entrance → exit): no steps back along it.
   const noStep = new Set<number>();
   if (oneWay)
     for (const st of map.stations ?? []) {
-      if (!isDepot(st)) continue;
-      const d = driveCells(st);
+      const lot = backInLot(st);
+      if (!lot) continue;
+      const d = driveCells(lot);
       for (let i = 1; i < d.length; i++) noStep.add((d[i][0] * n + d[i][1]) * n * n + d[i - 1][0] * n + d[i - 1][1]);
     }
 
@@ -618,23 +607,6 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
   return deck.length ? { xs, zs, cum, length: cum[cum.length - 1], deck } : { xs, zs, cum, length: cum[cum.length - 1] };
 }
 
-/** Is `o` standing before `t` in the same truck stop's loading lane? (`t` stops at its own stand, close behind.) */
-const standsBefore = (t: Truck, o: Truck): boolean => t.depot?.phase === 'in' && o.state === 'depot' && t.depot.stop !== undefined && o.depot?.stop === t.depot.stop;
-
-/** A lane that starts with `head` and goes on along `road` from its point `join`. */
-function joinLanes(head: Lane, road: Lane, join: number): Lane {
-  const pts = head.xs.map((x, i): [number, number] => [x, head.zs[i]]);
-  for (let i = 0; i < road.xs.length; i++) if (road.cum[i] > join + 0.06) pts.push([road.xs[i], road.zs[i]]);
-  const lane = polyLane(pts);
-  if (road.deck) lane.deck = road.deck;
-  if (road.zones) {
-    const off = head.length - join;
-    lane.zones = road.zones.map(([a, b, f]) => [a + off, b + off, f]);
-    lane.fast = road.fast;
-  }
-  return lane;
-}
-
 /** The stretches of a lane on dirt road / motorway cells (sampled every 0.1): [s0, s1, speed factor]. */
 function speedZones(lane: Lane, map: TerrainMap): Array<[number, number, number]> {
   const out: Array<[number, number, number]> = [];
@@ -720,7 +692,7 @@ export class TransportSim {
   private railHeld = new Map<string, number>();
   private routeCache = new Map<string, Cell[] | null>();
   /** Yard zones claimed this tick by trucks driving to / backing into a bay. */
-  private zones: Array<{ inside: (x: number, z: number) => boolean; courtesy?: boolean; owner: number }> = [];
+  private zones: Array<{ st: Station; bay: number; dir: DepotDir; owner: number }> = [];
   /** Depot id → the trucks manoeuvring in its yard. */
   private yard = new Map<number, YardClaim[]>();
   /** Depot id → which truck holds each loading bay (null = free). */
@@ -987,18 +959,10 @@ export class TransportSim {
     this.zones = [];
     for (const t of this.trucks) {
       const v = t.depot;
-      const letOut = v?.phase === 'load' && t.waitFor !== null && t.blocked > YARD_COURTESY;
-      if (!v || (v.phase !== 'in' && v.phase !== 'back' && !letOut)) continue;
+      if (!v || (v.phase !== 'in' && v.phase !== 'back')) continue;
       const line = this.snap.lines.find((l) => l.id === t.lineId);
       const st = line ? byId.get(line.stops[t.target]) : undefined;
-      if (!st) continue;
-      const { bay, dir } = v;
-      if (hasYard(st)) {
-        // Waited long for a gap: the traffic stays off the stop altogether.
-        if (letOut) this.zones.push({ inside: (x, z) => inYardRows(st, x, z), courtesy: true, owner: t.id });
-        // Crossing the inner lane on its way in (from just before to its rear off it).
-        else if (v.crosses && t.s > v.sP - 0.8 && t.s < v.sDock) this.zones.push({ inside: (x, z) => inYardCrossing(st, dir, x, z), owner: t.id });
-      } else if (!letOut) this.zones.push({ inside: (x, z) => inBayZone(st, bay, dir, x, z), owner: t.id });
+      if (st) this.zones.push({ st: backInLot(st) ?? st, bay: v.bay, dir: v.dir, owner: t.id });
     }
     for (const t of this.trucks) {
       const line = this.snap.lines.find((l) => l.id === t.lineId);
@@ -1007,11 +971,6 @@ export class TransportSim {
       if (!here || (stopKind(here) !== 'truck' && !isDepot(here) && !isOilLot(here))) {
         if (t.depot) this.leaveDepot(t);
         noRoute.add(line.id);
-        continue;
-      }
-      if (t.leaving && t.s > t.leaving.until) this.leftBay(t);
-      if (hasYard(here) && (t.state === 'depot' || t.state === 'stop')) {
-        this.tickYard(t, dt, line, here, byId, map, prod, earn, poses, noRoute);
         continue;
       }
       if (t.state === 'depot') {
@@ -1063,17 +1022,9 @@ export class TransportSim {
         // Coming to a depot with no bay it can reach now: wait at its stop
         // line, out on the road — not in the yard. At the line it claims a
         // bay and its way in.
-        const truckYard = hasYard(here);
-        const yardStop = isDepot(here) || isOilLot(here) || truckYard;
+        const yardStop = isDepot(here) || isOilLot(here) || hasYard(here);
         const gate = yardStop && !t.depot ? t.lane.length - this.gateHold(t, map) : Infinity;
-        if (t.s >= gate && truckYard) {
-          if (!this.enterYard(t, here, map, poses)) {
-            t.blocked += dt;
-            t.v = 0;
-            t.waitFor = this.yardHolder(here.id);
-            continue;
-          }
-        } else if (t.s >= gate) {
+        if (t.s >= gate) {
           const bay = this.pickBay(here, t);
           if (bay < 0) {
             t.blocked += dt;
@@ -1083,7 +1034,7 @@ export class TransportSim {
           }
           this.bayList(here.id)[bay] = t.id;
           this.yardList(here.id).push({ truck: t.id, kind: 'in', bay });
-          t.depot = { phase: 'wait', dir: 1, bay, bayLane: null, sP: 0, sDock: 0, oil: isOilLot(here) };
+          t.depot = { phase: 'wait', dir: driveDir(here), bay, bayLane: null, sP: 0, sDock: 0, oil: isOilLot(here) };
         }
         const xing = this.crossingAhead(t, map, 0.9);
         if (xing >= 0) {
@@ -1119,7 +1070,7 @@ export class TransportSim {
         }
         t.blocked = 0;
         t.waitFor = null;
-        const stopAt = Math.min(t.lane.length, gate < Infinity && !t.depot && (truckYard ? !this.pickYardBay(here, t, map) : this.pickBay(here, t) < 0) ? gate : Infinity);
+        const stopAt = Math.min(t.lane.length, gate < Infinity && this.pickBay(here, t) < 0 ? gate : Infinity);
         this.steerLane(t, map, poses, dt);
         let cap = Math.min(brakeCap(t.lane, t.s, TRUCK_SPEED, stopAt), this.trafficCap(t, map, poses));
         if (stopAt - t.s > 0.02) cap = Math.max(cap, CREEP);
@@ -1128,14 +1079,12 @@ export class TransportSim {
         this.updatePose(t, poses);
         if (t.s >= t.lane.length) {
           t.s = t.lane.length;
-          if (truckYard && !t.depot) continue; // (at the gate already: claims its bay next)
           this.release(t); // parked at the stop: the junction is free again
           t.v = 0;
-          if (truckYard) t.state = 'depot'; // at its stand
-          else if (isDepot(here) || isOilLot(here)) {
+          if (yardStop) {
             // In at the entrance (the drive is one-way).
             t.state = 'depot';
-            t.depot ??= { phase: 'wait', dir: 1, bay: -1, bayLane: null, sP: 0, sDock: 0, oil: isOilLot(here) };
+            t.depot ??= { phase: 'wait', dir: driveDir(here), bay: -1, bayLane: null, sP: 0, sDock: 0, oil: isOilLot(here) };
           } else {
             t.state = 'stop';
             t.timer = STOP_TIME;
@@ -1477,7 +1426,7 @@ export class TransportSim {
     const near: Array<[number, number, boolean]> = [];
     for (const o of this.trucks) {
       const op = o !== t && poses.get(o.id);
-      if (!op || standsBefore(t, o) || Math.hypot(op.x - me.x, op.z - me.z) > range + 1.5) continue;
+      if (!op || Math.hypot(op.x - me.x, op.z - me.z) > range + 1.5) continue;
       if (Math.hypot(op.x - me.x, op.z - me.z) < 0.1) continue; // same spot (see heldUp)
       const dk = !!op.deck;
       near.push([op.front[0], op.front[1], dk], [op.x, op.z, dk], [op.rear[0], op.rear[1], dk], [(op.x + op.rear[0]) / 2, (op.z + op.rear[1]) / 2, dk]);
@@ -1566,7 +1515,6 @@ export class TransportSim {
   private setPath(t: Truck, path: Cell[] | null, map: TerrainMap): void {
     this.release(t);
     t.path = path;
-    t.head = null;
     t.lane = path && path.length ? this.laneOf(path, map) : null;
     t.lat = t.latTo = t.prevLat = 0;
     t.stopDone = -1;
@@ -1590,13 +1538,11 @@ export class TransportSim {
       // (Through traffic only: the yard's own trucks share it by their claims, see yardFits.)
       const [fx, fz] = laneAt(lane, t.s);
       for (const zn of this.zones) {
-        if (zn.owner === t.id || t.depot) continue;
-        // (Not the yard's own trucks, nor the one in its way: that has to clear first.)
-        if (zn.courtesy && (t.leaving || this.trucks.find((q) => q.id === zn.owner)?.waitFor === t.id)) continue;
-        if (zn.inside(fx, fz)) continue; // already in: drive on out
+        if (t.depot || zn.owner === t.id) continue;
+        if (inBayZone(zn.st, zn.bay, zn.dir, fx, fz)) continue; // already in: drive on out
         for (let d = 0; d <= LOOK_AHEAD + 1e-6; d += 0.11) {
           const [px, pz] = laneAt(lane, t.s + d);
-          if (zn.inside(px, pz)) {
+          if (inBayZone(zn.st, zn.bay, zn.dir, px, pz)) {
             const o = this.trucks.find((q) => q.id === zn.owner);
             return o ? this.waitOn(t, o) : true;
           }
@@ -1606,7 +1552,7 @@ export class TransportSim {
     for (const o of this.trucks) {
       if (o === t) continue;
       const op = poses.get(o.id);
-      if (!op || standsBefore(t, o)) continue;
+      if (!op) continue;
       // On the very same spot (trucks starting at one stop): a parked one is
       // ignored; of two leaving together the lower id goes first.
       if (Math.hypot(op.x - me.x, op.z - me.z) < 0.1) {
@@ -1717,8 +1663,8 @@ export class TransportSim {
       for (let i = 0; i < n; i++) if (bays[i] === null) return i;
       return -1;
     }
-    for (let i = bays.length - 1; i >= 0; i--)
-      if (bays[i] === null && bayUsable(i, 1) && this.yardFits(st.id, 'in', i, t)) return i;
+    for (let i = (hasYard(st) ? YARD_BAYS : bays.length) - 1; i >= 0; i--)
+      if (bays[i] === null && bayUsable(backInLot(st) ?? st, i, driveDir(st)) && this.yardFits(st.id, 'in', i, t)) return i;
     return -1;
   }
 
@@ -1746,245 +1692,28 @@ export class TransportSim {
     return b;
   }
 
+  /** Are all doors of a truck stop taken, with a truck waiting a while at its gate? */
+  private doorNeeded(st: Station): boolean {
+    if (this.bayList(st.id).slice(0, YARD_BAYS).includes(null)) return false;
+    return this.trucks.some((q) => {
+      if (q.state !== 'drive' || q.depot || q.blocked <= FULL_LOAD_YIELD || !q.lane) return false;
+      return this.snap.lines.find((l) => l.id === q.lineId)?.stops[q.target] === st.id;
+    });
+  }
+
+  /** Which doors of a truck stop have a truck backed in, by lx (its model). */
+  yardBays(st: Station): boolean[] {
+    const b = this.bays.get(st.id);
+    const docked = Array.from({ length: YARD_BAYS }, (_, i) => b?.[i] != null && this.trucks.some((t) => t.id === b[i] && t.depot?.phase === 'load'));
+    return st.flip ? docked.reverse() : docked;
+  }
+
   /** Free a truck's bay and drop its depot visit. */
   private leaveDepot(t: Truck): void {
     for (const b of this.bays.values()) for (let i = 0; i < b.length; i++) if (b[i] === t.id) b[i] = null;
     this.freeYard(t);
     t.depot = null;
-    t.leaving = null;
     if (t.state === 'depot') t.state = 'stop';
-  }
-
-  // ---------------------------------------------------------------- truck stop yards (truckYard.ts)
-
-  /** Out of a truck stop's loading lane: its stand and the way out are free. */
-  private leftBay(t: Truck): void {
-    const l = t.leaving;
-    if (!l) return;
-    const bays = this.bayList(l.stop);
-    if (bays[l.bay] === t.id) bays[l.bay] = null;
-    const y = this.yardList(l.stop);
-    for (let i = y.length - 1; i >= 0; i--) if (y[i].truck === t.id) y.splice(i, 1);
-    t.leaving = null;
-  }
-
-  /** The stop (id) a truck is heading for / at. */
-  private stopOf(t: Truck): number | undefined {
-    return this.snap.lines.find((l) => l.id === t.lineId)?.stops[t.target];
-  }
-
-  /** Which way a truck stop's loading lane is worked now: as the trucks in it head, else as its roads suggest. */
-  private yardHeading(st: Station, map: TerrainMap): DepotDir {
-    for (const id of this.bayList(st.id)) {
-      const v = id === null ? null : this.trucks.find((q) => q.id === id);
-      const d = v?.depot?.dir ?? v?.leaving?.dir;
-      if (d) return d;
-    }
-    return yardDir(map, st);
-  }
-
-  /**
-   * The stand a truck on its way to a truck stop would take, with the way in:
-   * the foremost one with nobody at it or behind it — or null. Trucks come in
-   * from one end at a time, and not while others pull out.
-   */
-  private pickYardBay(st: Station, t: Truck, map: TerrainMap): { bay: number; dir: DepotDir; way: YardWayIn } | null {
-    if (!t.path) return null;
-    const stands = this.bayList(st.id);
-    let bay = -1;
-    while (bay + 1 < YARD_STANDS && stands[bay + 1] === null) bay++;
-    if (bay < 0) return null;
-    const dir = this.yardHeading(st, map);
-    const way = yardWayIn(st, t.path, bay, dir);
-    if (!way) return null;
-    const from: DepotDir = way.crosses ? 1 : -1;
-    if (this.yardList(st.id).some((c) => c.truck !== t.id && (c.kind === 'out' || c.dir !== from))) return null;
-    return { bay, dir, way };
-  }
-
-  /** At a truck stop's gate: claim a stand and carry the lane on to it. False: none now, wait. */
-  private enterYard(t: Truck, here: Station, map: TerrainMap, poses: Map<number, TruckPose>): boolean {
-    const pick = this.pickYardBay(here, t, map);
-    if (!pick) return false;
-    const { bay, dir, way } = pick;
-    if (way.crosses)
-      for (const o of this.trucks) {
-        const p = o !== t && !o.depot && poses.get(o.id);
-        if (p && [p.front, [p.x, p.z], p.rear].some(([x, z]) => inYardCrossing(here, dir, x, z))) return false;
-      }
-    this.bayList(here.id)[bay] = t.id;
-    this.yardList(here.id).push({ truck: t.id, kind: 'in', bay, dir: way.crosses ? 1 : -1 });
-    t.path = way.cells;
-    const row = this.laneOf(way.cells, map);
-    const lane = t.head ? joinLanes(t.head.lane, row, t.head.join) : row;
-    // Off that lane near its end, into the loading lane.
-    const [x0, z0] = way.tail[0], n = lane.xs.length - 1;
-    const ux = lane.xs[n] - lane.xs[n - 1], uz = lane.zs[n] - lane.zs[n - 1], ul = Math.hypot(ux, uz) || 1;
-    const sP = lane.length + ((x0 - lane.xs[n]) * ux + (z0 - lane.zs[n]) * uz) / ul;
-    const pts: Cell[] = [];
-    for (let i = 0; i <= n; i++) if (lane.cum[i] < sP - 0.02) pts.push([lane.xs[i], lane.zs[i]]);
-    const whole = polyLane([...pts, ...way.tail]);
-    if (lane.deck) whole.deck = lane.deck;
-    if (lane.zones) {
-      whole.zones = lane.zones.map(([a, b, k]) => [a, Math.min(b, sP), k]);
-      whole.fast = lane.fast;
-    }
-    t.lane = whole;
-    t.depot = { phase: 'in', dir, bay, bayLane: null, sP, sDock: sP + 2.4 + TRUCK_HITCH + TRAILER_AXLE, crosses: way.crosses, stop: here.id };
-    return true;
-  }
-
-  /** Whom a truck waiting at a full truck stop waits for: the foremost one standing there (the others can't go before it). */
-  private yardHolder(id: number): number | null {
-    const b = this.bayList(id);
-    for (let i = YARD_STANDS - 1; i >= 0; i--) {
-      const o = b[i] === null ? undefined : this.trucks.find((q) => q.id === b[i]);
-      if (o?.depot?.phase === 'load') return o.id;
-    }
-    return this.yardList(id)[0]?.truck ?? null;
-  }
-
-  /** A truck stop's doors (along +lx): which have a truck standing by. */
-  yardBays(id: number): boolean[] {
-    const out = Array.from({ length: YARD_STANDS }, () => false);
-    for (const b of this.bays.get(id) ?? []) {
-      const v = b === null ? null : this.trucks.find((q) => q.id === b)?.depot;
-      if (v?.phase === 'load') out[v.dir > 0 ? v.bay : YARD_STANDS - 1 - v.bay] = true;
-    }
-    return out;
-  }
-
-  /**
-   * A truck at its stand in a truck stop's loading lane: (un)loads (full load:
-   * until full), and drives on, round the end and onto the route to the next
-   * stop, when those before it have gone and the road is clear. A new truck
-   * starts standing there.
-   */
-  private tickYard(
-    t: Truck,
-    dt: number,
-    line: Line,
-    here: Station,
-    byId: Map<number, Station>,
-    map: TerrainMap,
-    prod: ProductionSim,
-    earn: Earn,
-    poses: Map<number, TruckPose>,
-    noRoute: Set<number>,
-  ): void {
-    const v = t.depot;
-    const stands = this.bayList(here.id);
-    if (!v) {
-      t.timer -= dt;
-      if (t.timer > 0) return;
-      let bay = YARD_STANDS - 1;
-      while (bay >= 0 && stands[bay] !== null) bay--;
-      // Those queueing at the gate go first (for a while).
-      const queue = t.blocked < NEW_TRUCK_WAIT && this.trucks.some((q) => q.state === 'drive' && !q.depot && q.blocked > 1 && this.stopOf(q) === here.id);
-      if (bay < 0 || queue || this.yardList(here.id).length) {
-        t.timer = 1;
-        t.blocked += 1;
-        return;
-      }
-      const dir = this.yardHeading(here, map);
-      stands[bay] = t.id;
-      t.blocked = 0;
-      this.setPath(t, null, map);
-      t.lane = polyLane(yardStand(here, bay, dir));
-      t.s = t.lane.length;
-      t.v = 0;
-      t.state = 'depot';
-      t.timer = STOP_TIME;
-      t.depot = { phase: 'load', dir, bay, bayLane: null, sP: 0, sDock: 0, stop: here.id };
-    } else if (v.phase !== 'load') {
-      // Just stopped at its stand.
-      t.v = 0;
-      t.blocked = 0;
-      t.waitFor = null;
-      this.serveStop(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn);
-      t.timer = STOP_TIME;
-      v.phase = 'load';
-      this.freeYard(t);
-    } else {
-      t.timer -= dt;
-      if (t.timer > 0) return;
-      const blocking = this.trucks.some((q) => q !== t && q.waitFor === t.id && q.blocked > FULL_LOAD_YIELD);
-      if (!blocking && this.waitForLoad(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn)) {
-        t.timer = 1; // waiting to fill up
-        t.blocked = 0;
-        t.waitFor = null;
-        return;
-      }
-      const next = (t.target + 1) % line.stops.length;
-      const route = this.route(map, here, byId.get(line.stops[next]) ?? null);
-      const out = route && yardWayOut(here, route, v.bay, v.dir);
-      if (!out) {
-        // No road there: off the map until there is one (frees the stand).
-        noRoute.add(line.id);
-        this.leaveDepot(t);
-        this.setPath(t, null, map);
-        poses.delete(t.id);
-        t.target = next;
-        t.state = 'noroute';
-        t.timer = 2;
-        return;
-      }
-      const wait = (o: number | null) => {
-        t.blocked += 0.2;
-        t.timer = 0.2;
-        t.waitFor = o;
-      };
-      // One still standing before it (or on its way there), or others coming in.
-      for (let i = v.bay + 1; i < YARD_STANDS; i++) {
-        const o = stands[i] === null ? null : this.trucks.find((q) => q.id === stands[i]);
-        if (o && !o.leaving) return wait(o.id);
-      }
-      const coming = this.yardList(here.id).find((c) => c.kind === 'in');
-      if (coming) return wait(coming.truck);
-      const road = this.laneOf(out.cells, map);
-      const head = polyLane(out.head);
-      const join = nearestS(road, out.head[out.head.length - 1], 8);
-      const lane = joinLanes(head, road, join);
-      if (this.yardExitBlocked(t, here.id, lane, 1, head.length, poses)) return wait(t.waitFor);
-      this.serveStop(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn);
-      this.yardList(here.id).push({ truck: t.id, kind: 'out', bay: v.bay });
-      this.setPath(t, null, map);
-      t.path = out.cells;
-      t.lane = lane;
-      t.head = { lane: head, join };
-      t.s = 1; // (the lane starts a cell behind its front)
-      t.v = 0;
-      t.waitFor = null;
-      t.leaving = { stop: here.id, bay: v.bay, dir: v.dir, until: head.length + TRUCK_HITCH + TRAILER_AXLE + 0.1 };
-      t.depot = null;
-      t.target = next;
-      t.state = 'drive';
-    }
-    this.updatePose(t, poses);
-  }
-
-  /**
-   * Would a truck pulling out along `lane` cut in on someone? Looks over the
-   * whole turn onto the road (`to`), so it never stops halfway across. (Those
-   * pulling out before it: it follows them.)
-   */
-  private yardExitBlocked(t: Truck, stop: number, lane: Lane, s0: number, to: number, poses: Map<number, TruckPose>): boolean {
-    if (t.pass > 0) return false;
-    for (const o of this.trucks) {
-      const p = o !== t && o.state === 'drive' && poses.get(o.id);
-      if (!p || p.deck) continue;
-      // Room for the whole truck past the turn, too: it must not stop across the other lane.
-      const mate = o.leaving?.stop === stop;
-      const s1 = mate ? to + 0.4 : s0 + 0.1, s2 = mate || o.v < 0.5 ? to + 1.3 : to + 0.4;
-      const body: Array<[number, number]> = [p.front, [p.x, p.z], p.rear, [(p.x + p.rear[0]) / 2, (p.z + p.rear[1]) / 2]];
-      // One coming along: where it will be in a moment counts too.
-      if (o.lane && o.v > 0.3 && t.blocked < YARD_COURTESY) for (const d of [0.4, 0.8, 1.2]) body.push(laneAt(o.lane, Math.min(o.lane.length, o.s + d)));
-      for (let s = s1; s <= s2; s += 0.11) {
-        const [px, pz] = laneAt(lane, s);
-        for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP + 0.05) return this.waitOn(t, o);
-      }
-    }
-    return false;
   }
 
   /**
@@ -2023,11 +1752,11 @@ export class TransportSim {
         this.yardList(here.id).push({ truck: t.id, kind: 'in', bay });
         v.bay = bay;
       }
-      const path = bayPath(here, v.bay, v.dir);
+      const path = bayPath(backInLot(here) ?? here, v.bay, v.dir);
       v.bayLane = polyLane(path.pts);
       v.sP = path.sP;
       v.sDock = path.sDock;
-      t.lane = polyLane(bayApproach(here, v.bay, v.dir));
+      t.lane = polyLane(bayApproach(backInLot(here) ?? here, v.bay, v.dir));
       t.s = 0;
       t.blocked = 0;
       v.phase = 'in';
@@ -2065,6 +1794,14 @@ export class TransportSim {
     } else if (v.phase === 'load') {
       t.timer -= dt;
       if (t.timer <= 0) {
+        // (A truck stop, full load: wait till it is — unless every door is taken
+        // and someone has been waiting a while for one; see 'stop' above.)
+        if (hasYard(here) && !this.doorNeeded(here) && this.waitForLoad(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn)) {
+          t.timer = 1;
+          t.blocked = 0;
+          t.waitFor = null;
+          return;
+        }
         if (this.yardFits(here.id, 'out', v.bay, t)) {
           this.yardList(here.id).push({ truck: t.id, kind: 'out', bay: v.bay });
           v.phase = 'out';

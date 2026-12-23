@@ -1,14 +1,14 @@
 /**
  * TruckStopModel — a truck loading dock (kamionrakodó) that docks onto one
- * side of an industry lot: a raised ramp, a warehouse with three numbered dock
+ * side of an industry lot: a raised ramp, a warehouse with four numbered dock
  * doors (rubber shelters, stop / go lights, levellers), small canopies, a
  * glazed two-storey office, a roof sign with a truck, and a forklift shuttling
  * along the ramp. Goods stack up beside the doors as its storage fills.
  *
  * Same frame as StationModel: design units (scaled ×2 in the game), 3 long
  * along X, local +Z away from the industry; the dock row is z ∈ [−0.5, 0]
- * next to it (`yard`) the loading lane z ∈ [0, 0.5], where the trucks stop
- * alongside the ramp (sim/truckYard.ts), then the road row (drawn by
+ * next to it (`yard`) the loading bays z ∈ [0, 0.5], where the trucks back in
+ * to the ramp (sim/truckYard.ts), then its one-way drive (drawn by
  * Roads.tsx); an old stop without a yard has the road right at the ramp.
  * Y = 0 is the ground.
  * The canopies stay short, so the ramp and the goods show from above.
@@ -19,7 +19,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { YARD_DOOR_LX, YARD_LANE_LZ, yardLoop } from '../sim';
+import { YARD_LX } from '../sim';
 import { Kit, Parts, rnd, type Geoms, type V3 } from './modelKit';
 
 export interface TruckStopModelProps {
@@ -34,6 +34,8 @@ export interface TruckStopModelProps {
   yard?: boolean;
   /** Which doors have a truck (open, red light); unset: two of them, for show. */
   busy?: readonly boolean[];
+  /** The drive runs the other way (towards −X). */
+  flip?: boolean;
 }
 
 const C = {
@@ -47,9 +49,9 @@ const C = {
 /** Ramp top height (truck bed height). */
 const D = 0.09;
 const HALL = { x0: -1.42, x1: 0.86, z0: -0.48, z1: -0.245, h: 0.31 };
-/** Door centres (sim/truckYard.ts YARD_DOOR_LX are the same, in cells). */
-const DOORS = YARD_DOOR_LX.map((lx) => (lx - 2.5) / 2);
-const SHOW_BUSY = [false, true, true];
+/** Door centres (sim/depot.ts YARD_LX are the same, in cells). */
+const DOORS = YARD_LX.map((lx) => (lx - 2.5) / 2);
+const SHOW_BUSY = [false, true, true, false];
 
 function dock(k: Kit): void {
   k.wall(C.side, 0, 0, -0.25, [2.94, D - 0.014, 0.45], 0.7);
@@ -277,31 +279,30 @@ function doorGeoms(busy: readonly boolean[]): Geoms {
   return g;
 }
 
-/** The yard: an asphalt apron as high as the road, the loading lane's marks, the turning loops. */
-let yardCache: Geoms | null = null;
-function yardGeoms(): Geoms {
-  if (yardCache) return yardCache;
+/** The yard: an asphalt apron as high as the road, a marked bay at each door, arrows along the one-way drive. */
+const yardCache = new Map<boolean, Geoms>();
+function yardGeoms(flip: boolean): Geoms {
+  let g = yardCache.get(flip);
+  if (g) return g;
   const k = new Kit();
   const top = 0.0125;
   k.box('#45484d', [0, top / 2, 0.25], [2.98, top, 0.502]);
   for (let i = 1; i < 6; i++) k.box('#3d4044', [-1.49 + i * 0.4967, top + 0.0003, 0.25], [0.005, 0.001, 0.5]);
-  // The loading lane along the ramp: a line beside it, tyre marks, a box at each door.
-  const zl = (YARD_LANE_LZ - 3.5) / 2;
-  k.box(C.white, [0, top + 0.0006, zl + 0.13], [1.7, 0.0012, 0.012]);
-  for (const s of [-1, 1]) k.box('#3a3c40', [0, top + 0.0005, zl + s * 0.042], [2.2, 0.001, 0.022]);
-  for (const x of DOORS) for (const s of [-1, 1]) k.box(C.yellow, [x + s * 0.24, top + 0.0007, zl], [0.012, 0.0012, 0.2]);
-  // The turning loops at both ends: asphalt under the road's end cells, the way round painted on.
-  for (const e of [-1, 1] as const) {
-    k.box('#45484d', [e * 1.25, 0.0055, 0.75], [0.49, 0.011, 0.5]);
-    const pts = yardLoop(e).map(([lx, lz]) => [(lx - 2.5) / 2, (lz - 3.5) / 2]);
-    for (let n = 1; n < pts.length; n++) {
-      if (n % 2 && n !== pts.length - 1) continue; // dashes
-      const [ax, az] = pts[n - 1], [bx, bz] = pts[n];
-      if (Math.max(az, bz) > 0.56) continue; // (the road's own marks there)
-      k.box(C.yellow, [(ax + bx) / 2, top + 0.0008, (az + bz) / 2], [Math.hypot(bx - ax, bz - az), 0.0012, 0.013], [0, -Math.atan2(bz - az, bx - ax), 0]);
+  for (const x of DOORS)
+    for (const s of [-1, 1]) {
+      k.box(C.white, [x + s * 0.15, top + 0.0006, 0.235], [0.012, 0.0012, 0.42]);
+      k.bar(C.yellow, [x + s * 0.13, top + 0.006, 0.02], [x + s * 0.13, top + 0.006, 0.15], 0.012);
+      // Tyre marks into the bay.
+      k.box('#3a3c40', [x + s * 0.042, top + 0.0005, 0.29], [0.022, 0.001, 0.4]);
     }
+  // Which way the drive runs.
+  const d = flip ? -1 : 1, z = 0.75 + d * 0.1;
+  for (const x of [-1.2, 0, 1.2]) {
+    k.box(C.white, [x - d * 0.05, 0.0165, z], [0.13, 0.0015, 0.022]);
+    for (const s of [-1, 1]) k.box(C.white, [x + d * 0.025, 0.0165, z + s * 0.024], [0.085, 0.0015, 0.022], [0, d * s * 0.72, 0]);
   }
-  return (yardCache = k.build());
+  yardCache.set(flip, (g = k.build()));
+  return g;
 }
 
 /** The goods waiting: 0–18 pieces beside the doors, in layers of six. */
@@ -374,13 +375,13 @@ function Forklift({ phase }: { phase: number }) {
   );
 }
 
-export function TruckStopModel({ position = [0, 0, 0], scale = 1, rotationY = 0, phase = 0, fill = 0, yard = false, busy = SHOW_BUSY }: TruckStopModelProps) {
+export function TruckStopModel({ position = [0, 0, 0], scale = 1, rotationY = 0, phase = 0, fill = 0, yard = false, busy = SHOW_BUSY, flip = false }: TruckStopModelProps) {
   const n = Math.round(Math.min(1, Math.max(0, fill)) * STOCK_MAX);
   return (
     <group position={position} scale={scale} rotation={[0, rotationY, 0]}>
       <Parts g={staticGeoms()} />
       <Parts g={doorGeoms(busy)} cast={false} />
-      {yard && <Parts g={yardGeoms()} cast={false} />}
+      {yard && <Parts g={yardGeoms(flip)} cast={false} />}
       {n > 0 && <Parts g={stockGeoms(n)} />}
       <Forklift phase={phase} />
     </group>

@@ -294,7 +294,7 @@ interface Task {
 const TASKS: Task[] = [
   { id: 'stop', text: 'Rakj le egy rakodót egy iparág mellé', hint: '4 Rakodó — pl. a fatelep vagy a bánya oldalára' },
   { id: 'stop2', text: 'Rakj le egy második megállót oda, ahová viszed', hint: 'pl. a gyár, az erőmű vagy a város széle' },
-  { id: 'road', text: 'Köss össze két megállót úttal', hint: 'E Földút / 1 Főút — húzd az egyiktől a másikig' },
+  { id: 'road', text: 'Köss össze két megállót úttal', hint: 'E Földút / 1 Főút — a rakodó egyik végén be, a másikon ki: mindkét végéhez kell út' },
   { id: 'line', text: 'Indíts kamionjáratot', hint: 'J Járatok → Új kamionjárat → kattints a megállókra' },
   { id: 'income', text: 'Az első bevétel', hint: 'a kamion leszállítja a rakományt', sticky: true },
   { id: 'power', text: 'Áram: szén a bányából az erőműbe', hint: 'az erőmű magától ellátja a várost' },

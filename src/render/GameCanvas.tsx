@@ -406,6 +406,8 @@ function Scene() {
   const [stationHover, setStationHover] = useState<StationHover | null>(null);
   // Rail station platform length (Q cycles 6 / 8 / 10 / 12 cells).
   const platformExt = useRef(0);
+  // Which way a truck stop's drive runs (Q turns it round).
+  const yardFlip = useRef(false);
   const lastStationW = useRef<[number, number] | null>(null);
   const stationTarget = useCallback(
     (wx: number, wz: number): StationHover | null => {
@@ -416,16 +418,17 @@ function Scene() {
       const tool = game.getActiveTool();
       const ext = tool === 'station' ? platformExt.current : 0;
       const yard = stopToolKind(tool) === 'truck';
-      return t ? { ...t, ext, yard, problem: stationProblem(m, t.anchor, t.side, ext, yard) } : null;
+      return t ? { ...t, ext, yard, flip: yard && yardFlip.current, problem: stationProblem(m, t.anchor, t.side, ext, yard) } : null;
     },
     [terrain, cellOf, game],
   );
   useEffect(() => {
     if (stopToolKind(activeTool) === null) setStationHover(null);
-    if (activeTool !== 'station') return;
+    if (stopToolKind(activeTool) === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'KeyQ' || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
-      platformExt.current = (platformExt.current + 1) % (MAX_PLATFORM_EXT + 1);
+      if (activeTool === 'station') platformExt.current = (platformExt.current + 1) % (MAX_PLATFORM_EXT + 1);
+      else yardFlip.current = !yardFlip.current;
       if (lastStationW.current) setStationHover(stationTarget(...lastStationW.current));
     };
     window.addEventListener('keydown', onKey);
@@ -764,7 +767,7 @@ function Scene() {
           if (!h) return;
           const cost = tool.cost + 2 * h.ext * PLATFORM_CELL_PRICE;
           if (h.problem || !game.canAfford(cost)) return;
-          if (terrain.buildStation(h.anchor, h.side, stop, h.ext)) game.spend(cost);
+          if (terrain.buildStation(h.anchor, h.side, stop, h.ext, h.flip)) game.spend(cost);
           setStationHover(stationTarget(wx, wz));
           return;
         }

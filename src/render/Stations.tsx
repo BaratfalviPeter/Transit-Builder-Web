@@ -83,7 +83,7 @@ export function Stations({ map, cellSize }: { map: TerrainMap; cellSize: number 
           <group key={s.id}>
             {/* (Already merged geometry: no StaticBatch.) */}
             {stopKind(s) === 'truck' ? (
-              <TruckStopModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} phase={s.id * 1.7} fill={total / STATION_CAPACITY} yard={s.yard} busy={s.yard ? sim.yardBays(s.id) : undefined} />
+              <TruckStopModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} phase={s.id * 1.7} fill={total / STATION_CAPACITY} yard={s.yard} flip={s.flip} busy={s.yard ? sim.yardBays(s) : undefined} />
             ) : (
               <StationModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} phase={s.id * 1.7} fill={total / STATION_CAPACITY} ext={s.ext ?? 0} />
             )}
@@ -177,6 +177,8 @@ export interface StationHover {
   ext: number;
   /** With a yard row (truck stops). */
   yard?: boolean;
+  /** Its drive runs the other way. */
+  flip?: boolean;
   /** Why it can't be built here, or null. */
   problem: string | null;
 }
@@ -214,18 +216,19 @@ export function StationPreview({
           </mesh>
         );
       })}
-      {/* A truck stop: the road joins at its two ends. */}
+      {/* A truck stop: the road joins at its two ends, in and out. */}
       {hover.yard &&
         [0, 1].map((k) => {
-          const [a, b] = k ? [g.track[g.track.length - 1], g.track[g.track.length - 2]] : [g.track[0], g.track[1]];
+          const last = g.track.length - 1;
+          const [a, b] = !!k !== !!hover.flip ? [g.track[last], g.track[last - 1]] : [g.track[0], g.track[1]];
           return (
             <Html key={k} zIndexRange={[9, 0]} position={[(2 * a[0] - b[0] - half) * cellSize, y + 0.3 * cellSize, (2 * a[1] - b[1] - half) * cellSize]} center style={{ pointerEvents: 'none' }}>
-              <div className="station-tip">út ide</div>
+              <div className="station-tip">{k ? 'kihajtó ➡' : '➡ behajtó'}</div>
             </Html>
           );
         })}
       <Html zIndexRange={[10, 0]} position={[pos[0], pos[1] + cellSize * 1.4, pos[2]]} center style={{ pointerEvents: 'none' }}>
-        <div className={'station-tip' + (ok ? '' : ' is-bad')}>{ok ? (kind === 'truck' ? `🚚 Kamionrakodó · $${cost}` : `🚉 Vasútállomás · ${6 + 2 * hover.ext} cellás peron · $${cost} · Q: hossz`) : reason}</div>
+        <div className={'station-tip' + (ok ? '' : ' is-bad')}>{ok ? (kind === 'truck' ? `🚚 Kamionrakodó · $${cost} · Q: irány` : `🚉 Vasútállomás · ${6 + 2 * hover.ext} cellás peron · $${cost} · Q: hossz`) : reason}</div>
       </Html>
     </group>
   );

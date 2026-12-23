@@ -339,7 +339,7 @@ export class TerrainStore {
    * the rail network, a truck stop lays its road row. One commit. Returns
    * false if the rules forbid it.
    */
-  buildStation(anchor: readonly [number, number], side: Side, kind: StopKind = 'rail', ext = 0): boolean {
+  buildStation(anchor: readonly [number, number], side: Side, kind: StopKind = 'rail', ext = 0, flip = false): boolean {
     if (kind !== 'rail') ext = 0;
     const yard = kind === 'truck';
     if (stationProblem(this.map, anchor, side, ext, yard)) return false;
@@ -353,7 +353,7 @@ export class TerrainStore {
     if (kind === 'truck') for (const [x, z] of g.track) set(x, z, CellType.Road);
     const stations = this.map.stations ?? [];
     const id = stations.reduce((m, st) => Math.max(m, st.id), 0) + 1;
-    this.commit({ cells, stations: stations.concat({ id, anchor: [anchor[0], anchor[1]], side, kind, ...(ext ? { ext } : {}), ...(yard ? { yard } : {}) }) }, true);
+    this.commit({ cells, stations: stations.concat({ id, anchor: [anchor[0], anchor[1]], side, kind, ...(ext ? { ext } : {}), ...(yard ? { yard } : {}), ...(yard && flip ? { flip } : {}) }) }, true);
     if (kind === 'truck') {
       this.roadCount += g.track.length;
       this.emit();

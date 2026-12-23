@@ -7,7 +7,7 @@
  * the side — for a RAIL station a through-track (an ordinary rail-network
  * edge, so the rail planner can join it at either end), for a TRUCK stop a
  * road (ordinary Road cells, so it joins the road network) with a yard row
- * between: trucks stop alongside the ramp there (truckYard.ts). At most one stop
+ * between: trucks back in to the ramp there (truckYard.ts). At most one stop
  * per side; each is a gate of the industry's interior.
  *
  * The CITY works the same way: a stop takes a 6×6 window of the city square
@@ -54,6 +54,8 @@ export interface Station {
   readonly ext?: number;
   /** A truck stop with a yard row (truckYard.ts); unset: an old one, trucks halt on its road. */
   readonly yard?: boolean;
+  /** Its one-way drive runs the other way (in at the other end). */
+  readonly flip?: boolean;
   /** What it does for its industry: deliveries in, products out, or both (missing = both). */
   readonly role?: StopRole;
   /** Its share of the industry's output among the stops that take output (0…100; missing = 50). */

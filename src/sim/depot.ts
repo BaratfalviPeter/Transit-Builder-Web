@@ -12,7 +12,7 @@
  *   lz 4      loading bays (Station cells): trucks back in to the docks
  *   lz 5      the drive (Road cells), one-way: a truck comes in at lx 0,
  *             drives +lx in the outer lane past a free bay, backs in, and
- *             leaves at lx 5 (the dir −1 paths are kept for a two-way drive)
+ *             leaves at lx 5 (dir −1: a truck stop's yard worked the other way)
  *
  * Matches DepotModel (design units ×2, model rotationY = −rot·π/2).
  * Pure TypeScript.
@@ -88,11 +88,13 @@ export function depotCells(st: Station): Array<{ x: number; z: number; lz: numbe
 /** The drive's cells, entrance first. */
 export function driveCells(st: Station): Array<[number, number]> {
   const out: Array<[number, number]> = [];
-  for (let lx = 0; lx < DEPOT_SIZE; lx++) out.push(depotToWorld(st, lx, DEPOT_SIZE - 1));
+  for (let lx = 0; lx < DEPOT_SIZE; lx++) out.push(depotToWorld(st, st.flip ? DEPOT_SIZE - 1 - lx : lx, DEPOT_SIZE - 1));
   return out;
 }
-export const depotEntrance = (st: Station): [number, number] => depotToWorld(st, 0, DEPOT_SIZE - 1);
-export const depotExit = (st: Station): [number, number] => depotToWorld(st, DEPOT_SIZE - 1, DEPOT_SIZE - 1);
+/** Which way its drive runs: +1 in at lx 0; −1 (a truck stop turned round, truckYard.ts) in at lx 5. */
+export const driveDir = (st: Station): DepotDir => (st.flip ? -1 : 1);
+export const depotEntrance = (st: Station): [number, number] => depotToWorld(st, st.flip ? DEPOT_SIZE - 1 : 0, DEPOT_SIZE - 1);
+export const depotExit = (st: Station): [number, number] => depotToWorld(st, st.flip ? 0 : DEPOT_SIZE - 1, DEPOT_SIZE - 1);
 /** Centre of the lot (grid coords). */
 export const depotCenter = (st: Station): [number, number] => depotToWorld(st, (DEPOT_SIZE - 1) / 2, (DEPOT_SIZE - 1) / 2);
 
@@ -146,18 +148,17 @@ const TURN = 0.6;
 
 /** The drive lane a truck working `dir` uses. */
 const laneZ = (dir: DepotDir) => (dir > 0 ? DRIVE_LZ : DRIVE_LZ_BACK);
+/** Doors of a truck stop worked as a depot lot (`yard`, truckYard.ts), by local lx. */
+export const YARD_LX: readonly number[] = [1.2, 2.1, 3.0, 3.9];
+/** Bay i's centre (local lx), counted from the entrance (a truck stop's either end). */
+export const bayLx = (st: Station, i: number): number => (st.yard ? YARD_LX[st.flip ? YARD_LX.length - 1 - i : i] : BAY_LX[i]);
 /** Point P (local lx) a truck drives to before backing into bay i. */
-const turnPoint = (i: number, dir: DepotDir) => BAY_LX[i] + dir * (TURN + CLEAR);
+const turnPoint = (st: Station, i: number, dir: DepotDir) => bayLx(st, i) + dir * (TURN + CLEAR);
 
 /** Can a truck working `dir` use bay i (its turn point must be on the lot)? */
-export function bayUsable(i: number, dir: DepotDir): boolean {
-  const p = turnPoint(i, dir);
-  return p >= -0.05 && p <= DEPOT_SIZE - 0.3;
+export function bayUsable(st: Station, i: number, dir: DepotDir): boolean {
+  return turnPoint(st, i, dir) * dir <= (dir > 0 ? DEPOT_SIZE - 0.3 : 0.7);
 }
-
-/** The end a truck arrives at (dir +1: lx 0) and the one it leaves by. */
-export const depotIn = (st: Station, dir: DepotDir) => (dir > 0 ? depotEntrance(st) : depotExit(st));
-export const depotOut = (st: Station, dir: DepotDir) => (dir > 0 ? depotExit(st) : depotEntrance(st));
 
 /**
  * Bay i's path, drawn in the truck's FORWARD direction when it leaves: from
@@ -167,7 +168,7 @@ export const depotOut = (st: Station, dir: DepotDir) => (dir > 0 ? depotExit(st)
  * stands before backing in) and sDock (backed in).
  */
 export function bayPath(st: Station, i: number, dir: DepotDir): { pts: Array<[number, number]>; sP: number; sDock: number } {
-  const bx = BAY_LX[i];
+  const bx = bayLx(st, i);
   const lz = laneZ(dir);
   const local: Array<[number, number]> = [
     [bx, 3.3],
@@ -179,7 +180,7 @@ export function bayPath(st: Station, i: number, dir: DepotDir): { pts: Array<[nu
     const t = k / 8, u = 1 - t;
     local.push([u * u * bx + 2 * u * t * bx + t * t * ex, u * u * 4.3 + 2 * u * t * lz + t * t * lz]);
   }
-  const pX = turnPoint(i, dir);
+  const pX = turnPoint(st, i, dir);
   local.push([dir > 0 ? Math.max(pX, DEPOT_SIZE - 1) : Math.min(pX, 0), lz]);
   let s = 0, sP = 0;
   for (let k = 1; k < local.length; k++) {
@@ -196,7 +197,7 @@ export function bayPath(st: Station, i: number, dir: DepotDir): { pts: Array<[nu
 export function bayApproach(st: Station, i: number, dir: DepotDir): Array<[number, number]> {
   return worldPoints(st, [
     [dir > 0 ? 0 : DEPOT_SIZE - 1, laneZ(dir)],
-    [turnPoint(i, dir), laneZ(dir)],
+    [turnPoint(st, i, dir), laneZ(dir)],
   ]);
 }
 
@@ -206,7 +207,7 @@ export function bayApproach(st: Station, i: number, dir: DepotDir): Array<[numbe
  */
 export function inBayZone(st: Station, i: number, dir: DepotDir, x: number, z: number): boolean {
   const [lx, lz] = worldToDepot(st, x, z);
-  const bx = BAY_LX[i];
+  const bx = bayLx(st, i);
   const a = dir > 0 ? bx - 0.3 : bx - TURN - 0.3;
   const b = dir > 0 ? bx + TURN + 0.3 : bx + 0.3;
   return lx >= a && lx <= b && lz >= 3.9 && lz <= 5.5;

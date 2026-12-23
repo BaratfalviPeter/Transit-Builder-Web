@@ -367,6 +367,13 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   (`useTutorial`, közös modul-tároló). A Súgóból (H) mindkettő újra előhozható. ÚJ JÁTÉK (Játék panel,
   csőd ablak) → `resetTutorial()`: újra feljön a bemutató, üres feladatlista. Cél: `GOAL_POPULATION` 5000
   (`CityDevelopment.ts`).
+- HANGOK (`src/audio/`, 2026-12): minden hang KÓDBÓL készül (Web Audio, nincs hangfájl). `synth.ts`: `SOUNDS[név](ctx, out, t)` egyszeri
+  hangok + hurkok (`TruckLoop`, `TrainLoop`, `HumLoop`, `NoiseLoop`); `engine.ts`: keverő (effects / vehicles / ambience → master → limiter,
+  `MAKEUP`), `play(név, {bus, gain, pan, gap})`; az AudioContext az ELSŐ kattintásra / billentyűre jön létre (böngésző-szabály), némításnál
+  és háttérben áll. `SoundDriver.tsx` (a Canvasban, a kamera a fül; fele hangerő 9 egységnél): csak FIGYELI a szimulációt, az nem tud a
+  hangról — építés a terrain store változásából + az aktív eszközből, pénz a `payments`-ből, a 6 legközelebbi kamion / 3 vonat motorja,
+  légfék, tolatójelző (t.v < 0), sínillesztés, duda + csengő a záródó sorompónál, szél / madár / víz / város / az ipar gépei. Beállítás:
+  `soundSettings.ts` (localStorage `tb.sound`), Játék panel csúszkák + 🔊 gomb a menüben. Zene nincs.
 - ERŐMŰ MODELL (2026-12): `CoalPlantModel.tsx` (szénudvar + portáldaru → törőház → ferde szállítóhíd → kazánház villám-táblával →
   tégla turbinacsarnok → trafók → távvezetékoszlop; füstgázszűrő, pernyesiló, kémény, 2 hiperbolikus hűtőtorony). A
   `Kit` osztály csúcsszínes részeket von össze 3 anyagba (matt / fém / világító), egyszer az összes erőműhöz: ~21 000
@@ -589,8 +596,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- A felhasználó most teszteli az új modelleket; SZÓL, ha kezdhetjük (addig ne kezdj bele). Utána (ő kérte):
-  1) HANGOK (most semmi hang nincs a játékban); 2) KAMIONRAKODÓ TOLATÓS BEÁLLÁSSAL, mint a raktárnál: a kamion a
+- 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KÖVETKEZIK (ő kérte): KAMIONRAKODÓ TOLATÓS BEÁLLÁSSAL, mint a raktárnál: a kamion a
   számozott kapukhoz tolat be (most a megálló sorának elején áll meg; minta: `DepotVisit`, `bayPath`, `pickBay`).
 - Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
   új árulánc (farm → malom → élelmiszergyár → város), maradék modellek (bánya, fatelep, raktár, olajfúró).

@@ -18,6 +18,7 @@ import { applyNight, setSkyClock, setSunDir, skyAt, type Sky } from './dayNight'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_CONFIG } from './config';
 import { CameraRig } from './CameraRig';
+import { SoundDriver } from '../audio/SoundDriver';
 import { GridFloor } from './GridFloor';
 import { MapGrid } from './MapGrid';
 import { Clouds } from './CloudLayer';
@@ -916,6 +917,7 @@ function Scene() {
   return (
     <>
       <CameraRig />
+      <SoundDriver cellSize={cellSize} />
       <GameClock />
       <PerfProbe />
       <ShadowController mapSig={mapSig} live={liveShadows} sunSig={sunSig} />

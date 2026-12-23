@@ -141,3 +141,10 @@
 .set__row--stack .set__modes {
   width: 100%;
 }
+.set__row--sound > span {
+  width: 108px;
+}
+.set__row--sound > b {
+  width: 38px;
+  text-align: right;
+}

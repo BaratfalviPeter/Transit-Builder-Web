@@ -39,6 +39,7 @@ import { FinancePanel } from './FinancePanel';
 import { Feedback, GamePanel } from './GamePanel';
 import { Checklist, Intro, resetTutorial, useTutorial } from './Tutorial';
 import { IndustryPanel } from './IndustryPanel';
+import { setSound, useSoundSettings } from '../audio/soundSettings';
 import { StatsWindow } from './StatsWindow';
 import './financePanel.css';
 import './gameUI.css';
@@ -306,6 +307,7 @@ export function GameUI() {
 
       {/* Top-right: panel buttons + help */}
       <div className="ui-menu">
+        <MuteButton />
         <Feedback compact />
         <button type="button" className={'ui-menu__btn' + (stats ? ' is-active' : '')} onClick={() => setStats((v) => !v)} title="Statisztika (K)">
           <span aria-hidden>📊</span>
@@ -550,5 +552,21 @@ function GoalReached({ onClose }: { onClose: () => void }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** 🔊 / 🔇 in the menu (the volumes are in the Játék panel). */
+function MuteButton() {
+  const { muted } = useSoundSettings();
+  return (
+    <button
+      type="button"
+      className="ui-menu__btn"
+      onClick={() => setSound({ muted: !muted })}
+      title={muted ? 'Hang bekapcsolása' : 'Némítás (hangerő: Játék panel)'}
+      aria-label={muted ? 'Hang bekapcsolása' : 'Némítás'}
+    >
+      <span aria-hidden>{muted ? '🔇' : '🔊'}</span>
+    </button>
   );
 }

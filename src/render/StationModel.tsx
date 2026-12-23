@@ -405,15 +405,15 @@ function Cranes({ phase }: { phase: number }) {
   return (
     <>
       <group ref={bridge} name="overhead-crane">
-        <Parts g={g.bridge} />
+        <Parts g={g.bridge} cast={false} />
         <group ref={hook} name="hook" position={[0, 0.29, -0.15]}>
-          <Parts g={g.hook} />
+          <Parts g={g.hook} cast={false} />
         </group>
       </group>
       <group position={[1.03, P, -0.16]}>
         <Parts g={g.post} />
         <group ref={jib} name="jib-crane">
-          <Parts g={g.jib} />
+          <Parts g={g.jib} cast={false} />
         </group>
       </group>
     </>

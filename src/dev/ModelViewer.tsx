@@ -26,6 +26,7 @@ import { LumberMillModel } from '../render/LumberMillModel';
 import { PowerPlantModel } from '../render/PowerPlantModel';
 import { CoalPlantModel } from '../render/CoalPlantModel';
 import { FactoryModel } from '../render/FactoryModel';
+import { GoodsFactoryModel } from '../render/GoodsFactoryModel';
 import { OilRigModel } from '../render/OilRigModel';
 import { OilDepotMaxPreview, OilDepotMinPreview, OilDepotMixPreview, OilDepotModel, RefineryMaxPreview, RefineryPreview } from '../render/OilDepotModel';
 import { StationModel } from '../render/StationModel';
@@ -66,7 +67,8 @@ const VIEWER_MODELS: Array<{
   { id: 'LumberMillModel', label: 'Fatelep', Comp: LumberMillModel },
   { id: 'CoalPlantModel', label: 'Erőmű', Comp: CoalPlantModel },
   { id: 'PowerPlantModel', label: 'Erőmű (régi)', Comp: PowerPlantModel },
-  { id: 'FactoryModel', label: 'Gyár', Comp: FactoryModel },
+  { id: 'GoodsFactoryModel', label: 'Gyár', Comp: GoodsFactoryModel },
+  { id: 'FactoryModel', label: 'Gyár (régi)', Comp: FactoryModel },
   { id: 'OilRigModel', label: 'Olajfúró', Comp: OilRigModel, water: true, zoom: 1.2, lookY: 0.9 },
   { id: 'OilDepotModel', label: 'Olajdepó (2 kamion, 1 vágány)', Comp: OilDepotModel },
   { id: 'OilDepotMin', label: 'Olajdepó (1 kamion, 1 vágány)', Comp: OilDepotMinPreview },

@@ -377,6 +377,12 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   `Pipe`, `Elbow`, `Steam`) miatt NEM törölhető.
 - MODELLKÉSZLET (`src/render/modelKit.tsx`): `Kit` (wall / box / cyl / bar / pipe / plate / ring…, `as('metal'|'glow')`) + `<Parts g>`;
   ezzel készült az erőmű, a vasútállomás és a kamionrakodó. Modul-szintű gyorsítótárba építsd, ne renderenként.
+  Az árnyék be van sütve → a mozgó részeknek `<Parts cast={false}>` (különben az árnyékuk ott marad). `modelKit`-es
+  modellt NE tegyél `StaticBatch`-be (`Industries.tsx` `MERGED`): már össze van vonva, és a villogó / eltűnő részek újraépítést okoznának.
+- GYÁR MODELL (2026-12): `GoodsFactoryModel.tsx` — a játékhoz igazítva deszkából árut készít (a régi acélmű volt): deszkarakások →
+  görgősor be → fűrészfogtetős csarnok → dobozok ki szalagon → robotkar raklapra rakja → konténerek, furgon; torony forgó
+  fogaskerekekkel és víztartállyal, fűrészpor-ciklonok, téglakémény. ~17 000 háromszög. A régi `FactoryModel.tsx` a nézőben
+  („Gyár (régi)”).
 - VASÚTÁLLOMÁS / KAMIONRAKODÓ MODELL (2026-12, újramodellezve): állomás = téglaépület óratoronnyal, íves üvegtetős csarnok
   híddaruval, forgódaru, a készlet a csarnok MELLETT, a szabad peronon (felülről látszik); `ext` a peront nyújtja. A vonat
   helye a modellben z 0,15–0,35, y ≤ 0,40: oda semmi nem lóghat (a régi daru ládája belelógott). Rakodó = 4 számozott kapu
@@ -475,7 +481,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   - Valódi FPS itt nem mérhető (nincs GPU); a rajzolási hívások száma igen
     (Dev fül, `.dev__perf`).
 - Modellnéző: `/?model=MineModel&view=iso&ui=0` (id a `VIEWER_MODELS`-ből, `src/dev/ModelViewer.tsx`:
-  MineModel, LumberMillModel, CoalPlantModel (az erőmű), PowerPlantModel (a régi), FactoryModel, OilRigModel, StationModel, TruckStopModel,
+  MineModel, LumberMillModel, CoalPlantModel (az erőmű), PowerPlantModel (a régi), GoodsFactoryModel (a gyár), FactoryModel (a régi), OilRigModel, StationModel, TruckStopModel,
   Truck, Tanker, Train, Loco, Wagons, Depot, Crossing, OilDepotModel, Refinery, RefineryMax; view = iso | front | side | back | top; ui=0 = panel
   nélkül; kész: `body[data-viewer-ready="<id>:<view>"]`; ismeretlen id → csendben az első modell).
 - MODELLKÉSZÍTŐ FOLYAMAT (a felhasználó hozta, 2026-11): `/new-model <Név>Model <ref/kép.png> [leírás]`
@@ -552,8 +558,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
-- Mergelve (#119): új erőmű-modell. Folyamatban (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó (a felhasználó az új Claude-modell 3D-tudását akarta
-  látni, és kérte a folytatást). Következő jelöltek: gyár (üres udvar), kamion.
+- Mergelve (#119): új erőmű-modell. Folyamatban (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár (a felhasználó az új Claude-modell 3D-tudását akarta
+  látni, és kérte a folytatást). Következő jelölt: kamion. Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
   felhasználó szerint lehet, hogy jobb volt nélküle (nehezítés) — `ötletek.md`, döntés később.
 - Mergelve: #103 (a 0 billentyű magyar billentyűzeten), #104 (olajdepó javításai: U alakú kamionforgalom, hátul be

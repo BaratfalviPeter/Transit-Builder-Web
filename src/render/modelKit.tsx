@@ -149,12 +149,15 @@ export const rnd = (i: number) => {
   return s - Math.floor(s);
 };
 
-/** A built kit's meshes. */
-export function Parts({ g }: { g: Geoms }) {
+/**
+ * A built kit's meshes. `cast` false for small moving parts: the shadow map is
+ * baked (ShadowController), their shadow would stay where they were.
+ */
+export function Parts({ g, cast = true }: { g: Geoms; cast?: boolean }) {
   return (
     <>
       {(Object.keys(g) as Slot[]).map((s) => (
-        <mesh key={s} geometry={g[s]} material={MATS[s]} castShadow={s !== 'glow'} receiveShadow={s !== 'glow'} />
+        <mesh key={s} geometry={g[s]} material={MATS[s]} castShadow={cast && s !== 'glow'} receiveShadow={s !== 'glow'} />
       ))}
     </>
   );

@@ -24,7 +24,7 @@ import { CELL_STYLE } from './terrainStyle';
 import { CoalPlantModel } from './CoalPlantModel';
 import { MineModel } from './MineModel';
 import { LumberMillModel } from './LumberMillModel';
-import { FactoryModel } from './FactoryModel';
+import { GoodsFactoryModel } from './GoodsFactoryModel';
 import { StaticBatch } from './StaticBatch';
 import { useDev } from '../dev/modelEditorStore';
 import { OilRigModel } from './OilRigModel';
@@ -37,6 +37,9 @@ export interface IndustriesProps {
 
 /** Grass surface top (where buildings rest on flat ground), in cellSize units. */
 const FLAT_TOP = CELL_STYLE[CellType.Empty].scaleY;
+
+/** Models built as merged geometry already (modelKit): no StaticBatch. */
+const MERGED = new Set<CellType>([CellType.PowerPlant, CellType.Factory]);
 
 export function Industries({ map, cellSize }: IndustriesProps) {
   const half = (map.size - 1) / 2;
@@ -103,7 +106,7 @@ export function Industries({ map, cellSize }: IndustriesProps) {
             );
           case CellType.Factory:
             return (
-              <FactoryModel
+              <GoodsFactoryModel
                 key={key}
                 position={[wx, wy, wz]}
                 scale={ms}
@@ -127,11 +130,14 @@ export function Industries({ map, cellSize }: IndustriesProps) {
         }
         })();
         return (
-          model && (
+          model &&
+          (MERGED.has(type) ? (
+            model
+          ) : (
             <StaticBatch key={key} enabled={batch}>
               {model}
             </StaticBatch>
-          )
+          ))
         );
       })}
     </group>

@@ -321,7 +321,7 @@ function Forklift({ phase }: { phase: number }) {
   });
   return (
     <group ref={ref} name="forklift" position={[-1.28, D + 0.007, -0.088]}>
-      <Parts g={forkliftGeoms()} />
+      <Parts g={forkliftGeoms()} cast={false} />
     </group>
   );
 }

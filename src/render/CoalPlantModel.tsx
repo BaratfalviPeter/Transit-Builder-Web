@@ -713,10 +713,10 @@ function GrabCrane({ phase }: { phase: number }) {
     <group ref={crane} name="grab-crane">
       <Parts g={g.frame} />
       <group ref={trolley} name="trolley">
-        <Parts g={g.trolley} />
+        <Parts g={g.trolley} cast={false} />
         <mesh ref={rope} material={ROPE_MAT} geometry={ROPE_GEO} />
         <group ref={grab} name="grab">
-          <Parts g={g.grab} />
+          <Parts g={g.grab} cast={false} />
         </group>
       </group>
     </group>

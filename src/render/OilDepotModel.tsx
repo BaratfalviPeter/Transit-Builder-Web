@@ -57,6 +57,8 @@ import {
   WALL_BEND_Z,
   oilLayout,
 } from '../sim/oilDepot';
+import { Kit, Parts, type Geoms } from './modelKit';
+import { C, gable, gridWindow, tree } from './modelParts';
 
 type V3 = [number, number, number];
 
@@ -117,18 +119,18 @@ const M = {
   rail: std('#a3a9b0', { roughness: 0.5, metalness: 0.3 }),
   tank: std('#626b7c', { roughness: 0.85, metalness: 0.1 }),
   tankRoof: std('#535b6b', { roughness: 0.85, metalness: 0.1 }),
-  rust: std('#8f4a2f', { roughness: 0.95 }),
-  rustDark: std('#6a3420', { roughness: 0.95 }),
+  rust: std('#c65f2c', { roughness: 0.95 }),
+  rustDark: std('#8c4522', { roughness: 0.95 }),
   wall: std('#4a5262'),
   wallDark: std('#2f3540'),
   wallBack: std('#3f4655'),
   roof: std('#5a5c61', { roughness: 0.6, metalness: 0.3 }),
   roofRib: std('#6b5244'),
-  canopy: std('#5a5c61', { roughness: 0.85 }),
-  frame: std('#2f333a', { roughness: 0.6, metalness: 0.4 }),
-  girder: std('#7d828b', { roughness: 0.65, metalness: 0.3 }),
+  canopy: std('#d9772f', { roughness: 0.85 }),
+  frame: std('#343a44', { roughness: 0.6, metalness: 0.4 }),
+  girder: std('#3b7d7a', { roughness: 0.65, metalness: 0.3 }),
   steel: std('#7d828b', { roughness: 0.5, metalness: 0.5 }),
-  pipe: std('#8f959c', { roughness: 0.5, metalness: 0.35 }),
+  pipe: std('#a9afb6', { roughness: 0.5, metalness: 0.35 }),
   dark: std('#2a2c31', { roughness: 0.7 }),
   rubber: std('#1f2125', { roughness: 0.9 }),
   lens: std('#a8641e', { roughness: 0.4 }),
@@ -137,14 +139,14 @@ const M = {
   yellow: std('#e8b82e', { roughness: 0.5 }),
   red: std('#c23a2b', { roughness: 0.5 }),
   blue: std('#4f7fae', { roughness: 0.6 }),
-  door: std('#8a3f26'),
+  door: std('#2b5c5b'),
   brick: std('#8f4a36'),
   office: std('#bdb6aa'),
   glass: std('#3d4a55', { roughness: 0.35 }),
   crate: std('#a8794a'),
   crateDark: std('#7d5634'),
   pallet: std('#b48a5a'),
-  barrel: std('#3f5a78', { roughness: 0.6 }),
+  barrel: std('#4f7fae', { roughness: 0.6 }),
   fence: std('#7d828b', { roughness: 0.6, metalness: 0.4, transparent: true, opacity: 0.45 }),
 };
 Object.values(M).forEach((m) => patchCloudShadows(m));
@@ -325,7 +327,6 @@ export function OilDepotModel({
         <PumpHouse phase={phase} working={working} />
         <Piping truck={truck} refinery={plant === 'refinery'} />
         <TruckLane truck={truck} phase={phase} status={status} />
-        <Office />
         <Yard refinery={plant === 'refinery'} />
         <SharedBatches />
       </group>
@@ -555,13 +556,6 @@ const TANKS: Array<{ x: number; z: number; h: number; ladder: number }> = [
   { x: -0.1, z: -0.5, h: 0.7, ladder: Math.PI / 4 },
 ];
 const TANK_BASE = Y0 + 0.03;
-/** Rust patches per tank: angle, width, top-band height and drip length (× tank height). */
-const RUST_PATCHES: Array<{ a: number; w: number; top: number; drip: number; off: number }> = [
-  { a: 0.3, w: 0.13, top: 0.16, drip: 0.34, off: 0.02 },
-  { a: 1.25, w: 0.1, top: 0.24, drip: 0.22, off: -0.015 },
-  { a: 2.4, w: 0.12, top: 0.12, drip: 0.4, off: 0.025 },
-  { a: 4.6, w: 0.11, top: 0.2, drip: 0.28, off: 0 },
-];
 const tankTop = (h: number) => TANK_BASE + h;
 
 /** Posts holding the yellow roof railing ring of every tank. */
@@ -596,9 +590,7 @@ function TankFarm() {
       <Box p={[cx, Y0 + h / 2, z1 - t / 2]} s={[x1 - x0, h, t]} m={M.curb} cast />
       <Box p={[x0 + t / 2, Y0 + h / 2, cz]} s={[t, h, z1 - z0]} m={M.curb} cast />
       <Box p={[x1 - t / 2, Y0 + h / 2, cz]} s={[t, h, z1 - z0]} m={M.curb} cast />
-      {TANKS.map((tk, i) => (
-        <Tank key={i} {...tk} seed={i} />
-      ))}
+      <Parts g={tankGeoms()} />
       <Batch items={RUNGS} m={M.yellow} cast={false} />
       <Batch items={RAIL_POSTS} m={M.yellow} cast={false} />
       {/* Catwalk bridges between the tank roofs */}
@@ -609,51 +601,42 @@ function TankFarm() {
   );
 }
 
-function Tank({ x, z, h, ladder, seed }: { x: number; z: number; h: number; ladder: number; seed: number }) {
-  const top = tankTop(h);
-  const nx = Math.sin(ladder);
-  const nz = Math.cos(ladder);
-  const tx = Math.cos(ladder);
-  const tz = -Math.sin(ladder);
-  const d = TANK_R + 0.02;
-  // Rust patches: a wide piece under the roof edge with a narrower run dripping down.
-  const patches = RUST_PATCHES.map((rp) => ({ ...rp, a: rp.a + seed * 1.3 }));
-  return (
-    <group>
-      <Cyl p={[x, Y0 + 0.015, z]} r={TANK_R + 0.025} h={0.03} m={M.slab} seg={12} />
-      <Cyl p={[x, TANK_BASE + h / 2, z]} r={TANK_R} h={h} m={M.tank} seg={14} open />
-      <mesh material={M.tankRoof} position={[x, top + 0.03, z]} castShadow>
-        <coneGeometry args={[TANK_R + 0.008, 0.06, 14, 1, true]} />
-      </mesh>
-      {/* Rust: dark bottom course + irregular patches running down from the roof edge */}
-      <Cyl p={[x, TANK_BASE + 0.03, z]} r={TANK_R + 0.004} h={0.05} m={M.rustDark} seg={14} open />
-      {patches.map((rp, i) => {
-        const cx = x + Math.sin(rp.a) * (TANK_R + 0.002);
-        const cz = z + Math.cos(rp.a) * (TANK_R + 0.002);
-        const hTop = h * rp.top;
-        const hDrip = h * rp.drip;
-        return (
-          <group key={i} position={[cx, top, cz]} rotation={[0, rp.a, 0]}>
-            <Box p={[0, -hTop / 2, 0]} s={[rp.w, hTop, 0.012]} m={M.rust} />
-            <Box p={[rp.off, -hTop - (hDrip * 0.55) / 2 + 0.01, -0.001]} s={[rp.w * 0.5, hDrip * 0.55, 0.01]} m={M.rust} />
-            <Box p={[rp.off * 1.4, -hTop - hDrip * 0.55 - (hDrip * 0.45) / 2 + 0.02, -0.002]} s={[rp.w * 0.22, hDrip * 0.45, 0.008]} m={i % 2 ? M.rustDark : M.rust} />
-          </group>
-        );
-      })}
-      {/* Roof railing ring + vent */}
-      <mesh material={M.yellow} position={[x, top + 0.07, z]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[TANK_R - 0.02, 0.005, 3, 12]} />
-      </mesh>
-      <Cyl p={[x, top + 0.08, z]} r={0.025} h={0.05} m={M.steel} seg={6} />
-      {/* Ladder side rails (rungs are instanced) */}
-      {[-0.025, 0.025].map((o) => (
-        <group key={o} position={[x + nx * d + tx * o, TANK_BASE + h / 2 + 0.04, z + nz * d + tz * o]} rotation={[0, ladder, 0]}>
-          <Box p={[0, 0, 0]} s={[0.007, h + 0.08, 0.007]} m={M.yellow} />
-        </group>
-      ))}
-    </group>
-  );
+/** The four tanks: white shells, an orange band with a drop on it, roof ribs, a ladder. */
+function tankParts(k: Kit): void {
+  for (const { x, z, h, ladder } of TANKS) {
+    const top = tankTop(h), r = TANK_R;
+    k.cyl(C.slab, [x, Y0, z], r + 0.025, r + 0.03, 0.03, 26);
+    k.add(new THREE.CylinderGeometry(r, r, h, 28, 1, true).translate(x, TANK_BASE + h / 2, z), C.white, undefined, (_x, y) => 0.84 + 0.16 * Math.min(1, (y - TANK_BASE) / 0.2));
+    k.cyl(C.orange, [x, TANK_BASE + h * 0.6, z], r + 0.003, r + 0.003, 0.13, 28);
+    k.cyl(C.tealDark, [x, TANK_BASE, z], r + 0.003, r + 0.003, 0.035, 28);
+    for (const f of [0.2, 0.4, 0.58, 0.79]) k.cyl('#d2cbbb', [x, TANK_BASE + h * f, z], r + 0.005, r + 0.005, 0.01, 28);
+    k.cyl('#d8d1c1', [x, top, z], 0.03, r + 0.01, 0.06, 28);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      k.bar('#c3bbaa', [x + Math.cos(a) * 0.03, top + 0.062, z + Math.sin(a) * 0.03], [x + Math.cos(a) * r, top + 0.004, z + Math.sin(a) * r], 0.008);
+    }
+    // White drops on the band.
+    for (let i = 0; i < 4; i++) k.at([x, TANK_BASE + h * 0.6 + 0.058, z], ladder + Math.PI / 4 + (i * Math.PI) / 2, () => {
+      k.add(new THREE.CylinderGeometry(0.026, 0.026, 0.006, 12).rotateX(Math.PI / 2).translate(0, 0, r + 0.004), C.white);
+      k.plate(C.white, [[-0.0235, 0.011], [0.0235, 0.011], [0, 0.052]], 0.006, [0, 0, r + 0.004]);
+    });
+    k.as('metal', () => {
+      k.ring(C.yellow, [x, top + 0.07, z], r - 0.02, 0.005, 24);
+      k.cyl(C.steel, [x, top + 0.055, z], 0.025, 0.025, 0.05, 10);
+      k.at([x, 0, z], ladder, () => {
+        for (const o of [-0.025, 0.025]) k.bar(C.yellow, [o, TANK_BASE, r + 0.02], [o, TANK_BASE + h + 0.08, r + 0.02], 0.007);
+      });
+    });
+  }
 }
+
+let tankCache: Geoms | null = null;
+const tankGeoms = (): Geoms => {
+  if (tankCache) return tankCache;
+  const k = new Kit();
+  tankParts(k);
+  return (tankCache = k.build());
+};
 
 /** A catwalk from a to b: grating deck, two yellow handrails, end posts. */
 function Catwalk({ a, b }: { a: V3; b: V3 }) {
@@ -681,30 +664,12 @@ function Catwalk({ a, b }: { a: V3; b: V3 }) {
 
 // --- Pump house ---------------------------------------------------------------------------------
 
-function prismGeom(w: number, h: number, d: number): THREE.BufferGeometry {
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, 0);
-  s.lineTo(w / 2, 0);
-  s.lineTo(0, h);
-  s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false });
-  g.translate(0, 0, -d / 2);
-  return g;
-}
-
 const PH = { x: 0.39, w: 0.34, hallZ0: -1.21, hallZ1: -0.86, h: 0.34, rise: 0.12, backZ0: -1.38, backH: 0.5 };
 
 function PumpHouse({ phase, working }: { phase: number; working?: () => number }) {
   const smoke = useRef<THREE.Group>(null);
   const turned = useRef(phase);
   const fan = useRef<THREE.Group>(null);
-  const hallD = PH.hallZ1 - PH.hallZ0;
-  // Ridge along X: the gable prism spans the hall depth (Z) and is turned by 90°.
-  const gable = useMemo(() => prismGeom(hallD, PH.rise, PH.w), [hallD]);
-  const slope = Math.atan2(PH.rise, hallD / 2);
-  const panelW = Math.hypot(hallD / 2, PH.rise) + 0.04;
-  const hallZ = (PH.hallZ0 + PH.hallZ1) / 2;
-  const backD = PH.hallZ0 - PH.backZ0;
   const backZ = (PH.hallZ0 + PH.backZ0) / 2;
   const roofY = Y0 + PH.backH;
   useFrame((_, dt) => {
@@ -715,48 +680,15 @@ function PumpHouse({ phase, working }: { phase: number; working?: () => number }
   });
   return (
     <group>
-      {/* Gabled hall */}
-      <Box p={[PH.x, Y0 + PH.h / 2, hallZ]} s={[PH.w, PH.h, hallD]} m={M.wall} cast />
-      <Box p={[PH.x, Y0 + 0.025, hallZ]} s={[PH.w + 0.015, 0.05, hallD + 0.015]} m={M.wallDark} />
-      {/* Symmetric gable roof, ridge along X, small overhang, roof ribs */}
-      <group position={[PH.x, Y0 + PH.h, hallZ]} rotation={[0, Math.PI / 2, 0]}>
-        <mesh geometry={gable} material={M.wall} castShadow />
-        {[-1, 1].map((side) => (
-          <group key={side} position={[(side * hallD) / 4, PH.rise / 2 + 0.012, 0]} rotation={[0, 0, -side * slope]}>
-            <Box p={[0, 0, 0]} s={[panelW, 0.022, PH.w + 0.05]} m={M.roof} cast />
-            {[-0.1, 0, 0.1].map((rz) => (
-              <Box key={rz} p={[0, 0.013, rz]} s={[panelW, 0.006, 0.014]} m={M.roofRib} />
-            ))}
-          </group>
-        ))}
-        <Box p={[0, PH.rise + 0.022, 0]} s={[0.03, 0.025, PH.w + 0.05]} m={M.wallDark} />
-      </group>
-      {/* Front: door + windows; side windows */}
-      <Box p={[PH.x - 0.06, Y0 + 0.11, PH.hallZ1 + 0.004]} s={[0.1, 0.2, 0.008]} m={M.door} />
-      <Box p={[PH.x + 0.09, Y0 + 0.2, PH.hallZ1 + 0.004]} s={[0.08, 0.07, 0.008]} m={M.glass} />
-      {[-1.14, -0.96].map((z) => (
-        <Box key={z} p={[PH.x - PH.w / 2 - 0.004, Y0 + 0.22, z]} s={[0.008, 0.07, 0.1]} m={M.glass} />
-      ))}
-      {/* Taller back block with flat roof, roof fan and chimney */}
-      <Box p={[PH.x, Y0 + PH.backH / 2, backZ]} s={[PH.w, PH.backH, backD]} m={M.wallBack} cast />
-      <Box p={[PH.x, roofY + 0.012, backZ]} s={[PH.w + 0.02, 0.024, backD + 0.02]} m={M.roof} cast />
-      {/* Back face: louvred vent (frame + slats), door, barrels */}
-      <Box p={[PH.x + 0.07, Y0 + 0.3, PH.backZ0 - 0.004]} s={[0.13, 0.11, 0.008]} m={M.wallDark} />
-      {[-0.03, 0, 0.03].map((dy) => (
-        <Box key={dy} p={[PH.x + 0.07, Y0 + 0.3 + dy, PH.backZ0 - 0.01]} s={[0.12, 0.012, 0.012]} m={M.steel} />
-      ))}
-      <Box p={[PH.x - 0.08, Y0 + 0.11, PH.backZ0 - 0.004]} s={[0.09, 0.2, 0.008]} m={M.door} />
+      <Parts g={houseGeoms()} />
       <Barrel x={PH.x + 0.03} z={PH.backZ0 - 0.045} />
       <Barrel x={PH.x + 0.1} z={PH.backZ0 - 0.045} m={M.rust} />
-      <Box p={[PH.x - PH.w / 2 - 0.004, Y0 + 0.12, backZ]} s={[0.008, 0.2, 0.09]} m={M.door} />
       <Box p={[PH.x - 0.06, roofY + 0.08, backZ]} s={[0.16, 0.12, 0.16]} m={M.steel} cast />
       <Cyl p={[PH.x - 0.06, roofY + 0.145, backZ]} r={0.065} h={0.012} m={M.dark} seg={12} />
       <group ref={fan} name="fan" position={[PH.x - 0.06, roofY + 0.155, backZ]}>
         <Box p={[0, 0, 0]} s={[0.11, 0.006, 0.02]} m={M.pipe} />
         <Box p={[0, 0, 0]} s={[0.02, 0.006, 0.11]} m={M.pipe} />
       </group>
-      <Cyl p={[PH.x + 0.1, roofY + 0.27, PH.backZ0 + 0.06]} r={0.035} h={0.52} m={M.brick} seg={10} />
-      <Cyl p={[PH.x + 0.1, roofY + 0.54, PH.backZ0 + 0.06]} r={0.044} h={0.03} m={M.dark} seg={10} />
       <group ref={smoke}>
         <Steam origin={[PH.x + 0.1, roofY + 0.57, PH.backZ0 + 0.06]} count={5} rise={0.9} spread={0.14} size={0.065} color="#cfcfcf" phase={phase} />
       </group>
@@ -1243,7 +1175,7 @@ function TruckLane({ truck, phase, status }: { truck: TruckLayout; phase: number
       <group ref={exit} name="exitBarrier" position={[STUB.c + STUB.h + 0.03, 0.17, -1.4]}>
         <Barrier dir={-1} len={STUB.h + 0.01} />
       </group>
-      <GateHouse />
+      
       {/* Blue "oil depot / trucks this way" sign */}
       <Box p={[STUB.c - STUB.h - 0.08, 0.2, -1.46]} s={[0.012, 0.2, 0.012]} m={M.steel} />
       <Box p={[STUB.c - STUB.h - 0.08, 0.28, -1.468]} s={[0.08, 0.08, 0.01]} m={M.blue} cast />
@@ -1273,65 +1205,65 @@ function Barrier({ dir, len = 0.8 }: { dir: 1 | -1; len?: number }) {
 }
 
 /** Small gatehouse left of the IN lane: lit window toward the lane, flat roof. */
-function GateHouse() {
-  const x = 0.66;
-  const z = -1.12;
-  return (
-    <group>
-      <Box p={[x, Y0 + 0.09, z]} s={[0.13, 0.18, 0.16]} m={M.office} cast />
-      <Box p={[x, Y0 + 0.19, z]} s={[0.16, 0.02, 0.19]} m={M.roof} cast />
-      <mesh material={GLOW.window} position={[x + 0.066, Y0 + 0.12, z]}>
-        <boxGeometry args={[0.004, 0.06, 0.1]} />
-      </mesh>
-      <Box p={[x, Y0 + 0.08, z + 0.081]} s={[0.05, 0.14, 0.004]} m={M.door} />
-    </group>
-  );
-}
-
 // --- Office --------------------------------------------------------------------------------
 
 const OF = { x: -0.15, z: 0.95, w: 0.46, d: 0.36, h1: 0.2, h2: 0.19 };
 
-function Office() {
-  const { x, z, w, d, h1, h2 } = OF;
-  const top = Y0 + h1 + h2;
-  const fz = z + d / 2 + 0.004;
-  const rx = x + w / 2 + 0.004;
-  const lx = x - w / 2 - 0.004;
-  return (
-    <group>
-      <Box p={[x, Y0 + h1 / 2, z]} s={[w, h1, d]} m={M.office} cast />
-      <Box p={[x, Y0 + h1 + h2 / 2, z]} s={[w, h2, d]} m={M.office} cast />
-      <Box p={[x, Y0 + h1, z]} s={[w + 0.012, 0.016, d + 0.012]} m={M.slab} />
-      {/* Flat roof with parapet, AC unit and antenna */}
-      <Box p={[x, top + 0.02, z]} s={[w + 0.02, 0.04, d + 0.02]} m={M.slab} cast />
-      <Box p={[x, top + 0.041, z]} s={[w - 0.03, 0.004, d - 0.03]} m={M.joint} />
-      <Box p={[x + 0.1, top + 0.08, z - 0.05]} s={[0.1, 0.07, 0.08]} m={M.steel} cast />
-      <Cyl p={[x + 0.1, top + 0.116, z - 0.05]} r={0.025} h={0.004} m={M.dark} seg={10} />
-      <Box p={[x - 0.15, top + 0.12, z - 0.1]} s={[0.008, 0.16, 0.008]} m={M.steel} />
-      {/* Front: door with canopy, lit windows on both floors */}
-      <Box p={[x + 0.12, Y0 + 0.08, fz]} s={[0.08, 0.16, 0.008]} m={M.glass} />
-      <Box p={[x + 0.12, Y0 + 0.175, fz + 0.03]} s={[0.13, 0.012, 0.07]} m={M.wallDark} cast />
-      {[-0.15, -0.03].map((wx) => (
-        <Box key={wx} p={[x + wx, Y0 + 0.11, fz]} s={[0.08, 0.07, 0.008]} m={GLOW.window} />
-      ))}
-      {[-0.15, -0.03, 0.09, 0.19].map((wx, i) => (
-        <Box key={wx} p={[x + wx, Y0 + h1 + 0.095, fz]} s={[0.07, 0.07, 0.008]} m={i === 2 ? M.glass : GLOW.window} />
-      ))}
-      {/* Side and back windows */}
-      {[-0.08, 0.08].map((wz) => (
-        <group key={wz}>
-          <Box p={[rx, Y0 + 0.11, z + wz]} s={[0.008, 0.07, 0.08]} m={M.glass} />
-          <Box p={[rx, Y0 + h1 + 0.095, z + wz]} s={[0.008, 0.07, 0.08]} m={GLOW.window} />
-          <Box p={[lx, Y0 + h1 + 0.095, z + wz]} s={[0.008, 0.07, 0.08]} m={wz < 0 ? GLOW.window : M.glass} />
-        </group>
-      ))}
-      {[-0.12, 0.12].map((wx) => (
-        <Box key={wx} p={[x + wx, Y0 + h1 + 0.095, z - d / 2 - 0.004]} s={[0.08, 0.07, 0.008]} m={M.glass} />
-      ))}
-      <Box p={[lx, Y0 + 0.09, z]} s={[0.008, 0.16, 0.07]} m={M.door} />
-    </group>
-  );
+let houseCache: Geoms | null = null;
+/** The brick buildings: pump house (its fan and smoke: PumpHouse), gatehouse, office. */
+function houseGeoms(): Geoms {
+  if (houseCache) return houseCache;
+  const k = new Kit();
+  // Pump house: a gabled hall and the taller boiler block behind it, a banded chimney.
+  const hz = (PH.hallZ0 + PH.hallZ1) / 2, hd = PH.hallZ1 - PH.hallZ0, bz = (PH.hallZ0 + PH.backZ0) / 2, bd = PH.hallZ0 - PH.backZ0;
+  gable(k, PH.x, Y0, hz, [PH.w, PH.h, hd], PH.rise, { wall: C.brick, foot: C.brickDark, roof: C.teal, rib: C.tealDark }, 0.025);
+  k.box(C.cream, [PH.x, Y0 + PH.h - 0.008, hz], [PH.w + 0.016, 0.018, hd + 0.016]);
+  k.box(C.cream, [PH.x - 0.06, Y0 + 0.11, PH.hallZ1 + 0.003], [0.125, 0.225, 0.01]);
+  k.box(C.tealDark, [PH.x - 0.06, Y0 + 0.105, PH.hallZ1 + 0.007], [0.1, 0.205, 0.01]);
+  gridWindow(k, [PH.x + 0.09, Y0 + 0.2, PH.hallZ1], 0.09, 0.12, 'z+', 1, 2, 3);
+  for (const z of [-1.13, -0.95]) gridWindow(k, [PH.x - PH.w / 2, Y0 + 0.21, z], 0.1, 0.13, 'x-', 2 + z, 2, 3);
+  k.wall(C.brick, PH.x, Y0, bz, [PH.w, PH.backH, bd]);
+  for (const sx of [-1, 1]) k.wall(C.brickDark, PH.x + (sx * PH.w) / 2, Y0, PH.backZ0, [0.03, PH.backH, 0.03]);
+  k.box(C.cream, [PH.x, Y0 + PH.backH + 0.008, bz], [PH.w + 0.03, 0.024, bd + 0.03]);
+  k.box(C.roof, [PH.x, Y0 + PH.backH + 0.02, bz], [PH.w - 0.01, 0.008, bd - 0.01]);
+  gridWindow(k, [PH.x + 0.07, Y0 + 0.32, PH.backZ0], 0.13, 0.13, 'z-', 6, 3, 3);
+  k.box(C.tealDark, [PH.x - 0.08, Y0 + 0.11, PH.backZ0 - 0.004], [0.09, 0.2, 0.01]);
+  k.box(C.tealDark, [PH.x - PH.w / 2 - 0.004, Y0 + 0.12, bz], [0.01, 0.2, 0.09]);
+  const cx = PH.x + 0.1, cz = PH.backZ0 + 0.06, cy = Y0 + PH.backH + 0.01;
+  k.cyl(C.brick, [cx, cy, cz], 0.032, 0.042, 0.52, 14);
+  for (const u of [0.3, 0.42]) k.cyl(C.cream, [cx, cy + u, cz], 0.039, 0.039, 0.035, 14);
+  k.cyl(C.brickDark, [cx, cy + 0.51, cz], 0.044, 0.036, 0.03, 14);
+  // Gatehouse.
+  const gx = 0.66, gz = -1.12;
+  k.wall(C.brick, gx, Y0, gz, [0.13, 0.18, 0.16]);
+  k.as('glow', () => k.box(C.window, [gx + 0.066, Y0 + 0.12, gz], [0.006, 0.06, 0.12]));
+  k.box(C.tealDark, [gx, Y0 + 0.08, gz + 0.081], [0.05, 0.14, 0.006]);
+  k.box(C.teal, [gx, Y0 + 0.188, gz], [0.17, 0.018, 0.2]);
+  // Office: two floors, a flat roof with a green corner.
+  const { x, z, w, d, h1, h2 } = OF, top = Y0 + h1 + h2;
+  k.wall(C.brick, x, Y0, z, [w, h1 + h2, d]);
+  k.box(C.brickDark, [x, Y0 + 0.02, z], [w + 0.016, 0.04, d + 0.016]);
+  for (const y of [Y0 + h1, top + 0.012]) k.box(C.cream, [x, y, z], [w + 0.03, 0.024, d + 0.03]);
+  k.box(C.roof, [x, top + 0.024, z], [w - 0.02, 0.008, d - 0.02]);
+  gridWindow(k, [x - 0.09, Y0 + 0.11, z + d / 2], 0.2, 0.09, 'z+', 11, 4, 2);
+  gridWindow(k, [x, Y0 + h1 + 0.1, z + d / 2], 0.38, 0.09, 'z+', 12, 6, 2);
+  gridWindow(k, [x, Y0 + h1 + 0.1, z - d / 2], 0.34, 0.09, 'z-', 13, 5, 2);
+  for (const s of [-1, 1] as const) {
+    gridWindow(k, [x + (s * w) / 2, Y0 + h1 + 0.1, z], 0.26, 0.09, s > 0 ? 'x+' : 'x-', 14 + s, 4, 2);
+    if (s > 0) gridWindow(k, [x + w / 2, Y0 + 0.11, z], 0.26, 0.09, 'x+', 17, 4, 2);
+  }
+  k.as('glow', () => k.box(C.window, [x + 0.13, Y0 + 0.085, z + d / 2 + 0.004], [0.09, 0.15, 0.01]));
+  k.box(C.tealDark, [x + 0.13, Y0 + 0.085, z + d / 2 + 0.01], [0.007, 0.15, 0.005]);
+  k.box(C.teal, [x + 0.13, Y0 + 0.178, z + d / 2 + 0.035], [0.15, 0.012, 0.085], [0.15, 0, 0]);
+  k.box(C.tealDark, [x - w / 2 - 0.004, Y0 + 0.09, z], [0.01, 0.16, 0.07]);
+  k.box(C.leaf, [x - 0.13, top + 0.032, z + 0.08], [0.15, 0.016, 0.14]);
+  tree(k, x - 0.14, top + 0.036, z + 0.08, 0.11, false, 3);
+  k.as('metal', () => {
+    k.box(C.pipe, [x + 0.1, top + 0.06, z - 0.05], [0.1, 0.07, 0.08]);
+    k.cyl(C.dark, [x + 0.1, top + 0.095, z - 0.05], 0.027, 0.027, 0.006, 10);
+    k.bar(C.steel, [x - 0.15, top, z - 0.12], [x - 0.15, top + 0.2, z - 0.12], 0.008);
+  });
+  return (houseCache = k.build());
 }
 
 // --- Yard props: transformers, crates, barrels, barriers, fence ----------------------------------

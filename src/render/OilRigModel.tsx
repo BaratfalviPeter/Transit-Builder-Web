@@ -71,44 +71,46 @@ function hazardTexture(): THREE.Texture | null {
 }
 
 const M = {
-  steel: std('#80838a'),
-  steelDark: std('#55585e'),
-  steelLight: std('#9a9da2'),
-  rust: std('#8e5f3e'),
-  band: std('#b5612f'),
-  deck: std('#cfc7b9', { roughness: 0.95 }),
-  deckEdge: std('#6a6660'),
-  module: std('#74777d'),
-  moduleDark: std('#686b71'),
-  seam: std('#55585c'),
-  roofUnit: std('#888b90'),
-  window: std('#ffd98a', { emissive: '#ffb84a', emissiveIntensity: 0.9 }),
-  door: std('#7a4a2c'),
+  steel: std('#e3a72c'),
+  steelDark: std('#454b55'),
+  steelLight: std('#b4bac1'),
+  band: std('#c4452f'),
+  deck: std('#d8d2c6', { roughness: 0.95 }),
+  deckEdge: std('#c4452f'),
+  module: std('#e9dfc8'),
+  moduleDark: std('#dccfb3'),
+  seam: std('#b9ab8d'),
+  roofUnit: std('#a9b0b8'),
+  window: new THREE.MeshBasicMaterial({ color: '#ffd36b', toneMapped: false }),
+  frame: std('#3b7d7a'),
+  derrick: std('#c4452f', { roughness: 0.6 }),
+  derrickWhite: std('#f1ede2', { roughness: 0.6 }),
+  door: std('#2b5c5b'),
   yellow: std('#e0b42e'),
   hazard: std('#e0b42e', { map: hazardTexture() }),
-  grating: std('#85868a', { roughness: 1 }),
-  pipe: std('#6e655d'),
-  pipeBlue: std('#3c6db0'),
+  grating: std('#7b828b', { roughness: 1 }),
+  pipe: std('#9aa0a7'),
+  pipeBlue: std('#3b7d7a'),
   valve: std('#c0392b'),
   machine: std('#e08a1e', { emissive: '#7a3d00', emissiveIntensity: 0.35 }),
-  tank: std('#878a90'),
-  tankTop: std('#76797e'),
-  helipad: std('#6a6d71'),
-  helipadRim: std('#4f5256'),
+  tank: std('#efe9db'),
+  tankTop: std('#d5cdbb'),
+  helipad: std('#3f6f6d'),
+  helipadRim: std('#e9dfc8'),
   helipadMark: std('#e39a2a'),
   white: std('#e8e6e0'),
-  heli: std('#4d5c6e'),
-  heliStripe: std('#e2b52c'),
+  heli: std('#c4452f'),
+  heliStripe: std('#f1ede2'),
   glass: std('#2d3a46', { roughness: 0.3 }),
   lifeboat: std('#de6a2c'),
   lifeboatTop: std('#efe8dc'),
   crate: std('#a8784a'),
   crateDark: std('#86603c'),
-  container1: std('#6d7378'),
-  container2: std('#8a5b3c'),
-  container3: std('#5f6b5e'),
-  hull: std('#7a3e2c'),
-  hullTop: std('#575b60'),
+  container1: std('#4f7fae'),
+  container2: std('#dd6f2c'),
+  container3: std('#3b7d7a'),
+  hull: std('#b5402f'),
+  hullTop: std('#2f4a63'),
   cable: std('#24262a'),
   flame: std('#ffb33a', { emissive: '#ff8a1c', emissiveIntensity: 2.2, transparent: true, opacity: 0.95 }),
   flameCore: std('#fff2b0', { emissive: '#ffd36a', emissiveIntensity: 2.5 }),
@@ -180,8 +182,8 @@ function tower(out: Seg[], x: number, z: number, y0: number, y1: number, h0: num
     [1, 1],
     [-1, 1],
   ];
-  for (const [sx, sz] of C) out.push([at(0, sx, sz), at(n, sx, sz), 0.022]);
   for (let k = 0; k <= n; k++) {
+    if (k < n) for (const [sx, sz] of C) out.push([at(k, sx, sz), at(k + 1, sx, sz), 0.026]);
     for (let i = 0; i < 4; i++) {
       const [ax, az] = C[i];
       const [bx, bz] = C[(i + 1) % 4];
@@ -298,9 +300,17 @@ function Windows({ n, from, to, y, w = 0.07, h = 0.08, face }: { n: number; from
       {Array.from({ length: n }).map((_, i) => {
         const t = from + ((to - from) * (i + 0.5)) / n;
         return face.z !== undefined ? (
-          <Box key={i} p={[t, y, face.z]} s={[w, h, 0.012]} m={M.window} />
+          <group key={i}>
+            <Box p={[t, y, face.z]} s={[w + 0.02, h + 0.02, 0.008]} m={M.frame} />
+            <Box p={[t, y, face.z]} s={[w, h, 0.014]} m={M.window} />
+            <Box p={[t, y, face.z]} s={[0.006, h, 0.018]} m={M.frame} />
+          </group>
         ) : (
-          <Box key={i} p={[face.x!, y, t]} s={[0.012, h, w]} m={M.window} />
+          <group key={i}>
+            <Box p={[face.x!, y, t]} s={[0.008, h + 0.02, w + 0.02]} m={M.frame} />
+            <Box p={[face.x!, y, t]} s={[0.014, h, w]} m={M.window} />
+            <Box p={[face.x!, y, t]} s={[0.018, h, 0.006]} m={M.frame} />
+          </group>
         );
       })}
     </>
@@ -310,9 +320,9 @@ function Windows({ n, from, to, y, w = 0.07, h = 0.08, face }: { n: number; from
 // --- Model ---------------------------------------------------------------------
 
 export function OilRigModel({ position = [0, 0, 0], scale = 1, rotationY = 0, phase = 0 }: OilRigModelProps) {
-  const lattice = useMemo(() => {
-    const s: Seg[] = [];
-    tower(s, DERRICK.x, DERRICK.z, DERRICK.y0, DERRICK.y1, DERRICK.base, DERRICK.top, 8);
+  const { lattice, red, white } = useMemo(() => {
+    const s: Seg[] = [], d: Seg[] = [];
+    tower(d, DERRICK.x, DERRICK.z, DERRICK.y0, DERRICK.y1, DERRICK.base, DERRICK.top, 8);
     // Flare boom: a cantilever truss out of the module's left side.
     truss(s, [MOD.x0 - 0.02, DECK + 0.18, -0.62], [-1.62, 1.86, -0.3], 0.1, 7);
     // Helipad supports: struts from the deck edge / column up under the pad.
@@ -321,7 +331,9 @@ export function OilRigModel({ position = [0, 0, 0], scale = 1, rotationY = 0, ph
     s.push([[COL + 0.12, DECK_BOTTOM - 0.05, COL - 0.05], [HELI.x + 0.18, HELI.y - 0.03, HELI.z + 0.1], 0.022]);
     s.push([[DECK_HALF, HELI.y - 0.03, HELI.z - 0.3], [DECK_HALF, HELI.y - 0.03, HELI.z + 0.3], 0.02]);
     // Lattice crane booms (static parts are added by the cranes themselves).
-    return s;
+    // The derrick is red and white by sections.
+    const isRed = ([a, b]: Seg) => Math.floor((((a[1] + b[1]) / 2 - DERRICK.y0) / (DERRICK.y1 - DERRICK.y0)) * 4) % 2 === 0;
+    return { lattice: s, red: d.filter(isRed), white: d.filter((g) => !isRed(g)) };
   }, []);
 
   return (
@@ -331,6 +343,8 @@ export function OilRigModel({ position = [0, 0, 0], scale = 1, rotationY = 0, ph
       <ProcessModule phase={phase} />
       <DrillFloor />
       <Lattice segs={lattice} m={M.steelDark} />
+      <Lattice segs={red} m={M.derrick} />
+      <Lattice segs={white} m={M.derrickWhite} />
       <DerrickDetails />
       <FlareTip phase={phase} />
       <Helipad phase={phase} />
@@ -369,10 +383,6 @@ function Legs() {
           </mesh>
           <mesh material={M.band} position={[0, 0.5, 0]}>
             <cylinderGeometry args={[COL_R + 0.01, COL_R + 0.01, 0.05, 16]} />
-          </mesh>
-          {/* Rust streaks */}
-          <mesh material={M.rust} position={[0, 0.27, 0]}>
-            <cylinderGeometry args={[COL_R + 0.004, COL_R + 0.004, 0.12, 16, 1, true, i * 1.3, 1.4]} />
           </mesh>
           <Ladder p={[x > 0 ? COL_R + 0.012 : -COL_R - 0.012, 0]} y0={0.02} y1={DECK_BOTTOM} rotY={Math.PI / 2} />
         </group>
@@ -464,6 +474,8 @@ function ProcessModule({ phase }: { phase: number }) {
       <Box p={[cx, y1 + 0.02 + h2 / 2, cz]} s={[w - 0.02, h2, d - 0.02]} m={M.moduleDark} cast />
       <Railing from={[x0 - 0.04, z1 + 0.08]} to={[x1 + 0.07, z1 + 0.08]} y={y1 + 0.02} />
       <Railing from={[x1 + 0.08, z0 - 0.04]} to={[x1 + 0.08, z1 + 0.07]} y={y1 + 0.02} />
+      <Box p={[cx, DECK + 0.025, cz]} s={[w + 0.012, 0.05, d + 0.012]} m={M.frame} />
+      <Box p={[cx, y2 - 0.03, cz]} s={[w - 0.008, 0.045, d - 0.008]} m={M.derrick} />
       {/* Panel seams */}
       {[0.2, 0.4, 0.6].map((f) => (
         <group key={f}>
@@ -476,6 +488,8 @@ function ProcessModule({ phase }: { phase: number }) {
       <Windows n={3} from={x0 + 0.5} to={x1 - 0.25} y={DECK + 0.28} face={{ z: z1 + 0.006 }} />
       <Windows n={3} from={z0 + 0.06} to={z1 - 0.06} y={y1 + 0.22} face={{ x: x1 - 0.004 }} />
       <Windows n={2} from={z0 + 0.1} to={z1 - 0.2} y={DECK + 0.22} face={{ x: x1 + 0.006 }} />
+      <Windows n={5} from={x0 + 0.06} to={x1 - 0.06} y={y1 + 0.22} face={{ z: z0 + 0.004 }} />
+      <Windows n={4} from={x0 + 0.08} to={x1 - 0.08} y={DECK + 0.26} face={{ z: z0 - 0.006 }} />
       <Box p={[x1 - 0.16, DECK + 0.11, z1 + 0.006]} s={[0.1, 0.2, 0.012]} m={M.door} />
       <Box p={[x0 + 0.18, y1 + 0.13, z1 - 0.004]} s={[0.12, 0.18, 0.012]} m={M.door} />
       {/* Louvre vents */}
@@ -570,6 +584,10 @@ function DrillFloor() {
       <Windows n={2} from={x0 + 0.03} to={x0 + 0.27} y={DECK + h - 0.12} face={{ z: z1 + 0.006 }} />
       <Windows n={2} from={x1 - 0.24} to={x1 - 0.02} y={DECK + h - 0.12} face={{ z: z1 + 0.006 }} />
       <Windows n={3} from={z0 + 0.08} to={z1 - 0.08} y={DECK + h - 0.12} face={{ x: x1 + 0.006 }} />
+      <Windows n={2} from={x0 + 0.03} to={x0 + 0.27} y={DECK + h - 0.12} face={{ z: z0 - 0.006 }} />
+      <Windows n={2} from={x1 - 0.24} to={x1 - 0.02} y={DECK + h - 0.12} face={{ z: z0 - 0.006 }} />
+      <Box p={[x0 + 0.15, DECK + 0.025, (z0 + z1) / 2]} s={[0.312, 0.05, z1 - z0 + 0.012]} m={M.frame} />
+      <Box p={[x1 - 0.13, DECK + 0.025, (z0 + z1) / 2]} s={[0.272, 0.05, z1 - z0 + 0.012]} m={M.frame} />
       {/* Open centre: legs + glowing orange drawworks */}
       {[
         [x0 + 0.32, z0 + 0.05],
@@ -702,9 +720,14 @@ function Tanks() {
           <mesh material={M.tankTop} position={[0, h, 0]} castShadow>
             <cylinderGeometry args={[r * 0.6, r, 0.04, 18]} />
           </mesh>
-          <mesh material={M.rust} position={[0, h * 0.35, 0]}>
-            <cylinderGeometry args={[r + 0.003, r + 0.003, h * 0.25, 18, 1, true, i * 1.7, 1.2]} />
+          <mesh material={i % 2 ? M.frame : M.machine} position={[0, h * 0.72, 0]}>
+            <cylinderGeometry args={[r + 0.003, r + 0.003, h * 0.16, 18, 1, true]} />
           </mesh>
+          {[0.2, 0.45].map((f) => (
+            <mesh key={f} material={M.tankTop} position={[0, h * f, 0]}>
+              <cylinderGeometry args={[r + 0.004, r + 0.004, 0.012, 18, 1, true]} />
+            </mesh>
+          ))}
           <Ladder p={[0, r + 0.01]} y0={0} y1={h} w={0.04} />
         </group>
       ))}

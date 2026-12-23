@@ -16,8 +16,10 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import {
   CellType,
+  isRefinery,
   laneAt,
   LARGE_INDUSTRY,
+  oilCenter,
   useGame,
   useInteriorStore,
   useTerrainStore,
@@ -65,7 +67,8 @@ interface Surroundings {
   water: number;
   forest: number;
   city: number;
-  industry: { type: CellType; x: number; z: number; d: number } | null;
+  /** (`refinery`: that station, not an industry of the map.) */
+  industry: { type: CellType; x: number; z: number; d: number; refinery?: number } | null;
 }
 /** What is around a grid position (shares of the cells nearby; the nearest industry). */
 function lookAround(map: TerrainMap, x: number, z: number): Surroundings {
@@ -84,6 +87,11 @@ function lookAround(map: TerrainMap, x: number, z: number): Surroundings {
         if (!out.industry || d < out.industry.d) out.industry = { type: c, x: i, z: j, d };
       }
     }
+  for (const st of map.stations ?? []) {
+    if (!isRefinery(st)) continue;
+    const [cx, cz] = oilCenter(st), d = Math.hypot(cx - x, cz - z);
+    if (d < R + 3 && (!out.industry || d < out.industry.d)) out.industry = { type: CellType.Station, x: cx, z: cz, d, refinery: st.id };
+  }
   if (n) {
     out.water /= n;
     out.forest /= n;
@@ -305,11 +313,13 @@ export function SoundDriver({ cellSize }: { cellSize: number }): null {
       if (Math.random() < 0.15 + a.forest * 2.5) play('bird', { bus: 'ambience', gain: low * (0.35 + Math.random() * 0.65), pan: Math.random() * 1.6 - 0.8 });
     }
     const ind = a.industry;
-    const h = ind && running ? hear(ind.x, ind.z) : null;
+    // (A refinery is silent while it stands.)
+    const works = ind?.refinery === undefined || production.refinery(ind.refinery).run > 0.08;
+    const h = ind && running && works ? hear(ind.x, ind.z) : null;
     v.hum.place(h ? Math.min(0.5, h.gain) * 0.3 : 0, h?.pan ?? 0, 0.4);
     if (ind && h && now > mem.nextWork) {
       mem.nextWork = now + 2 + Math.random() * 3.5;
-      const w = WORK[ind.type];
+      const w = ind.refinery !== undefined ? 'refinery' : WORK[ind.type];
       if (w) play(w, { bus: 'ambience', gain: Math.min(1, h.gain * 1.4), pan: h.pan });
     }
   });

@@ -132,6 +132,8 @@ export const REFINERY_PRICE = 15000;
 /** One more distillation column (more petrol a second). */
 export const REFINERY_UNIT_PRICE = 6000;
 export const MAX_REFINERY_UNITS = 3;
+/** What each unit is (they look different, each adds REFINERY_RATE). */
+export const REFINERY_UNIT_NAMES = ['Lepárlóoszlop', 'Vákuumoszlop', 'Krakkoló'] as const;
 /** Petrol a second per column (from as much oil). */
 export const REFINERY_RATE = 1;
 /** What the lot gives out: the depot its oil, the refinery its petrol. */

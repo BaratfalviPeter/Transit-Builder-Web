@@ -489,6 +489,15 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   is (`lotGives`). A megállók rajza a megállólista változására is frissül (`StationsM`). Csak benzin van; a többi
   melléktermék (fűtőolaj, dízel, kerozin, bitumen) az `ötletek.md`-ben. Modellnéző: Refinery, RefineryMax. Teszt:
   scratchpad `refine.ts` (vonat: depó → finomító), `refcity.ts` (kamion: finomító → város).
+  ÚJ MODELL + MŰKÖDÉS (2026-12; a fenti oszlop / kemence / fáklya leírást felváltja): `RefineryModel.tsx` `RefineryPlant`
+  (`modelKit`, egységszámonként gyorsítótárazva, a `StaticBatch`-en KÍVÜL: `noPlant`, eltolás: `oilLotShift`): kemence → lepárlóoszlop
+  (sztripper, hőcserélők, reflux tartály) → csőhíd 4 léghűtő ventilátorral → olaj- és benzintartály (úszó tető + külső mérce a készlet
+  szerint) + gázgömb, rácsos fáklyatorony. 2. egység: vákuumoszlop, 3.: krakkoló (`REFINERY_UNIT_NAMES`); addig sárga keretes üres alap.
+  A kapacitás egységenként ugyanannyi. ÁLLAPOT: `ProductionSim.refinery(id)` → `run` (0–1, simítva; ettől nő a láng, füstöl,
+  forognak a ventilátorok, szól a hang — álló üzemnél csak őrláng), `rate` (egység/s), `idle` ('nooil' | 'full'); a panel ezt írja ki.
+  HOLTPONT javítva: ha „csak tele induljon” mellett a benzinre váró kamionok minden állást (vonat: a vágányt) elfoglalták, az olajat hozó nem
+  fért be → soha nem lett benzin. Most a legtelibb elindul azzal, amije van (`makesRoom`, `trackNeeded`). Teszt: scratchpad
+  `t/ref.ts` (kamion), `t/rtr.ts` (vonat, egyirányú jelzőkkel; jelző nélkül egyvágányú körön szembe kerülnek), `refgame.cjs` (kép).
 - OLAJLÁNC-HANGOLÁS (2026-11, scratchpad `oilbot.ts <seed> <napok>`: valódi térképen fúró → cső → depó → kamion →
   finomító → kamion → város, a bot kamiont vesz, ha torlódik, oszlopot, ha a finomítóban áll az olaj). Előtte 2 év
   alatt sem térült meg (~28 000 $ befektetés, ±0 $/hó). Most: hosszabb utakon (13 / 29 mező) átlag +2158 $/hó, 2 év
@@ -597,6 +606,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
+- Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Nyitott PR: FINOMÍTÓ új modellje + állapota + holtpont-javítás.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). Következő jelölt: a bánya, a fatelep vagy a raktár. Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a

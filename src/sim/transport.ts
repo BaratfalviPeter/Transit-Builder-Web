@@ -1960,8 +1960,9 @@ export class TransportSim {
         this.updatePose(t, poses);
         return;
       }
-      // Full load: top up until full (while a later stop takes the oil).
-      if (this.oilWaits(t, TRUCK_CAPACITY, line, here, byId, map)) {
+      // Full load: top up until full (while a later stop takes the oil) —
+      // unless a truck with oil for the refinery can't get in.
+      if (!this.makesRoom(t, here) && this.oilWaits(t, TRUCK_CAPACITY, line, here, byId, map)) {
         this.serveStop(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn);
         t.timer = 1;
         this.updatePose(t, poses);
@@ -2000,6 +2001,41 @@ export class TransportSim {
     for (const n of Object.values(t.cargo)) load += n ?? 0;
     if (load >= cap) return false;
     return this.lotGives(line, here, byId, map);
+  }
+
+  /** Does this vehicle carry something refinery `here` takes in? */
+  private feeds(t: Pick<Truck, 'cargo'>, here: Station): boolean {
+    return lotAccepts(here).some((i) => (t.cargo[i] ?? 0) > 0);
+  }
+
+  /**
+   * A refinery whose bays are all taken by trucks waiting for petrol, while one
+   * bringing the oil for it stands outside: nothing would ever move again. The
+   * fullest of them leaves with what it has (one at a time): is that `t`?
+   */
+  private makesRoom(t: Truck, here: Station): boolean {
+    if (!isRefinery(here) || this.pickBay(here, null) >= 0) return false;
+    const target = (q: Truck) => this.snap.lines.find((l) => l.id === q.lineId)?.stops[q.target];
+    if (!this.trucks.some((q) => q.state === 'drive' && !q.depot && q.blocked > FULL_LOAD_YIELD && target(q) === here.id && this.feeds(q, here))) return false;
+    const load = (q: Truck) => Object.values(q.cargo).reduce((a, n) => a + (n ?? 0), 0);
+    let best: Truck | null = null;
+    for (const id of this.bayList(here.id)) {
+      const q = this.trucks.find((o) => o.id === id);
+      if (!q) continue;
+      if (q.depot?.phase !== 'load' || this.feeds(q, here)) return false; // a bay comes free by itself
+      if (!best || load(q) > load(best)) best = q;
+    }
+    return best === t;
+  }
+
+  /** The same on rails: is a train with oil for refinery `here` held up while `t` stands there filling up? */
+  private trackNeeded(t: Train, here: Station): boolean {
+    if (!isRefinery(here)) return false;
+    return this.trains.some((q) => {
+      if (q === t || q.blocked <= FULL_LOAD_YIELD || !this.feeds(q, here)) return false;
+      const stops = this.snap.lines.find((l) => l.id === q.lineId)?.stops ?? [];
+      return stops[q.state === 'drive' ? q.target : (q.target + 1) % stops.length] === here.id;
+    });
   }
 
   /** Does a later stop of the line take what this oil depot / refinery gives out? */
@@ -2326,7 +2362,7 @@ export class TransportSim {
     if (oil) {
       const cap = (k + 1) * WAGON_CAPACITY;
       this.serveStop(t, cap, line, here, byId, map, prod, earn);
-      if (this.oilWaits(t, cap, line, here, byId, map)) return 'load';
+      if (!this.trackNeeded(t, here) && this.oilWaits(t, cap, line, here, byId, map)) return 'load';
     }
     // (Only where it loads: just unloading, it's done at once.)
     const creep = oil && k < t.wagons - 1 && this.lotGives(line, here, byId, map);

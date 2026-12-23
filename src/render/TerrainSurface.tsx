@@ -21,7 +21,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
-import { CellType, HILL_STEP, approachOf, cornerHeightAt, industryAnchorOf, interiorOf, trenchAt, type TerrainMap } from '../sim';
+import { CellType, HILL_STEP, approachOf, cornerHeightAt, industryAnchorOf, interiorAt, interiorOf, trenchAt, tunnelPart, type TerrainMap } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
 import {
   getVisual,
@@ -355,7 +355,9 @@ function writeCell(
   // and the neighbours' side walls line the hole.
   // So is an underpass's trench (its ramps and span): Structures.tsx draws
   // the ramps, the floor, the retaining walls and the slabs into the hole.
-  const hole = isMineLot(map, x, z) || trenchAt(map, x, z) !== null;
+  // … and a hill tunnel's cuttings (its first and last cell).
+  const part = tunnelPart(map, x, z);
+  const hole = isMineLot(map, x, z) || trenchAt(map, x, z) !== null || part === 'cut';
   const y = (cx: number, cz: number) =>
     hole
       ? floorY
@@ -437,14 +439,25 @@ function writeCell(
     put(ax, floorY, az, SIDE_COLOR);
   };
 
+  // Over a hill tunnel no wall stands across the tube (one looks into it):
+  // those two are squeezed into nothing.
+  const tube = part === 'covered' ? interiorAt(map, x, z)! : null;
+  const openX = !!tube && tube.a[1] === tube.b[1], openZ = !!tube && !openX;
+  const none = () => {
+    for (let i = 0; i < 6; i++) put(x0, y00, z0, SIDE_COLOR);
+  };
   // -X edge (x0): from (x0,z1) to (x0,z0)
-  wall(x0, y01, z1, x0, y00, z0);
+  if (openX) none();
+  else wall(x0, y01, z1, x0, y00, z0);
   // +X edge (x1): from (x1,z0) to (x1,z1)
-  wall(x1, y10, z0, x1, y11, z1);
+  if (openX) none();
+  else wall(x1, y10, z0, x1, y11, z1);
   // -Z edge (z0): from (x0,z0) to (x1,z0)
-  wall(x0, y00, z0, x1, y10, z0);
+  if (openZ) none();
+  else wall(x0, y00, z0, x1, y10, z0);
   // +Z edge (z1): from (x1,z1) to (x0,z1)
-  wall(x1, y11, z1, x0, y01, z1);
+  if (openZ) none();
+  else wall(x1, y11, z1, x0, y01, z1);
 }
 
 // --- Full build -------------------------------------------------------------
@@ -510,7 +523,7 @@ function patchChangedCells(
       }
     }
   }
-  // New / removed underpasses: their cuttings open / close.
+  // New / removed tunnels and underpasses: their cuttings open / close.
   if (prev.structures !== next.structures)
     for (const list of [prev.structures, next.structures])
       for (const s of list ?? [])

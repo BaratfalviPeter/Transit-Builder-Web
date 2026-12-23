@@ -140,7 +140,7 @@ export function LinesPanel() {
             <span className="lines__dot" style={{ background: l.color }} />
             {ICON[l.kind]} {l.name}
             {snap.noRoute.includes(l.id) && (
-              <span className="lines__warn" title={l.kind === 'rail' ? 'Nincs sín, vagy hiányzik a fordítóhurok' : ''}>
+              <span className="lines__warn" title={l.kind === 'rail' ? 'Nincs sín, vagy hiányzik a fordítóhurok' : 'A rakodónak és a raktárnak a behajtójához ÉS a kihajtójához is kell út'}>
                 nincs út!
               </span>
             )}

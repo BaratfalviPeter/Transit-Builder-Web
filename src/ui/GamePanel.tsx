@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { useCitySnapshot, useGameSnapshot, useSave, useTransportSnapshot } from '../sim';
 import { QUALITY_LABEL, setQuality, useQuality, type QualityPreset } from '../render/quality';
 import { CAMERA_SENS_MAX, CAMERA_SENS_MIN, setCameraSens, setZoomToCursor, useCameraSens, useZoomToCursor } from '../render/cameraSettings';
+import { setSound, useSoundSettings } from '../audio/soundSettings';
 import { feedbackUrl } from './feedback';
 import { resetTutorial } from './Tutorial';
 
@@ -57,6 +58,7 @@ export function GamePanel() {
         <input type="checkbox" checked={zoomCursor} onChange={(e) => setZoomToCursor(e.target.checked)} />
         Görgővel az egér felé zoomol
       </label>
+      <SoundRows />
       <div className="ui-note">A játék sebessége a bal felső sávban állítható (⏸ ▶ ⏩), vagy Szóköz (szünet) és T (gyorsítás).</div>
 
       <div className="fin__head">💬 Visszajelzés</div>
@@ -88,6 +90,32 @@ export function GamePanel() {
         </>
       )}
     </div>
+  );
+}
+
+/** Volume sliders + mute. */
+function SoundRows() {
+  const s = useSoundSettings();
+  const row = (key: 'master' | 'effects' | 'vehicles' | 'ambience' | 'music', label: string, title: string) => (
+    <label className="set__row set__row--sound" title={title}>
+      <span>{label}</span>
+      <input type="range" min={0} max={1} step={0.05} value={s[key]} disabled={s.muted} onChange={(e) => setSound({ [key]: Number(e.target.value) })} />
+      <b>{Math.round(s[key] * 100)}%</b>
+    </label>
+  );
+  return (
+    <>
+      <div className="fin__head">{s.muted ? '🔇' : '🔊'} Hang</div>
+      <label className="set__check">
+        <input type="checkbox" checked={!s.muted} onChange={(e) => setSound({ muted: !e.target.checked })} />
+        Hang bekapcsolva
+      </label>
+      {row('master', 'Hangerő', 'Minden hang együtt')}
+      {row('music', 'Zene', 'Nyugodt háttérzene (0%: kikapcsolva)')}
+      {row('effects', 'Építés, jelzések', 'Kattintás, építés, bevétel, figyelmeztetés')}
+      {row('vehicles', 'Járművek', 'Kamionok, vonatok, sorompó')}
+      {row('ambience', 'Környezet', 'Szél, madarak, víz, város, iparágak')}
+    </>
   );
 }
 

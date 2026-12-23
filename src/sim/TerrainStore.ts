@@ -32,7 +32,7 @@ import {
 import { addEdge, cutAtCell, EMPTY_NET, hasRailAt, railIndex, roadCrossingAxis, splitAtPoint, type RailNet } from './railNet';
 import type { RailPlan } from './railRoute';
 import { axisOf, interiorAt, interiorOf, isUnderpass, TUNNEL_COVER, levelAt, structureAt, structureProblem, structureStep, trenchAt, type Structure, type StructureKind } from './structures';
-import { stationAt, stationGeom, stationProblem, stopKind, type Side, type Station, type StopKind, type StopRole } from './stations';
+import { geomOf, stationAt, stationGeom, stationProblem, stopKind, type Side, type Station, type StopKind, type StopRole } from './stations';
 
 type Listener = () => void;
 
@@ -335,24 +335,25 @@ export class TerrainStore {
 
   /**
    * Build a stop on `side` of the industry at `anchor` (see stations.ts):
-   * platform cells become Station; a rail station adds its through-track to
+   * platform (and yard) cells become Station; a rail station adds its through-track to
    * the rail network, a truck stop lays its road row. One commit. Returns
    * false if the rules forbid it.
    */
-  buildStation(anchor: readonly [number, number], side: Side, kind: StopKind = 'rail', ext = 0): boolean {
+  buildStation(anchor: readonly [number, number], side: Side, kind: StopKind = 'rail', ext = 0, flip = false): boolean {
     if (kind !== 'rail') ext = 0;
-    if (stationProblem(this.map, anchor, side, ext)) return false;
-    const g = stationGeom(anchor, side, ext);
+    const yard = kind === 'truck';
+    if (stationProblem(this.map, anchor, side, ext, yard)) return false;
+    const g = stationGeom(anchor, side, ext, yard);
     const cells = this.map.cells.slice();
     const set = (x: number, z: number, t: CellType) => {
       if (cells[x] === this.map.cells[x]) cells[x] = cells[x].slice();
       cells[x][z] = t;
     };
-    for (const [x, z] of g.platform) set(x, z, CellType.Station);
+    for (const [x, z] of [...g.platform, ...g.yard]) set(x, z, CellType.Station);
     if (kind === 'truck') for (const [x, z] of g.track) set(x, z, CellType.Road);
     const stations = this.map.stations ?? [];
     const id = stations.reduce((m, st) => Math.max(m, st.id), 0) + 1;
-    this.commit({ cells, stations: stations.concat({ id, anchor: [anchor[0], anchor[1]], side, kind, ...(ext ? { ext } : {}) }) }, true);
+    this.commit({ cells, stations: stations.concat({ id, anchor: [anchor[0], anchor[1]], side, kind, ...(ext ? { ext } : {}), ...(yard ? { yard } : {}), ...(yard && flip ? { flip } : {}) }) }, true);
     if (kind === 'truck') {
       this.roadCount += g.track.length;
       this.emit();
@@ -552,6 +553,12 @@ export class TerrainStore {
       const heights = this.map.heights.map((col) => col.slice());
       const cells = this.map.cells.map((col) => col.slice());
       let raised = false;
+      // No trees in its cuttings.
+      for (const [x, z] of [inner[0], inner[inner.length - 1]])
+        if (cells[x][z] === CellType.Forest) {
+          cells[x][z] = CellType.Empty;
+          raised = true;
+        }
       for (let i = 1; i < inner.length - 1; i++) {
         const [x, z] = inner[i];
         const t = cells[x][z];
@@ -648,10 +655,10 @@ export class TerrainStore {
       this.setRailNet(net, null);
       return;
     }
-    const g = stationGeom(st.anchor, st.side, st.ext);
+    const g = geomOf(st);
     const cells = this.map.cells.slice();
     const truck = stopKind(st) === 'truck';
-    const rows = truck ? [...g.platform, ...g.track] : g.platform;
+    const rows = truck ? [...g.platform, ...g.yard, ...g.track] : g.platform;
     for (const [x, z] of rows) {
       if (cells[x] === this.map.cells[x]) cells[x] = cells[x].slice();
       cells[x][z] = CellType.Empty;
@@ -795,6 +802,18 @@ export class TerrainStore {
     );
   }
 
+  /** Would raising (x, z) to `h` tilt the end of a bridge / tunnel beside it (they share corners)? */
+  private besideEnd(x: number, z: number, h: number): boolean {
+    if (!this.map.structures?.length) return false;
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++) {
+        const r = structureAt(this.map, x + dx, z + dz);
+        const s = trenchAt(this.map, x + dx, z + dz)?.s ?? (r?.role === 'abutment' ? r.s : null);
+        if (s && h > s.level + 1e-6) return true;
+      }
+    return false;
+  }
+
   /**
    * Apply many terraform edits in ONE commit (one geometry update, one emit) —
    * used by the confirmed, batched terraforming flow so a whole selection is
@@ -816,6 +835,7 @@ export class TerrainStore {
     for (const { x, z, delta } of edits) {
       if (!this.canTerraform(x, z)) continue;
       const cur = heights[x][z];
+      if (delta > 0 && this.besideEnd(x, z, cur + delta)) continue;
       if (delta > 0 && cells[x][z] === CellType.Water) {
         heights[x][z] = Math.max(0, cur);
         filled.add(`${x},${z}`);

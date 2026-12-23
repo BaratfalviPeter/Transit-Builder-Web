@@ -13,6 +13,7 @@
  * ×2 = cells). Pure TypeScript.
  */
 
+import { structureAt, trenchAt } from './structures';
 import { CellType, cornerHeightAt, type TerrainMap } from './terrain';
 import type { Station } from './stations';
 import type { DepotRot } from './depot';
@@ -277,7 +278,7 @@ export function oilUpgradeProblem(map: TerrainMap, st: Station, bays: number, tr
     if (had.has(x * n + z)) continue;
     if (x < 0 || z < 0 || x >= n - 1 || z >= n - 1) return 'Kilógna a térképről';
     const t = map.cells[x][z];
-    if (t !== CellType.Empty && t !== CellType.Forest) return 'Nincs mellette elég szabad hely (sík, üres szárazföld kell)';
+    if ((t !== CellType.Empty && t !== CellType.Forest) || structureAt(map, x, z) || trenchAt(map, x, z)) return 'Nincs mellette elég szabad hely (sík, üres szárazföld kell)';
     for (const [cx, cz] of [
       [x, z],
       [x + 1, z],
@@ -299,7 +300,7 @@ export function oilDepotProblem(map: TerrainMap, x0: number, z0: number, rot: De
     const t = map.cells[x][z];
     const isStub = x === stub[0] && z === stub[1];
     const ok = t === CellType.Empty || t === CellType.Forest || (isStub && t === CellType.Road);
-    if (!ok) return 'Nincs elég szabad hely (sík, üres szárazföld kell)';
+    if (!ok || structureAt(map, x, z) || trenchAt(map, x, z)) return 'Nincs elég szabad hely (sík, üres szárazföld kell)';
     for (const [cx, cz] of [
       [x, z],
       [x + 1, z],

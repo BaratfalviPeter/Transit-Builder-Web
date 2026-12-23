@@ -146,6 +146,15 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   vonalig fékez, szabadon JUNCTION_SPEED). Kereszteződési várakozásnál a vonalig fékez
   (`toJunctionLine`), nem helyben áll meg. Megállóból a parkoló helyéről indul (`startS`),
   a `startBlocked` a mögötte érkezőket is nézi.
+- KAMIONRAKODÓ UDVARA (`src/sim/truckYard.ts`, 2026-12): PONTOSAN ÚGY MŰKÖDIK, MINT A RAKTÁR (a felhasználó kérése; a három
+  saját kitalálású változatot — út az elejéről, forduló a végén, rámpa mellett sorban — elvetette). A rajzolt út a rakodó KÉT VÉGÉBE
+  csatlakozik (`stations.ts` `yardFront`, a `groundStepOk` és a `roadStep` használja): egyik végén behajtó, másikon kihajtó, a kettő közti út
+  egyirányú, mindkettőhöz kell út (különben „nincs út!”). 3 sor mély: rámpa + épület, állások, behajtó út (`Station.yard`, `geomOf(st)`);
+  `Station.flip` = fordított irány (lerakáskor Q). A `yardLot(st)` a megállót raktár-telekké alakítja, és a raktár kódja (`bayPath`,
+  `tickDepot`, `yardFits`, `roadRoute` `oneWay`) dolgozik vele (`backInLot`): kapu elé hajt, betolat, rakodik, a másik végén kimegy. 4 kapu
+  (`depot.ts` `YARD_LX`, a modell is ezt használja), a 0. a behajtóhoz legközelebbi. „Csak tele induljon”: a kapunál vár, de elindul, ha
+  minden kapu foglalt és kint vár valaki (`doorNeeded`). A mentett régi (2 soros, `yard` nélküli) megállókon a kamion az úton áll meg.
+  Teszt (scratchpad `t/yard.ts`): 2 rakodó, 6 oldal-párosítás, 2–16 kamion, fordítva is, teli rakománnyal is: ütközés / ugrás / beállás 0.
 - ÚTTÍPUSOK (`src/sim/roads.ts`, 2026-11): FÖLDÚT (eszköz `dirtroad`, E, $4 / cella, fenntartás 0,3) és FŐÚT
   (`road`, 1, $10, fenntartás 1). Mindkettő `CellType.Road`; a földút-cellák a `map.dirt` halmazban (mentve tömbként;
   régi mentés: minden főút). FELÚJÍTÁS: főutat húzva a földútra `UPGRADE_PRICE` ($6) / cella (`dirtOnPath`,
@@ -334,6 +343,18 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Transport). Alagút max. `MAX_TUNNEL` 40 cella (híd: `MAX_SPAN` 14). A bent lévő vonatkocsik / kamionok helyett áttetsző sárga doboz (`GHOST.vehicle`, Trains.tsx /
   Transport.tsx); az átlátszó csövet a felhasználó kérésére kivettük. Teszt: scratchpad `bridge.ts`, `under.ts`
   (kamionjárat aluljárón át, keresztező földi úttal).
+- HEGYI ALAGÚT ÚJ KAPUJA (2026-12, a felhasználó kérte: ne legyen „átvágás”; a fenti `PORTAL_GEOM` / `TUNNEL_SCALE` / végigérő béléscső /
+  fekete `MOUTH_GEOM` leírást felváltja): a fesztáv ELSŐ és UTOLSÓ cellája NYITOTT BEVÁGÁS (`tunnelPart` 'cut' | 'covered'; a terep ott
+  lyuk, mint az aluljárónál), két lépcsős kő támfallal, a végén a kapu, ami pont a mögötte lévő talajig ér (`Structures.tsx`
+  `tunnelEnd`, `modelKit`-tel); mögötte bélelt cső, ami sötétbe megy (`tunnelDark`, max. 1,2 cella), az út / sín a sötétig tart. A fedett
+  cellák falai az alagút irányában kimaradnak a terepből (`TerrainSurface` `none`). A jármű akkor tűnik el, ha teljesen a sötét mögött van
+  (`tunnelDepth` > `tunnelDark`), a sárga doboz a hegyben jelöli. SZABÁLYOK: bevágás fölött nem mehet át út / sín; a hegyen futó meglévő
+  út / sín legalább +2 lépcsőn legyen; a földfeltöltés mellett nem állhat épület / út (`structureProblem`, csak ha a közös sarok tényleg
+  emelkedne: egymás melletti alagút lehet); hídfő / kapu / árok mellett nem lehet emelni (`TerrainStore.besideEnd`), és megálló / raktár /
+  olajdepó nem kerülhet szerkezetre. A húzás végei a legközelebbi érvényes helyre ugranak, ±4 cella (`snapSpan`; a terv `from` / `to`-ja
+  a kurzor cellái). Autópálya: ha csak a hegy egyik oldala meredek, az alagút lábtól lábig megy (`highwayPlan`, `SPAN_BACK`). Aluljáró:
+  felezővonal a rámpán is, a sín lekerekítve megy le (`trackGround`). A rácsvonalakat (`GridFloor`) láthatatlan lap takarja ki az
+  árkokból. Teszt: scratchpad `t/tun.ts` (út / autópálya / vonat alagúton át: ütközés, ugrás 0), `tun.cjs` / `veh.cjs` / `drag.cjs` képek.
 - MEGÁLLÓ SZEREPE (`Station.role` 'both' | 'in' | 'out', `share` 0–100, alap 50; `stopTakesIn` /
   `stopGivesOut` / `stopShare`, `TerrainStore.setStopRole`): a termék csak a 'in'-től különböző
   megállókba kerül, a `share` arányában (`ProductionSim.outCount`, havonta nullázva); a 'out' megálló
@@ -367,6 +388,16 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   (`useTutorial`, közös modul-tároló). A Súgóból (H) mindkettő újra előhozható. ÚJ JÁTÉK (Játék panel,
   csőd ablak) → `resetTutorial()`: újra feljön a bemutató, üres feladatlista. Cél: `GOAL_POPULATION` 5000
   (`CityDevelopment.ts`).
+- HANGOK (`src/audio/`, 2026-12): minden hang KÓDBÓL készül (Web Audio, nincs hangfájl). `synth.ts`: `SOUNDS[név](ctx, out, t)` egyszeri
+  hangok + hurkok (`TruckLoop`, `TrainLoop`, `HumLoop`, `NoiseLoop`); `engine.ts`: keverő (effects / vehicles / ambience → master → limiter,
+  `MAKEUP`), `play(név, {bus, gain, pan, gap})`; az AudioContext az ELSŐ kattintásra / billentyűre jön létre (böngésző-szabály), némításnál
+  és háttérben áll. `SoundDriver.tsx` (a Canvasban, a kamera a fül; fele hangerő 9 egységnél): csak FIGYELI a szimulációt, az nem tud a
+  hangról — építés a terrain store változásából + az aktív eszközből, pénz a `payments`-ből, a 6 legközelebbi kamion / 3 vonat motorja,
+  légfék, tolatójelző (`depot.phase` 'back'), sínillesztés, duda + csengő a záródó sorompónál, szél / madár / víz / város / az ipar gépei. Beállítás:
+  `soundSettings.ts` (localStorage `tb.sound`), Játék panel csúszkák + 🔊 gomb a menüben.
+  HÁTTÉRZENE (`music.ts` `Music`, a felhasználó kérte: chill, cozy): menet közben komponálódik (hangnem, tempó 66–80, akkordmenet,
+  2 motívum, vezető hangszer: elektromos zongora / kalimba / csengő; intro–A–B–A–outro, köztük 6–16 s csend); `pump(until)` 3 s-mal
+  előre írja az ütemeket; saját `music` csatorna („Zene” csúszka, 0% = ki).
 - ERŐMŰ MODELL (2026-12): `CoalPlantModel.tsx` (szénudvar + portáldaru → törőház → ferde szállítóhíd → kazánház villám-táblával →
   tégla turbinacsarnok → trafók → távvezetékoszlop; füstgázszűrő, pernyesiló, kémény, 2 hiperbolikus hűtőtorony). A
   `Kit` osztály csúcsszínes részeket von össze 3 anyagba (matt / fém / világító), egyszer az összes erőműhöz: ~21 000
@@ -394,7 +425,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - VASÚTÁLLOMÁS / KAMIONRAKODÓ MODELL (2026-12, újramodellezve): állomás = téglaépület óratoronnyal, íves üvegtetős csarnok
   híddaruval, forgódaru, a készlet a csarnok MELLETT, a szabad peronon (felülről látszik); `ext` a peront nyújtja. A vonat
   helye a modellben z 0,15–0,35, y ≤ 0,40: oda semmi nem lóghat (a régi daru ládája belelógott). Rakodó = 4 számozott kapu
-  (2 nyitva), járó targonca, iroda, készlet a kapuk között. `StaticBatch` NÉLKÜL rajzolva (`Stations.tsx`), mert már
+  (nyitva, ha kamion áll ott), járó targonca, iroda, készlet a kapuk mellett. `StaticBatch` NÉLKÜL rajzolva (`Stations.tsx`), mert már
   össze vannak vonva; ~9000 / ~7000 háromszög. A modellnéző 60%-os készlettel mutatja.
 - `StaticBatch` megtartja a csúcsszínt (vertexColors anyagnál) — e nélkül a
   lowPoly-modellek feketék.
@@ -566,7 +597,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
-- Mergelve (#119): új erőmű-modell. Folyamatban (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
+- Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). Következő jelölt: a bánya, a fatelep vagy a raktár. Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
   felhasználó szerint lehet, hogy jobb volt nélküle (nehezítés) — `ötletek.md`, döntés később.
@@ -589,6 +620,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).
+- Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
+  új árulánc (farm → malom → élelmiszergyár → város), maradék modellek (bánya, fatelep, raktár, olajfúró).
 - A gazdaság hangolása játék közben (díjak, kereslet, növekedési ütem, PAY_SPEED, LEVEL_RATE)
 - Jelzők / vonatok finomítása (a felhasználó jóváhagyta; konkrétumok tőle)
 - Úttípusok: földút + főút + felújítás KÉSZ; autópálya 1–2. rész KÉSZ; később: látványosabb csomópont (rombusz, lóhere)

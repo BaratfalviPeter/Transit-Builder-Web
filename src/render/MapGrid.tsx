@@ -17,7 +17,7 @@
 
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { CellType, HILL_STEP, type TerrainMap } from '../sim';
+import { CellType, HILL_STEP, structureOnGround, type TerrainMap } from '../sim';
 import { surfaceYAt } from './TerrainSurface';
 import { useVisualKeys } from './visualSettings';
 import { patchCloudShadows } from './cloudShadows';
@@ -231,6 +231,8 @@ function scatter(map: TerrainMap, cellSize: number): { trees: Tree[]; rocks: Roc
     for (let z = 0; z < map.size; z++) {
       // The player bulldozed this cell's scenery: keep it clear.
       if (cleared?.has(x * map.size + z)) continue;
+      // Nothing grows at a bridge's / tunnel's ends, in a cutting or under a deck.
+      if (structureOnGround(map, x, z)) continue;
       const t = map.cells[x][z];
       if (t === CellType.Forest) {
         // Forest cells are now ¼ of the old area, so 1–2 trees each (≈1.5× the

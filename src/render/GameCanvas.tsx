@@ -18,6 +18,7 @@ import { applyNight, setSkyClock, setSunDir, skyAt, type Sky } from './dayNight'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_CONFIG } from './config';
 import { CameraRig } from './CameraRig';
+import { SoundDriver } from '../audio/SoundDriver';
 import { GridFloor } from './GridFloor';
 import { MapGrid } from './MapGrid';
 import { Clouds } from './CloudLayer';
@@ -64,7 +65,7 @@ import {
   interiorOf,
   INTERIORS_ENABLED,
   structurePrice,
-  structureProblem,
+  snapSpan,
   type StructureKind,
   MAX_PLATFORM_EXT,
   PLATFORM_CELL_PRICE,
@@ -405,6 +406,8 @@ function Scene() {
   const [stationHover, setStationHover] = useState<StationHover | null>(null);
   // Rail station platform length (Q cycles 6 / 8 / 10 / 12 cells).
   const platformExt = useRef(0);
+  // Which way a truck stop's drive runs (Q turns it round).
+  const yardFlip = useRef(false);
   const lastStationW = useRef<[number, number] | null>(null);
   const stationTarget = useCallback(
     (wx: number, wz: number): StationHover | null => {
@@ -412,17 +415,20 @@ function Scene() {
       if (!terrain.inBounds(x, z)) return null;
       const m = terrain.getMap();
       const t = sideAt(m, x, z);
-      const ext = game.getActiveTool() === 'station' ? platformExt.current : 0;
-      return t ? { ...t, ext, problem: stationProblem(m, t.anchor, t.side, ext) } : null;
+      const tool = game.getActiveTool();
+      const ext = tool === 'station' ? platformExt.current : 0;
+      const yard = stopToolKind(tool) === 'truck';
+      return t ? { ...t, ext, yard, flip: yard && yardFlip.current, problem: stationProblem(m, t.anchor, t.side, ext, yard) } : null;
     },
     [terrain, cellOf, game],
   );
   useEffect(() => {
     if (stopToolKind(activeTool) === null) setStationHover(null);
-    if (activeTool !== 'station') return;
+    if (stopToolKind(activeTool) === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'KeyQ' || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
-      platformExt.current = (platformExt.current + 1) % (MAX_PLATFORM_EXT + 1);
+      if (activeTool === 'station') platformExt.current = (platformExt.current + 1) % (MAX_PLATFORM_EXT + 1);
+      else yardFlip.current = !yardFlip.current;
       if (lastStationW.current) setStationHover(stationTarget(...lastStationW.current));
     };
     window.addEventListener('keydown', onKey);
@@ -441,7 +447,9 @@ function Scene() {
     (kind: StructureKind, a: [number, number], wx: number, wz: number): StructPlan => {
       const { x, z } = cellOf(wx, wz);
       const b: [number, number] = Math.abs(x - a[0]) >= Math.abs(z - a[1]) ? [x, a[1]] : [a[0], z];
-      return { kind, a, b, problem: structureProblem(terrain.getMap(), kind, a, b), cost: structurePrice(kind, a, b) };
+      // Its ends snap to the nearest place it can stand (e.g. the foot of the hill).
+      const s = snapSpan(terrain.getMap(), kind, a, b);
+      return { kind, from: a, to: b, ...s, cost: structurePrice(kind, s.a, s.b) };
     },
     [terrain, cellOf],
   );
@@ -603,8 +611,8 @@ function Scene() {
         if (sk) {
           const p = structRef.current;
           if (p) {
-            const q = structTo(sk, p.a, wx, wz);
-            if (q.b[0] !== p.b[0] || q.b[1] !== p.b[1]) setStructPlan(q);
+            const q = structTo(sk, p.from, wx, wz);
+            if (q.to[0] !== p.to[0] || q.to[1] !== p.to[1]) setStructPlan(q);
           }
           return;
         }
@@ -667,8 +675,8 @@ function Scene() {
       dragMove: (wx: number, wz: number) => {
         const p = structRef.current;
         if (p) {
-          const q = structTo(p.kind, p.a, wx, wz);
-          if (q.b[0] !== p.b[0] || q.b[1] !== p.b[1]) setStructPlan(q);
+          const q = structTo(p.kind, p.from, wx, wz);
+          if (q.to[0] !== p.to[0] || q.to[1] !== p.to[1]) setStructPlan(q);
           return;
         }
         pathPlan.drawTo(terrain.getMap(), gridOf(wx, wz));
@@ -697,7 +705,7 @@ function Scene() {
             const { x, z } = cellOf(wx, wz);
             setStructPlan(structTo(sk, [x, z], wx, wz));
           } else {
-            setStructPlan(structTo(sk, p.a, wx, wz));
+            setStructPlan(structTo(sk, p.from, wx, wz));
             buildStructPlan();
           }
           return;
@@ -761,7 +769,7 @@ function Scene() {
           if (!h) return;
           const cost = tool.cost + 2 * h.ext * PLATFORM_CELL_PRICE;
           if (h.problem || !game.canAfford(cost)) return;
-          if (terrain.buildStation(h.anchor, h.side, stop, h.ext)) game.spend(cost);
+          if (terrain.buildStation(h.anchor, h.side, stop, h.ext, h.flip)) game.spend(cost);
           setStationHover(stationTarget(wx, wz));
           return;
         }
@@ -916,6 +924,7 @@ function Scene() {
   return (
     <>
       <CameraRig />
+      <SoundDriver cellSize={cellSize} />
       <GameClock />
       <PerfProbe />
       <ShadowController mapSig={mapSig} live={liveShadows} sunSig={sunSig} />
@@ -1049,7 +1058,7 @@ function Scene() {
       )}
 
       {/* Visual reference grid lines (picking is on the terrain surface). */}
-      <GridFloor cellSize={cellSize} gridHalfExtent={map.size / 2} />
+      <GridFloor map={map} cellSize={cellSize} gridHalfExtent={map.size / 2} />
     </>
   );
 }

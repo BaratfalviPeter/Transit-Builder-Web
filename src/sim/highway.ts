@@ -16,7 +16,8 @@
 import { CellType, canBuildRoadAt, type TerrainMap } from './terrain';
 import { hasRailAt } from './railNet';
 import { trackStepOk } from './pathfind';
-import { interiorAt, structurePrice, structureProblem, type StructureKind } from './structures';
+import { yardFront } from './stations';
+import { interiorAt, MAX_TUNNEL, structurePrice, structureProblem, type StructureKind } from './structures';
 
 const hasCrossing = (map: TerrainMap, x: number, z: number) => hasRailAt(map, x, z);
 
@@ -59,10 +60,11 @@ const isRoad = (map: TerrainMap, x: number, z: number) => x >= 0 && z >= 0 && x 
 
 /**
  * May a vehicle drive from road cell (x, z) to the neighbouring road cell
- * (nx, nz)? Ordinary roads: always. Motorway: only with the traffic; on /
+ * (nx, nz)? Ordinary roads: always (but a truck stop's yard only at its ends). Motorway: only with the traffic; on /
  * off only from / to a ramp on the outer side, or straight on at its ends.
  */
 export function roadStep(map: TerrainMap, x: number, z: number, nx: number, nz: number): boolean {
+  if (yardFront(map, x, z, nx, nz)) return false;
   if (!map.highway?.size) return true;
   const a = hwAt(map, x, z), b = hwAt(map, nx, nz);
   if (a < 0 && b < 0) return true;
@@ -173,6 +175,7 @@ function besideRoute(p: ReadonlyArray<{ x: number; z: number; d: HwDir }>, side:
  * a hill, or an underpass under a road) from abutment `a` to `b` over `inner`,
  * or why not (Hungarian).
  */
+const SPAN_BACK = 6; // cells a motorway's tunnel may start before the first cell it can't go on
 function spanOver(
   map: TerrainMap,
   inner: ReadonlyArray<{ x: number; z: number }>,
@@ -270,7 +273,19 @@ export function highwayPlan(map: TerrainMap, path: ReadonlyArray<{ x: number; z:
           problem = pr;
           break;
         }
-        const span = spanOver(map, row.slice(i, j), [a.x, a.z], [b.x, b.z]);
+        let span = spanOver(map, row.slice(i, j), [a.x, a.z], [b.x, b.z]);
+        // That run alone can't be (e.g. only the hill's steep side): from the foot of the hill to the other side.
+        for (let back = 0; typeof span === 'string' && back <= SPAN_BACK; back++) {
+          const from = row[i - 1 - back];
+          if (!from || from.d !== a.d || kept.length <= back || kept[kept.length - 1 - back] !== from) break;
+          for (let k = j; k < row.length && k <= i + MAX_TUNNEL && row[k].d === a.d; k++) {
+            if (bad(row[k]) || structureProblem(map, 'tunnel', [from.x, from.z], [row[k].x, row[k].z])) continue;
+            span = { kind: 'tunnel', a: [from.x, from.z], b: [row[k].x, row[k].z] };
+            kept.length -= back;
+            j = k;
+            break;
+          }
+        }
         if (typeof span === 'string') {
           problem = span;
           break;

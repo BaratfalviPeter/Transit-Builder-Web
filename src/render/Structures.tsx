@@ -39,12 +39,12 @@ const M = {
   concrete: std('#b9b3a6'),
   concreteDark: std('#9a9488'),
   rail: std('#5f656d', { roughness: 0.5, metalness: 0.4 }),
-  asphalt: std('#3a3d42', { roughness: 1 }),
+  asphalt: std('#565960', { roughness: 1 }),
   line: new THREE.MeshBasicMaterial({ color: '#e8e4d6' }),
   steel: std('#4f5d63', { roughness: 0.55, metalness: 0.35 }),
   // Two-sided: the ramp solids are built by hand (winding not guaranteed).
   bank: std('#9a9488', { side: THREE.DoubleSide }),
-  ramp: std('#3a3d42', { roughness: 1, side: THREE.DoubleSide }),
+  ramp: std('#565960', { roughness: 1, side: THREE.DoubleSide }),
   lamp: new THREE.MeshBasicMaterial({ color: '#ffe3a1', toneMapped: false }),
 };
 
@@ -252,7 +252,7 @@ function wedgeGeometry(x0: number, x1: number, z0: number, z1: number, y0: numbe
 const MOUTH = { w: 0.84, spring: 0.42, rise: 0.35 };
 /** Half the width of the road surface in a cutting / tunnel. */
 const ROAD_HW = 0.42;
-const MASONRY = { stone: ['#a39b8c', '#978f81', '#aca493', '#9c9486'], dark: '#6f6a61', cap: '#c2baa9', joint: '#857e72', soot: '#5d594f', asphalt: '#3a3d42', gravel: '#77695a', line: '#e8e4d6', lamp: '#ffd98a' };
+const MASONRY = { stone: ['#a39b8c', '#978f81', '#aca493', '#9c9486'], dark: '#6f6a61', cap: '#c2baa9', joint: '#857e72', soot: '#5d594f', asphalt: '#565960', gravel: '#77695a', line: '#e8e4d6', lamp: '#ffd98a' };
 
 /** The outline of the arch at height ratio: from the right foot over the crown to the left foot (z, y). */
 function archLine(w: number, spring: number, rise: number, n = 14): Array<[number, number]> {

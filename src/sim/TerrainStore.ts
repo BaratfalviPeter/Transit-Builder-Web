@@ -31,7 +31,7 @@ import {
 } from './terrain';
 import { addEdge, cutAtCell, EMPTY_NET, hasRailAt, railIndex, roadCrossingAxis, splitAtPoint, type RailNet } from './railNet';
 import type { RailPlan } from './railRoute';
-import { axisOf, interiorAt, interiorOf, isUnderpass, TUNNEL_COVER, levelAt, structureAt, structureProblem, structureStep, trenchAt, type Structure, type StructureKind } from './structures';
+import { approachOf, axisOf, interiorAt, interiorOf, isUnderpass, TUNNEL_COVER, levelAt, structureAt, structureProblem, structureStep, trenchAt, type PlannedSpan, type Structure, type StructureKind } from './structures';
 import { geomOf, stationAt, stationGeom, stationProblem, stopKind, type Side, type Station, type StopKind, type StopRole } from './stations';
 
 type Listener = () => void;
@@ -108,7 +108,15 @@ export class TerrainStore {
    * (the cell turns Road, its rail piece stays). Each new cell is checked
    * against the build rules as the route grows. Returns the cells placed.
    */
-  buildPath(path: ReadonlyArray<{ x: number; z: number }>, kind: RoadKind = 'main'): number {
+  buildPath(path: ReadonlyArray<{ x: number; z: number }>, kind: RoadKind = 'main', planned: ReadonlyArray<PlannedSpan> = []): number {
+    // The bridges / underpasses it needs first: the road is laid on them below.
+    const before = this.map;
+    for (const s of planned)
+      if (!this.buildStructure(s.kind, s.a, s.b)) {
+        this.map = before;
+        this.emit();
+        return 0;
+      }
     let cells: CellType[][] | null = null;
     const dirt = new Set(this.map.dirt ?? []);
     const dirtBefore = dirt.size;
@@ -135,7 +143,7 @@ export class TerrainStore {
       }
       // Rules see the cells placed so far (slope-connectivity checks).
       const view = cells ? { ...this.map, cells } : this.map;
-      const ok = cur === CellType.Rail ? roadCrossingAxis(view, x, z) !== null : canBuildRoadAt(view, x, z);
+      const ok = cur === CellType.Rail ? roadCrossingAxis(view, x, z) !== null : canBuildRoadAt(view, x, z, true);
       if (!ok) continue;
       if (!cells) cells = this.map.cells.slice();
       if (!touched.has(x)) {
@@ -544,6 +552,7 @@ export class TerrainStore {
     const list = this.map.structures ?? [];
     const id = list.reduce((m, s) => Math.max(m, s.id), 0) + 1;
     const s: Structure = { id, kind, a, b, level: levelAt(this.map, a) };
+    this.fell(kind === 'tunnel' ? [a, b, ...approachOf(s)] : [a, b]);
     // A hill tunnel's tube must stay covered: where the hill over it is lower,
     // the ground is raised to TUNNEL_COVER steps above the portals (not at the
     // cells next to the portals — their corners are the portals' too).
@@ -881,6 +890,22 @@ export class TerrainStore {
     this.roadCount = this.countType(CellType.Road);
     this.industryCount = this.countSpecialBuildings();
     this.emit();
+  }
+
+  /** Fell the trees on these cells (what is built there needs the ground). */
+  private fell(at: ReadonlyArray<readonly [number, number]>): void {
+    const trees = at.filter(([x, z]) => this.inBounds(x, z) && this.map.cells[x][z] === CellType.Forest);
+    if (!trees.length) return;
+    const cells = this.map.cells.map((col) => col.slice());
+    for (const [x, z] of trees) cells[x][z] = this.map.heights[x][z] > 0 ? CellType.Hill : CellType.Empty;
+    this.commit({ cells }, true);
+  }
+
+  /** Undo: back to `before`, if nothing has changed since `after`. */
+  restore(before: TerrainMap, after: TerrainMap): boolean {
+    if (this.map !== after) return false;
+    this.load(before);
+    return true;
   }
 
   /** Replace the whole map with a saved one (see save.ts); every overlay rebuilds. */

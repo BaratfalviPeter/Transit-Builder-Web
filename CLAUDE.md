@@ -75,8 +75,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   zúzottkő tetejétől 1:1,3-as földrézsű a talajig (domboldalon, mélyedés fölött).
 - ÉPÍTÉS HÚZÁSSAL (út + sín, alapértelmezett): `usePointerBuild` click módban a mozduló
   nyomás `dragStart` → `PathPlan.drawBegin/drawTo` (állapot 'drawing'), elengedés
-  `finishDrawing` (GameCanvas). Út: cellánként követi a kurzort (`trackStepOk`), visszahúzva
-  levágja. Sín: VOXEL TYCOON-SZERŰ tervező (a felhasználó kérte; előtte Train Valley-féle
+  `finishDrawing` (GameCanvas). Út: lásd ÚTRENDSZER FELÚJÍTVA. Sín: VOXEL TYCOON-SZERŰ tervező (a felhasználó kérte; előtte Train Valley-féle
   mezőnkénti, majd 5 mezős Factorio-szerű volt): `planRail` a kezdőponttól a kurzorig,
   hosszkorlát nélkül, oldalra húzva az egeret a kanyar állítható. Kerülő-korlát a
   `latticeAStar`-ban: költség ≤ DETOUR (1,3) × légvonal + DETOUR_ADD (14), különben piros
@@ -155,6 +154,18 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   (`depot.ts` `YARD_LX`, a modell is ezt használja), a 0. a behajtóhoz legközelebbi. „Csak tele induljon”: a kapunál vár, de elindul, ha
   minden kapu foglalt és kint vár valaki (`doorNeeded`). A mentett régi (2 soros, `yard` nélküli) megállókon a kamion az úton áll meg.
   Teszt (scratchpad `t/yard.ts`): 2 rakodó, 6 oldal-párosítás, 2–16 kamion, fordítva is, teli rakománnyal is: ütközés / ugrás / beállás 0.
+- ÚTRENDSZER FELÚJÍTVA (2026-12, a felhasználó kérte: szebb, használhatóbb). RAJZ: `src/render/roadMesh.ts` (tiszta geometria) + `Roads.tsx`
+  (4 összevont háló = 4 rajzolási hívás): cellánként szeletek a fő tengelyre merőlegesen (`surface`: `edge(t)` = az aszfalt széle), a terepre a
+  cellasarkokból simítva (`Drape`: sík és lejtő ugyanaz a kód). Aszfalt félszélesség `ROAD_HALF` 0,4 (a kamion széle 0,31), padka, szegélyvonal,
+  lekerekített sarok (`FILLET`, a szomszéd cellába is átnyúlik: `branch`), stop / elsőbbség vonal a táblánál, lámpánál. A várostól ≤ `TOWN` (4) cellára
+  járda, lámpaoszlop, zebra. Földút: hullámos szél, keréknyom, fűcsík. Víz / szakadék mellett szalagkorlát, máshol karók. Raktár / megálló cellája
+  teljes szélességű (`full`). A korábbi `FlatRoads` / `HillRoads` / `HighwayMarks` megszűnt. Az előnézet (`PathPreview` `RoadHologram`) ugyanezt
+  a formát rajzolja. TERVEZÉS HÚZÁSKOR (`PathPlan.planRoad` → `findTrackPath` `PathOptions`): a legrövidebb, kevés kanyaros út a kurzorig, az
+  akadályokat kikerüli; a húzás nyoma kormányoz (`TRAIL_NEAR` 2 cellán túl drágább). Magától HÍD a víz fölé, ALULJÁRÓ az autópálya alá
+  (`spans`, `spanFrom`; két szerkezet nem osztozhat hídfőn), ERDŐN át (`CLEAR_PRICE` $6 / cella; sínre nem). Shift: egyenes. Kattintva
+  folytatódik (`continueRoad`). Piros tervnél konkrét ok (`roadObstacle`). Autópálya: `free` tervező, a `highwayPlan` ellenőriz.
+  VISSZAVONÁS: Ctrl / Cmd + Z (`GameCanvas` `undoStack`, `TerrainStore.restore`): az utolsó utak / sínek, teljes visszatérítéssel, 1 percig, ha
+  azóta más nem épült. Teszt: scratchpad `t/plan.ts` (234 terv valódi térképen: mind elérhető, a megépítettek járhatók; ~12 ms), `t/mesh.ts`.
 - ÚTTÍPUSOK (`src/sim/roads.ts`, 2026-11): FÖLDÚT (eszköz `dirtroad`, E, $4 / cella, fenntartás 0,3) és FŐÚT
   (`road`, 1, $10, fenntartás 1). Mindkettő `CellType.Road`; a földút-cellák a `map.dirt` halmazban (mentve tömbként;
   régi mentés: minden főút). FELÚJÍTÁS: főutat húzva a földútra `UPGRADE_PRICE` ($6) / cella (`dirtOnPath`,
@@ -165,8 +176,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   földút lesz, a második bontás viszi el. Bot (`bot2.ts`, `DIRT=1`: földúttal kezd, 1971-ben felújít): 5000 lakos a
   654 / 680 / 717 / 656. napon (csak főúttal 651 / 666 / 699 / 648; 0,55-ös sebesség + 0,6 kopásnál a 9-es térkép
   csődbe ment). Az útkeresés (`roadRoute`) vödrös Dijkstra: lépésköltség `MAIN_STEP` 5 / `DIRT_STEP` 7
-  (csak főúttal ugyanaz, mint a régi szélességi keresés — a regressziós tesztek azonosak). Rajz: `Roads.tsx` barna
-  (`DIRT_COLOR`), felezővonal nélkül. Teszt: scratchpad `roadtype.ts` (útvonal-választás, ugyanaz a járat főúton /
+  (csak főúttal ugyanaz, mint a régi szélességi keresés — a regressziós tesztek azonosak). Rajz: `roadMesh.ts`. Teszt: scratchpad `roadtype.ts` (útvonal-választás, ugyanaz a járat főúton /
   földúton, mentés, felújítás).
 - AUTÓPÁLYA (`src/sim/highway.ts`, 1. rész, 2026-11; a felhasználó választotta: 2 cella széles, csak csomóponttal,
   1,5× sebesség, $40/cella): két EGYIRÁNYÚ cellasor (irányonként 1 cella, benne 2 sáv), `map.highway` (cella → a
@@ -181,7 +191,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   a felhajtóról besoroló kamion vár (`mergeWait`), ha a pályán `MERGE_GAP` (3,5) cellán belül jön valaki. Sebesség:
   `Lane.zones` [s0, s1, szorzó] (földút 0,7, autópálya `HIGHWAY_SPEED` 1,5) + `Lane.fast`; a `brakeCapOn` és a
   `trafficCap` a sáv legnagyobb sebességével számol. Útvonal: `HIGHWAY_STEP` 3 (főút 5, földút 7). Fenntartás 4 $/cella.
-  Rajz: `Roads.tsx` `HighwayMarks` (sávelválasztó szaggatott, szélső vonalak, felhajtónál nyitott, korlát a két pálya
+  Rajz: `roadMesh.ts` `highwayCell` (sávelválasztó szaggatott, szélső vonalak, felhajtónál nyitott, korlát a két pálya
   között). Bontás: a cella egyből megy. Mentés: `highway` / `ramps` tömbként. Tesztek: scratchpad `hw.ts` (valódi
   térkép, a fatelep → gyár út közepén autópálya: oda-vissza rajta mennek; 5-ös térkép +17% forduló), `hwramp.ts`
   (sík terület, felhajtós besorolás, 5 kamion: ütközés 0), `hwdbg.ts` (útvonal-szabályok), böngésző `pw/hwdrag.mjs`.
@@ -619,7 +629,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
-- Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Nyitott PR: #122 FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
+- Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Mergelve (#122): FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
+- Nyitott PR: ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a

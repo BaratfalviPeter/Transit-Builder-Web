@@ -89,14 +89,11 @@ import {
   useTransportSnapshot,
   type StopKind,
   type TerrainMap,
-  dirtOnPath,
   highwayPlan,
   rampProblem,
   roadOverHighway,
   planCost,
   roadKindOf,
-  ROAD_PRICE,
-  UPGRADE_PRICE,
 } from '../sim';
 import { getDev } from '../dev/modelEditorStore';
 
@@ -141,7 +138,9 @@ const IndustriesM = memo(Industries, sameCells);
 // Stations also redraw when a stop changes without its cells (a refinery's new column).
 const StationsM = memo(Stations, (a, b) => sameCells(a, b) && a.map.stations === b.map.stations);
 const BuildingIconsM = memo(BuildingIcons, sameCells);
-// Roads also redraw their markings when a roundabout comes or goes.
+/** A road / rail can be undone this long after it was built. */
+const UNDO_MS = 60_000;
+// Roads also redraw their stop lines when a control comes or goes.
 const RoadsM = memo(Roads, (a, b) => sameCells(a, b) && a.map.controls === b.map.controls);
 const RailsM = memo(Rails, sameCells);
 const BirdsM = memo(Birds, sameCells);
@@ -550,10 +549,10 @@ function Scene() {
   //   selecting_end --hover-->             A* preview (green / red hologram)
   //   selecting_end --click-->             build previewPath, pay, -> idle
   //   selecting_end --right-click / Esc--> cancel, -> idle
-  // Rail: the 2nd click lays the piece and the next one starts at its end,
+  // The 2nd click builds the piece and the next one starts at its end,
   // until Esc / right click. Shift: straight on only.
   useEffect(() => {
-    if (activeTool !== 'rail') return;
+    if (trackOf(activeTool) === null) return;
     const set = (e: KeyboardEvent) => {
       if (e.key === 'Shift') pathPlan.setStraight(terrain.getMap(), e.type === 'keydown');
     };
@@ -569,34 +568,60 @@ function Scene() {
     };
   }, [activeTool, pathPlan, terrain]);
 
+  /** Undo (Ctrl / Cmd + Z): what the last roads / rails replaced, and their price. */
+  const undoStack = useRef<Array<{ before: TerrainMap; after: TerrainMap; cost: number; at: number }>>([]);
+  /** Build the current plan (road, motorway or rail) and pay for it. False if it can't be. */
+  const buildPlan = useCallback((): boolean => {
+    const p = pathPlan.getSnapshot();
+    const tool = game.getActiveTool();
+    const before = terrain.getMap();
+    const kind = tool === 'highway' ? 'highway' : roadKindOf(tool) ?? 'main';
+    const cost = planCost(before, p, kind);
+    if (!game.canAfford(cost)) return false;
+    if (p.type === CellType.Rail) {
+      if (p.blocked || !p.rail || p.rail.pts.length < 4 || terrain.buildRail(p.rail) === 0) return false;
+    } else if (kind === 'highway') {
+      const h = highwayPlan(before, p.previewPath);
+      if (h.problem || terrain.buildHighway(h) === 0) return false;
+    } else {
+      if (p.blocked || p.previewPath.length === 0 || roadOverHighway(before, p.previewPath, p.spans)) return false;
+      terrain.buildPath(p.previewPath, kind, p.spans);
+    }
+    const after = terrain.getMap();
+    if (after === before) return false;
+    game.spend(cost);
+    undoStack.current.push({ before, after, cost, at: performance.now() });
+    if (undoStack.current.length > 20) undoStack.current.shift();
+    return true;
+  }, [pathPlan, game, terrain]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? '')) return;
+      const u = undoStack.current.pop();
+      if (!u) return;
+      e.preventDefault();
+      // Only at once, and only if nothing else has been built since.
+      if (performance.now() - u.at > UNDO_MS || !terrain.restore(u.before, u.after)) {
+        undoStack.current = [];
+        return;
+      }
+      game.refund(u.cost);
+      const prev = undoStack.current[undoStack.current.length - 1];
+      if (prev && prev.after === u.before) prev.after = terrain.getMap();
+      pathPlan.clear();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [terrain, game, pathPlan]);
+
   /** Release of a drawing drag: build what was drawn (if it can be and is paid for). */
   const finishDrawing = useCallback(() => {
     const p = pathPlan.getSnapshot();
     if (p.pathbuildingState !== 'drawing') return;
-    if (game.getActiveTool() === 'highway' && p.type === CellType.Road) {
-      const map0 = terrain.getMap();
-      const h = highwayPlan(map0, p.previewPath);
-      const cost = planCost(map0, p, 'highway');
-      if (!h.problem && game.canAfford(cost) && terrain.buildHighway(h) > 0) game.spend(cost);
-      pathPlan.clear();
-      return;
-    }
-    const kind = roadKindOf(game.getActiveTool()) ?? 'main';
-    const cost = planCost(terrain.getMap(), p, kind);
-    const overHw = p.type === CellType.Road && !!roadOverHighway(terrain.getMap(), p.previewPath);
-    if (!p.blocked && !overHw && game.canAfford(cost)) {
-      if (p.type === CellType.Rail) {
-        const placed = p.rail && p.rail.pts.length >= 4 ? terrain.buildRail(p.rail) : 0;
-        if (placed > 0) game.spend(placed * TOOLS.rail.cost);
-      } else if (p.previewPath.length > 1) {
-        const map0 = terrain.getMap();
-        const up = kind === 'main' ? dirtOnPath(map0, p.previewPath) : 0;
-        const placed = terrain.buildPath(p.previewPath, kind);
-        if (placed + up > 0) game.spend(placed * ROAD_PRICE[kind] + up * UPGRADE_PRICE);
-      }
-    }
+    if (p.type === CellType.Rail || p.previewPath.length > 1) buildPlan();
     pathPlan.clear();
-  }, [pathPlan, game, terrain]);
+  }, [pathPlan, buildPlan]);
 
   const clickMode = useMemo(
     () => ({
@@ -670,7 +695,7 @@ function Scene() {
         const span = interiorAt(terrain.getMap(), c.x, c.z);
         if (span && !span.carries) return false;
         const g = gridOf(wx, wz);
-        return pathPlan.drawBegin(terrain.getMap(), g, type);
+        return pathPlan.drawBegin(terrain.getMap(), g, type, game.getActiveTool() === 'highway');
       },
       dragMove: (wx: number, wz: number) => {
         const p = structRef.current;
@@ -793,44 +818,24 @@ function Scene() {
 
         if (snap.pathbuildingState === 'idle') {
           // Point A: must be a point the track can use.
-          if (canStartRoute(m, g, type)) pathPlan.begin(m, g, type);
+          if (canStartRoute(m, g, type)) pathPlan.begin(m, g, type, tool.id === 'highway');
           return;
         }
 
         // Point B: make sure the route ends exactly at the clicked point.
         pathPlan.preview(m, g, true);
         const p = pathPlan.getSnapshot();
-        if (tool.id === 'highway') {
-          const h = highwayPlan(m, p.previewPath);
-          const cost = planCost(m, p, 'highway');
-          if (h.problem || !game.canAfford(cost)) return;
-          if (terrain.buildHighway(h) > 0) game.spend(cost);
-          pathPlan.clear();
-          return;
-        }
-        const kind = roadKindOf(tool.id) ?? 'main';
-        const cost = planCost(m, p, kind);
         // Red hologram = refuse (blocked route or not enough money).
-        if (p.blocked || !game.canAfford(cost)) return;
-        if (type === CellType.Road && roadOverHighway(m, p.previewPath)) return;
-        if (type === CellType.Rail) {
-          const placed = p.rail ? terrain.buildRail(p.rail) : 0;
-          if (placed === 0) return;
-          game.spend(placed * tool.cost);
-        } else {
-          const up = kind === 'main' ? dirtOnPath(m, p.previewPath) : 0;
-          const placed = p.previewPath.length > 0 ? terrain.buildPath(p.previewPath, kind) : 0;
-          if (placed + up === 0) return;
-          game.spend(placed * ROAD_PRICE[kind] + up * UPGRADE_PRICE);
-        }
+        if (!buildPlan()) return;
+        // Chain: the next piece starts where this one ended.
         if (type === CellType.Rail && p.rail) {
-          // Chain: the next piece starts where this one ended.
           const n = p.rail.pts.length;
-          pathPlan.continueRail(m, { x: p.rail.pts[n - 2], z: p.rail.pts[n - 1] });
-        } else pathPlan.clear();
+          pathPlan.continueRail(terrain.getMap(), { x: p.rail.pts[n - 2], z: p.rail.pts[n - 1] });
+        } else if (tool.id === 'highway') pathPlan.clear();
+        else pathPlan.continueRoad(terrain.getMap(), p.previewPath[p.previewPath.length - 1]);
       },
     }),
-    [game, terrain, pathPlan, gridOf, stationTarget, trafficTarget, depotTarget, cellOf, interiors, transport, finishDrawing, structTo, buildStructPlan, setStructPlan],
+    [game, terrain, pathPlan, gridOf, stationTarget, trafficTarget, depotTarget, cellOf, interiors, transport, finishDrawing, buildPlan, structTo, buildStructPlan, setStructPlan],
   );
 
   // Switching tool (or road <-> rail) drops an unfinished plan.
@@ -1040,12 +1045,14 @@ function Scene() {
           blocked or unaffordable. */}
       {pathSnap.pathbuildingState !== 'idle' && (
         <PathPreview
-          path={hwPreview && !hwPreview.problem ? [...hwPreview.cells, ...hwPreview.caps] : pathSnap.previewPath}
+          path={hwPreview && !hwPreview.problem ? [...hwPreview.cells, ...hwPreview.caps, ...hwPreview.spans.flatMap((sp) => interiorOf(sp).map(([x, z]) => ({ x, z })))] : pathSnap.previewPath}
+          spans={hwPreview && !hwPreview.problem ? hwPreview.spans : pathSnap.spans}
+          block={!!hwPreview && !hwPreview.problem}
           red={
             pathSnap.blocked ||
             money < planCost(map, pathSnap, activeTool === 'highway' ? 'highway' : roadKindOf(activeTool) ?? 'main') ||
             (activeTool === 'highway' && !!hwPreview?.problem) ||
-            ((activeTool === 'road' || activeTool === 'dirtroad') && !!roadOverHighway(map, pathSnap.previewPath))
+            ((activeTool === 'road' || activeTool === 'dirtroad') && !!roadOverHighway(map, pathSnap.previewPath, pathSnap.spans))
           }
           map={map}
           cellSize={cellSize}

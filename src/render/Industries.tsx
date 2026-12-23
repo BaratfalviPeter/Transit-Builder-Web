@@ -39,7 +39,7 @@ export interface IndustriesProps {
 const FLAT_TOP = CELL_STYLE[CellType.Empty].scaleY;
 
 /** Models built as merged geometry already (modelKit): no StaticBatch. */
-const MERGED = new Set<CellType>([CellType.PowerPlant, CellType.Factory]);
+const MERGED = new Set<CellType>([CellType.PowerPlant, CellType.Factory, CellType.Mine, CellType.LumberMill]);
 
 export function Industries({ map, cellSize }: IndustriesProps) {
   const half = (map.size - 1) / 2;

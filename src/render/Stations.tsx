@@ -75,7 +75,7 @@ export function Stations({ map, cellSize }: { map: TerrainMap; cellSize: number 
   return (
     <group>
       {(map.stations ?? []).map((s) => {
-        if (isDepot(s)) return <Depot key={s.id} map={map} cellSize={cellSize} st={s} batch={batch} />;
+        if (isDepot(s)) return <Depot key={s.id} map={map} cellSize={cellSize} st={s} />;
         if (isOilLot(s)) return <OilDepot key={s.id} map={map} cellSize={cellSize} st={s} batch={batch} />;
         const { pos, rot } = placement(map, cellSize, s.anchor, s.side);
         const total = prod.stationTotal(s.id);
@@ -111,8 +111,8 @@ function lotPose(map: TerrainMap, cellSize: number, st: Station, [cx, cz]: reado
   return { pos, rotY: -(st.rot ?? 0) * (Math.PI / 2), scale: cellSize * INDUSTRY_MODEL_SCALE };
 }
 
-/** A freight depot: the model (static parts batched), its lamps / stock, a label. */
-function Depot({ map, cellSize, st, batch }: { map: TerrainMap; cellSize: number; st: Station; batch: boolean }) {
+/** A freight depot: the model, its lamps / stock, a label. */
+function Depot({ map, cellSize, st }: { map: TerrainMap; cellSize: number; st: Station }) {
   const prod = useInteriorStore().production;
   const sim = useTransport();
   const { pos, rotY, scale } = lotPose(map, cellSize, st, depotCenter(st));
@@ -121,9 +121,7 @@ function Depot({ map, cellSize, st, batch }: { map: TerrainMap; cellSize: number
   const parts = (Object.keys(stock) as Item[]).filter((k) => stock[k]).map((k) => `${ITEMS[k].icon} ${stock[k]}`);
   return (
     <group>
-      <StaticBatch enabled={batch}>
-        <DepotModel position={pos} rotationY={rotY} scale={scale} staticOnly />
-      </StaticBatch>
+      <DepotModel position={pos} rotationY={rotY} scale={scale} staticOnly />
       <group position={pos} rotation-y={rotY} scale={scale}>
         <DepotDynamic fill={total / DEPOT_CAPACITY} bays={sim.depotBays(st.id)} open={sim.depotOpen(st.id)} />
       </group>

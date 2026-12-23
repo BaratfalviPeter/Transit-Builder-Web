@@ -29,6 +29,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export class Kit {
   private parts: Record<Slot, THREE.BufferGeometry[]> = { matte: [], metal: [], glow: [] };
   slot: Slot = 'matte';
+  private frame: THREE.Matrix4 | null = null;
 
   /** Add geometry `g` (consumed): moved by `m`, painted `color`; `shade`: colour factor per point. */
   add(g: THREE.BufferGeometry, color: string, m?: THREE.Matrix4, shade?: (x: number, y: number, z: number) => number): void {
@@ -45,6 +46,7 @@ export class Kit {
       col[i * 3 + 2] = c.b * k;
     }
     out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    if (this.frame) out.applyMatrix4(this.frame);
     this.parts[this.slot].push(out);
   }
 
@@ -54,6 +56,15 @@ export class Kit {
     this.slot = slot;
     f();
     this.slot = was;
+  }
+
+  /** Run `f` in a frame of its own: moved to `p`, turned about Y (then `scale`d). */
+  at(p: V3, turn: number, f: () => void, scale = 1): void {
+    const was = this.frame;
+    const m = new THREE.Matrix4().makeRotationY(turn).scale(new THREE.Vector3(scale, scale, scale)).setPosition(...p);
+    this.frame = was ? was.clone().multiply(m) : m;
+    f();
+    this.frame = was;
   }
 
   /** A box: centre, size. */

@@ -18,7 +18,7 @@
 
 import { forwardRef } from 'react';
 import * as THREE from 'three';
-import { Kit, Parts, rnd, type Geoms } from './modelKit';
+import { coalHeap, contactShadow, Kit, Parts, rnd, SHADOW_MAT, type Geoms } from './modelKit';
 
 /** Cab paints and tarp colours (a truck's pick depends on its id). */
 export const CAB_COLORS = ['#d2532a', '#2f72bd', '#e6e1d3', '#bd2f2c', '#3a9152', '#e8b32c', '#6a5aa6', '#33464f'];
@@ -344,32 +344,7 @@ function tipperKit(body: string, stripe: string): Kit {
 function coalLoad(): Kit {
   const k = new Kit();
   const { x0, x1, y1, top } = TUB;
-  const L = x1 - x0 - 0.018, W = top * 2 - 0.018, cx = (x0 + x1) / 2;
-  const NX = 16, NZ = 6;
-  const at = (i: number, j: number): [number, number, number] => {
-    const u = (i / NX) * 2 - 1, v = (j / NZ) * 2 - 1;
-    const edge = i === 0 || j === 0 || i === NX || j === NZ;
-    const n = rnd(i * 13 + j * 7);
-    // Two humps, falling to just under the rim.
-    const hump = Math.max(0.55, Math.cos((u - 0.42) * 2), Math.cos((u + 0.42) * 2));
-    const y = y1 - 0.008 + (edge ? 0 : 0.044 * (1 - v * v) * hump * (1 - u ** 8) * (0.8 + n * 0.4));
-    return [cx + (u * L) / 2 + (edge ? 0 : (n - 0.5) * 0.014), y, (v * W) / 2 + (edge ? 0 : (rnd(i * 5 + j * 11) - 0.5) * 0.01)];
-  };
-  const v: number[] = [];
-  for (let i = 0; i < NX; i++)
-    for (let j = 0; j < NZ; j++) {
-      const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);
-      v.push(...a, ...c, ...b, ...b, ...c, ...d);
-    }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-  g.computeVertexNormals();
-  let n = 0;
-  k.add(g, C.coal, undefined, () => 0.7 + rnd(Math.floor(n++ / 3) * 1.3) * 0.9);
-  for (let i = 0; i < 14; i++) {
-    const x = cx + (rnd(i) - 0.5) * L * 0.85, z = (rnd(i + 30) - 0.5) * W * 0.55;
-    k.add(new THREE.IcosahedronGeometry(0.008 + rnd(i + 60) * 0.006, 0).translate(x, y1 + 0.022, z), i % 3 ? '#3a3b41' : '#232428');
-  }
+  coalHeap(k, (x0 + x1) / 2, y1 - 0.008, x1 - x0 - 0.018, top * 2 - 0.018, 0.044);
   return k;
 }
 
@@ -443,30 +418,6 @@ function trailerGeoms(kind: TrailerKind, c: TruckColors): Geoms {
 }
 const loadGeoms = (kind: 'flat' | 'tipper') => cached(`load|${kind}`, kind === 'flat' ? plankLoad : coalLoad);
 
-/** Soft contact shadow: a dark patch fading out at its edge, just over the ground. */
-function contactShadow(x0: number, x1: number, w: number): THREE.BufferGeometry {
-  const pos: number[] = [], col: number[] = [], idx: number[] = [];
-  const f = 0.045; // the fade's width
-  const ring = (g: number, a: number) => {
-    for (const [x, z] of [[x0 - g, -w - g], [x1 + g, -w - g], [x1 + g, w + g], [x0 - g, w + g]]) {
-      pos.push(x, 0.004, z);
-      col.push(0, 0, 0, a);
-    }
-  };
-  ring(-0.012, 0.5);
-  ring(f, 0);
-  idx.push(0, 2, 1, 0, 3, 2);
-  for (let i = 0; i < 4; i++) {
-    const j = (i + 1) % 4;
-    idx.push(i, j, 4 + j, i, 4 + j, 4 + i);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
-  g.setIndex(idx);
-  return g;
-}
-const SHADOW_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
 const TRACTOR_SHADOW = contactShadow(0.06, 0.27, 0.095);
 const TRAILER_SHADOW = contactShadow(T0, 0.02, 0.1);
 

@@ -149,6 +149,60 @@ export const rnd = (i: number) => {
   return s - Math.floor(s);
 };
 
+/** A heap of coal in two humps: centre cx, its edge at height y, L × W wide, H high. */
+export function coalHeap(k: Kit, cx: number, y: number, L: number, W: number, H: number): void {
+  const NX = 16, NZ = 6;
+  const at = (i: number, j: number): V3 => {
+    const u = (i / NX) * 2 - 1, v = (j / NZ) * 2 - 1;
+    const edge = i === 0 || j === 0 || i === NX || j === NZ;
+    const n = rnd(i * 13 + j * 7);
+    const hump = Math.max(0.55, Math.cos((u - 0.42) * 2), Math.cos((u + 0.42) * 2));
+    const h = edge ? 0 : H * (1 - v * v) * hump * (1 - u ** 8) * (0.8 + n * 0.4);
+    return [cx + (u * L) / 2 + (edge ? 0 : (n - 0.5) * L * 0.024), y + h, (v * W) / 2 + (edge ? 0 : (rnd(i * 5 + j * 11) - 0.5) * W * 0.05)];
+  };
+  const v: number[] = [];
+  for (let i = 0; i < NX; i++)
+    for (let j = 0; j < NZ; j++) {
+      const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);
+      v.push(...a, ...c, ...b, ...b, ...c, ...d);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  let n = 0;
+  k.add(g, '#2b2c31', undefined, () => 0.7 + rnd(Math.floor(n++ / 3) * 1.3) * 0.9);
+  for (let i = 0; i < 14; i++) {
+    const x = cx + (rnd(i) - 0.5) * L * 0.85, z = (rnd(i + 30) - 0.5) * W * 0.55;
+    k.add(new THREE.IcosahedronGeometry(H * (0.18 + rnd(i + 60) * 0.14), 0).translate(x, y + H * 0.68, z), i % 3 ? '#3a3b41' : '#232428');
+  }
+}
+
+/** Soft contact shadow: a dark patch fading out at its edge, just over the ground (for vehicles: the
+ * shadow map is baked, so they can't cast into it). */
+export function contactShadow(x0: number, x1: number, w: number, y = 0.004): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const f = 0.045; // the fade's width
+  const ring = (g: number, a: number) => {
+    for (const [x, z] of [[x0 - g, -w - g], [x1 + g, -w - g], [x1 + g, w + g], [x0 - g, w + g]]) {
+      pos.push(x, y, z);
+      col.push(0, 0, 0, a);
+    }
+  };
+  ring(-0.012, 0.5);
+  ring(f, 0);
+  idx.push(0, 2, 1, 0, 3, 2);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    idx.push(i, j, 4 + j, i, 4 + j, 4 + i);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  g.setIndex(idx);
+  return g;
+}
+export const SHADOW_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+
 /**
  * A built kit's meshes. `cast` false for small moving parts: the shadow map is
  * baked (ShadowController), their shadow would stay where they were.

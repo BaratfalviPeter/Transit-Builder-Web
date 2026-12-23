@@ -381,10 +381,14 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   görgősor be → fűrészfogtetős csarnok → dobozok ki szalagon → robotkar raklapra rakja → konténerek, furgon; torony forgó
   fogaskerekekkel és víztartállyal, fűrészpor-ciklonok, téglakémény. ~17 000 háromszög. A régi `FactoryModel.tsx` a nézőben
   („Gyár (régi)”).
+- VONAT MODELL (2026-12, újramodellezve): `TrainModel.tsx`, `modelKit`-tel, színenként gyorsítótárazva; a járat színe a mozdonyon körbefut és
+  minden kocsin látszik (`Wagon stripe`). Kocsik: nyitott szenes (púpos rakomány: `coalHeap`, közös a billenccsel), tartály, dobozkocsi, rakoncás
+  deszkás. Üresen a járat első ipara szerinti kocsi (`lineCargo.ts`, a kamionnál is), rakodás után az utolsó marad. Árnyékuk saját puha
+  folt (`contactShadow`, `modelKit.tsx`), mert az árnyék be van sütve. Kötött méret: hossz LOCO_LEN / CAR_LEN, z ±0,15, y ≤ 0,56.
 - KAMION MODELL (2026-12, újramodellezve): `TruckModel.tsx`, `modelKit`-tel (színenként gyorsítótárazott, összevont geometria; ~6–7000
   háromszög rakománnyal, kb. 6 rajzolási hívás / kamion). A pótkocsi a RAKOMÁNYTÓL függ (`Transport.tsx` `TRAILER_FOR`): szén → billencs,
   deszka → platós, áru → ponyvás, olaj / benzin → tartály; a platón és a billencsen látszik a rakomány (`loaded`; mindig teli kupac,
-  a mennyiséget nem mutatja). Üresen az utolsó rakomány pótkocsija marad, induláskor a járat első ipara dönt (`lineTrailer`). A járat
+  a mennyiséget nem mutatja). Üresen az utolsó rakomány pótkocsija marad, induláskor a járat első ipara dönt (`lineCargo`). A járat
   színe a pótkocsi sávján. Az árnyék be van sütve, ezért a kamion alatt saját puha folt van (`contactShadow`). A külső méret
   kötött: x −0,63…0,28, z ±0,11, y ≤ 0,28. Modellnéző: Truck, TruckClose, Tanker.
 - VASÚTÁLLOMÁS / KAMIONRAKODÓ MODELL (2026-12, újramodellezve): állomás = téglaépület óratoronnyal, íves üvegtetős csarnok
@@ -562,8 +566,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#116): gazdaság hangolása — olajlánc (fúró 0,8/s, finomító 1/s/oszlop, benzin 36, fenntartás 200 / 300);
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
-- Mergelve (#119): új erőmű-modell. Folyamatban (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion (a felhasználó az új Claude-modell 3D-tudását akarta
-  látni, és kérte a folytatást). Következő jelölt: vonat. Felvetve: a kamionok a számozott kapuknál álljanak meg.
+- Mergelve (#119): új erőmű-modell. Folyamatban (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
+  látni, és kérte a folytatást). Következő jelölt: a bánya, a fatelep vagy a raktár. Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
   felhasználó szerint lehet, hogy jobb volt nélküle (nehezítés) — `ötletek.md`, döntés később.
 - Mergelve: #103 (a 0 billentyű magyar billentyűzeten), #104 (olajdepó javításai: U alakú kamionforgalom, hátul be

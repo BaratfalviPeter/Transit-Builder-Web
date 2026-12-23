@@ -38,6 +38,7 @@ import { groundAtGrid } from './railGeometry';
 import { DECK_LIFT, GHOST } from './Structures';
 import { CELL_STYLE } from './terrainStyle';
 import { TANK_COLORS, Tractor, Trailer, truckColors, type TrailerKind, type TruckColors } from './TruckModel';
+import { lineCargo } from './lineCargo';
 import { OIL_DRIVE_TOP } from './OilDepotModel';
 import './transport.css';
 
@@ -108,21 +109,6 @@ function mainCargo(cargo: Partial<Record<Item, number>>): Item | null {
   let best: Item | null = null;
   for (const k of Object.keys(cargo) as Item[]) if ((cargo[k] ?? 0) > (best ? (cargo[best] ?? 0) : 0)) best = k;
   return best;
-}
-
-/** The trailer an empty truck of a line sets out with: by the first industry on it that gives something. */
-function lineTrailer(line: Line, map: TerrainMap): TrailerKind {
-  for (const id of line.stops) {
-    const st = map.stations?.find((s) => s.id === id);
-    if (!st) continue;
-    if (isOilLot(st)) return 'tank';
-    if (isDepot(st)) continue;
-    const cell = map.cells[st.anchor[0]]?.[st.anchor[1]];
-    if (cell === CellType.Mine) return 'tipper';
-    if (cell === CellType.LumberMill) return 'flat';
-    if (cell === CellType.Factory) return 'box';
-  }
-  return 'box';
 }
 
 /** One articulated truck, placed every frame from the simulation. */
@@ -202,7 +188,7 @@ export function Trucks({ map, cellSize }: { map: TerrainMap; cellSize: number })
   const sim = useTransport();
   const snap = useTransportSnapshot(); // re-render on fleet / line changes
   const colors = new Map(snap.lines.map((l) => [l.id, l.color]));
-  const homes = new Map(snap.lines.map((l) => [l.id, lineTrailer(l, map)]));
+  const homes = new Map(snap.lines.map((l) => [l.id, TRAILER_FOR[lineCargo(l, map) ?? 'goods']]));
   return (
     <group>
       {sim.allTrucks().map((t) => (

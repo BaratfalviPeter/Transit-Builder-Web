@@ -8,7 +8,7 @@
  */
 
 import * as THREE from 'three';
-import { CellType, cellCornerHeights, cutDepth, floorOf, interiorAt, LineWalker, type Structure, type TerrainMap } from '../sim';
+import { CellType, cellCornerHeights, cutDepth, floorOf, interiorAt, isUnderpass, LineWalker, UNDERPASS_DEPTH, type Structure, type TerrainMap } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
 
 /** Length of one track unit (cells). The track is this short piece, repeated. */
@@ -39,6 +39,17 @@ export interface TrackSamples {
   h: Float32Array;
 }
 
+/** Share of an underpass's ramp over which the track rounds off its upper edge. */
+const RAMP_ROUND = 0.2;
+
+/** Ground under a track: as groundAtGrid, but it goes over the top of an underpass's ramp in a curve (never below the ramp). */
+function trackGround(map: TerrainMap, x: number, z: number): number {
+  const g = groundAtGrid(map, x, z), d = cutDepth(map, x, z);
+  if (d <= 0) return g;
+  const t = d / UNDERPASS_DEPTH, a = RAMP_ROUND, k = 1 / (1 - a / 2);
+  return g + d - UNDERPASS_DEPTH * k * (t < a ? (t * t) / (2 * a) : t - a / 2);
+}
+
 /** Length (cells) over which a track end eases onto its node's ground height. */
 const END_BLEND = 1.5;
 const ease = (t: number) => (t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -54,7 +65,17 @@ export function deckRailHeight(structureLevel: number): number {
  */
 export function structureSamples(map: TerrainMap, pts: readonly number[], st: Structure): TrackSamples {
   const s = sampleTrack(map, pts, UNIT, deckRailHeight(floorOf(map, st)));
-  for (let i = 0; i < s.n; i++) if (interiorAt(map, Math.round(s.x[i]), Math.round(s.z[i])) !== st) s.h[i] = groundAtGrid(map, s.x[i], s.z[i]);
+  for (let i = 0; i < s.n; i++) if (interiorAt(map, Math.round(s.x[i]), Math.round(s.z[i])) !== st) s.h[i] = trackGround(map, s.x[i], s.z[i]);
+  // Round the foot of an underpass's ramps (the ends keep their height).
+  if (isUnderpass(map, st)) {
+    const raw = s.h.slice(), K = Math.round(0.35 / s.step);
+    for (let i = 0; i < s.n; i++) {
+      const k = Math.min(K, i, s.n - 1 - i);
+      let sum = 0;
+      for (let j = i - k; j <= i + k; j++) sum += raw[j];
+      s.h[i] = sum / (2 * k + 1);
+    }
+  }
   return s;
 }
 
@@ -80,7 +101,7 @@ export function sampleTrack(map: TerrainMap, pts: readonly number[], pitch = UNI
     s.z[i] = o[1];
     s.tx[i] = o[2];
     s.tz[i] = o[3];
-    raw[i] = groundAtGrid(map, o[0], o[1]);
+    raw[i] = trackGround(map, o[0], o[1]);
   }
   // On a bridge / in a tunnel: level, at the structure's height.
   if (level !== undefined) {
@@ -104,8 +125,8 @@ export function sampleTrack(map: TerrainMap, pts: readonly number[], pitch = UNI
   avg(tmp, Math.max(1, Math.round(1 / step)), s.h);
   // Ends: ease onto the ground at the end node, so every track meeting there
   // (smoothed on its own) arrives at the same height — no steps at joints.
-  const h0 = groundAtGrid(map, pts[0], pts[1]);
-  const h1 = groundAtGrid(map, pts[pts.length - 2], pts[pts.length - 1]);
+  const h0 = trackGround(map, pts[0], pts[1]);
+  const h1 = trackGround(map, pts[pts.length - 2], pts[pts.length - 1]);
   for (let i = 0; i < n; i++) {
     const d0 = (i + 0.5) * step, d1 = w.total - d0;
     const e0 = ease(d0 / END_BLEND), e1 = ease(d1 / END_BLEND);

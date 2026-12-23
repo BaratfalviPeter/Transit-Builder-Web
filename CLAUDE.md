@@ -343,6 +343,18 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Transport). Alagút max. `MAX_TUNNEL` 40 cella (híd: `MAX_SPAN` 14). A bent lévő vonatkocsik / kamionok helyett áttetsző sárga doboz (`GHOST.vehicle`, Trains.tsx /
   Transport.tsx); az átlátszó csövet a felhasználó kérésére kivettük. Teszt: scratchpad `bridge.ts`, `under.ts`
   (kamionjárat aluljárón át, keresztező földi úttal).
+- HEGYI ALAGÚT ÚJ KAPUJA (2026-12, a felhasználó kérte: ne legyen „átvágás”; a fenti `PORTAL_GEOM` / `TUNNEL_SCALE` / végigérő béléscső /
+  fekete `MOUTH_GEOM` leírást felváltja): a fesztáv ELSŐ és UTOLSÓ cellája NYITOTT BEVÁGÁS (`tunnelPart` 'cut' | 'covered'; a terep ott
+  lyuk, mint az aluljárónál), két lépcsős kő támfallal, a végén a kapu, ami pont a mögötte lévő talajig ér (`Structures.tsx`
+  `tunnelEnd`, `modelKit`-tel); mögötte bélelt cső, ami sötétbe megy (`tunnelDark`, max. 1,2 cella), az út / sín a sötétig tart. A fedett
+  cellák falai az alagút irányában kimaradnak a terepből (`TerrainSurface` `none`). A jármű akkor tűnik el, ha teljesen a sötét mögött van
+  (`tunnelDepth` > `tunnelDark`), a sárga doboz a hegyben jelöli. SZABÁLYOK: bevágás fölött nem mehet át út / sín; a hegyen futó meglévő
+  út / sín legalább +2 lépcsőn legyen; a földfeltöltés mellett nem állhat épület / út (`structureProblem`, csak ha a közös sarok tényleg
+  emelkedne: egymás melletti alagút lehet); hídfő / kapu / árok mellett nem lehet emelni (`TerrainStore.besideEnd`), és megálló / raktár /
+  olajdepó nem kerülhet szerkezetre. A húzás végei a legközelebbi érvényes helyre ugranak, ±4 cella (`snapSpan`; a terv `from` / `to`-ja
+  a kurzor cellái). Autópálya: ha csak a hegy egyik oldala meredek, az alagút lábtól lábig megy (`highwayPlan`, `SPAN_BACK`). Aluljáró:
+  felezővonal a rámpán is, a sín lekerekítve megy le (`trackGround`). A rácsvonalakat (`GridFloor`) láthatatlan lap takarja ki az
+  árkokból. Teszt: scratchpad `t/tun.ts` (út / autópálya / vonat alagúton át: ütközés, ugrás 0), `tun.cjs` / `veh.cjs` / `drag.cjs` képek.
 - MEGÁLLÓ SZEREPE (`Station.role` 'both' | 'in' | 'out', `share` 0–100, alap 50; `stopTakesIn` /
   `stopGivesOut` / `stopShare`, `TerrainStore.setStopRole`): a termék csak a 'in'-től különböző
   megállókba kerül, a `share` arányában (`ProductionSim.outCount`, havonta nullázva); a 'out' megálló

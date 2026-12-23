@@ -6,8 +6,9 @@
  * to the other's, a pillar under every spanned cell (down to the ground or
  * the river bed), railings; a road surface with a centre line when it
  * carries a road (a rail is drawn by Rails.tsx at the deck height).
- * Tunnel: a stone portal at each end (where the span begins), opening into
- * the hill / under the road; what runs inside is not drawn.
+ * Tunnel: at each end a walled cutting into the foot of the hill, then a
+ * stone portal and a lined tube that fades into the dark. Underpass: an open
+ * concrete trench.
  *
  * Built in world units from the cell grid ((x − half)·cellSize); one small
  * group of boxes per structure — there are only a handful.
@@ -16,9 +17,10 @@
 import { Html } from '@react-three/drei';
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { axisOf, CellType, floorOf, hasRailAt, interiorOf, isUnderpass, RAMP_CELLS, type Structure, type StructureKind, type TerrainMap } from '../sim';
+import { axisOf, CellType, cornerHeightAt, floorOf, hasRailAt, interiorOf, isUnderpass, RAMP_CELLS, tunnelDark, type Structure, type StructureKind, type TerrainMap } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
 import { patchCloudShadows } from './cloudShadows';
+import { Kit, Parts } from './modelKit';
 import { groundAtGrid } from './railGeometry';
 import { WATER_LEVEL } from './TerrainSurface';
 import './stations.css';
@@ -39,9 +41,6 @@ const M = {
   rail: std('#5f656d', { roughness: 0.5, metalness: 0.4 }),
   asphalt: std('#3a3d42', { roughness: 1 }),
   line: new THREE.MeshBasicMaterial({ color: '#e8e4d6' }),
-  stone: std('#8d877c'),
-  stoneDark: std('#6f6a61'),
-  hole: new THREE.MeshBasicMaterial({ color: '#141518', side: THREE.DoubleSide }),
   steel: std('#4f5d63', { roughness: 0.55, metalness: 0.35 }),
   // Two-sided: the ramp solids are built by hand (winding not guaranteed).
   bank: std('#9a9488', { side: THREE.DoubleSide }),
@@ -58,6 +57,9 @@ const BOX = new THREE.BoxGeometry(1, 1, 1);
 /** The plan the Híd / Alagút tool shows while dragging. */
 export interface StructPlan {
   kind: StructureKind;
+  /** The cells the player picked; `a`, `b`: where its ends would stand (snapSpan). */
+  from: [number, number];
+  to: [number, number];
   a: [number, number];
   b: [number, number];
   problem: string | null;
@@ -229,64 +231,6 @@ function Truss({ len, top, W }: { len: number; top: number; W: number }) {
   );
 }
 
-/** An arched opening (x across, y up), for extruding portals and the tunnel tube. */
-function archShape(w: number, spring: number, rise: number): THREE.Shape {
-  const sh = new THREE.Shape();
-  sh.moveTo(-w / 2, 0);
-  sh.lineTo(w / 2, 0);
-  sh.lineTo(w / 2, spring);
-  for (let i = 0; i <= 16; i++) {
-    const a = (Math.PI * i) / 16;
-    sh.lineTo((Math.cos(a) * w) / 2, spring + Math.sin(a) * rise);
-  }
-  sh.lineTo(-w / 2, 0);
-  return sh;
-}
-
-const MOUTH = { w: 0.6, spring: 0.24, rise: 0.2 };
-
-/** Stone portal facade: a wall with an arched hole, a keystone and a cornice (faces −x). */
-const PORTAL_GEOM = (() => {
-  const wall = new THREE.Shape();
-  wall.moveTo(-0.52, 0);
-  wall.lineTo(0.52, 0);
-  wall.lineTo(0.52, 0.56);
-  wall.lineTo(-0.52, 0.56);
-  wall.lineTo(-0.52, 0);
-  const hole = archShape(MOUTH.w, MOUTH.spring, MOUTH.rise);
-  wall.holes.push(new THREE.Path(hole.getPoints()));
-  const g = new THREE.ExtrudeGeometry(wall, { depth: 0.12, bevelEnabled: false });
-  // Shape x → world z (across), extrusion z → world x (into the span).
-  g.rotateY(-Math.PI / 2);
-  g.translate(0.12, 0, 0);
-  return g;
-})();
-/** The dark inside of the mouth (a short arched tube into the hill). */
-/** The stone lining just inside the mouth (an arched ring, 0.3 deep), so the arch has walls. */
-const LINING_GEOM = (() => {
-  const ring = archShape(MOUTH.w + 0.1, MOUTH.spring, MOUTH.rise + 0.05);
-  ring.holes.push(new THREE.Path(archShape(MOUTH.w, MOUTH.spring, MOUTH.rise).getPoints()));
-  const g = new THREE.ExtrudeGeometry(ring, { depth: 0.3, bevelEnabled: false });
-  g.rotateY(-Math.PI / 2);
-  g.translate(0.42, 0, 0);
-  return g;
-})();
-/** The voussoir ring round the opening, standing a little proud of the facade. */
-const VOUSSOIR_GEOM = (() => {
-  const ring = archShape(MOUTH.w + 0.16, MOUTH.spring, MOUTH.rise + 0.08);
-  ring.holes.push(new THREE.Path(archShape(MOUTH.w, MOUTH.spring, MOUTH.rise).getPoints()));
-  const g = new THREE.ExtrudeGeometry(ring, { depth: 0.03, bevelEnabled: false });
-  g.rotateY(-Math.PI / 2);
-  return g;
-})();
-/** The dark of a hill tunnel: a black sheet just inside the mouth — the trains run into it. */
-const MOUTH_GEOM = (() => {
-  const g = new THREE.ExtrudeGeometry(archShape(MOUTH.w, MOUTH.spring, MOUTH.rise), { depth: 0.01, bevelEnabled: false });
-  g.rotateY(-Math.PI / 2);
-  g.translate(0.17, 0, 0);
-  return g;
-})();
-
 /** A solid with a flat bottom at y0 and its top corners at the given heights (x0..x1 × z0..z1). */
 function wedgeGeometry(x0: number, x1: number, z0: number, z1: number, y0: number, top: [number, number, number, number]): THREE.BufferGeometry {
   // top: [x0z0, x1z0, x1z1, x0z1]
@@ -304,54 +248,152 @@ function wedgeGeometry(x0: number, x1: number, z0: number, z1: number, y0: numbe
   return g;
 }
 
-/** A tunnel portal (faces −x, the mouth on the floor at the origin). */
-function Portal({ dark }: { dark: boolean }) {
-  return (
-    <group>
-      <mesh geometry={PORTAL_GEOM} material={M.stone} castShadow receiveShadow />
-      <mesh geometry={VOUSSOIR_GEOM} material={M.stoneDark} castShadow />
-      <mesh geometry={LINING_GEOM} material={M.stoneDark} receiveShadow />
-      {dark && <mesh geometry={MOUTH_GEOM} material={M.hole} />}
-      {/* keystone + cornice */}
-      <Box p={[-0.02, MOUTH.spring + MOUTH.rise + 0.06, 0]} s={[0.06, 0.12, 0.11]} m={M.stoneDark} />
-      <Box p={[0.05, 0.585, 0]} s={[0.18, 0.05, 1.12]} m={M.stoneDark} />
-      {/* wing walls, splayed out along the cutting */}
-      {[-1, 1].map((w) => (
-        <mesh key={w} geometry={BOX} material={M.stone} position={[-0.14, 0.13, w * 0.6]} rotation-y={w * 0.4} scale={[0.32, 0.26, 0.07]} castShadow receiveShadow />
-      ))}
-    </group>
-  );
+/** The tube's opening (across, spring line, rise): a train fits (0.7 high, 0.38 wide). */
+const MOUTH = { w: 0.84, spring: 0.42, rise: 0.35 };
+/** Half the width of the road surface in a cutting / tunnel. */
+const ROAD_HW = 0.42;
+const MASONRY = { stone: ['#a39b8c', '#978f81', '#aca493', '#9c9486'], dark: '#6f6a61', cap: '#c2baa9', joint: '#857e72', soot: '#5d594f', asphalt: '#3a3d42', gravel: '#77695a', line: '#e8e4d6', lamp: '#ffd98a' };
+
+/** The outline of the arch at height ratio: from the right foot over the crown to the left foot (z, y). */
+function archLine(w: number, spring: number, rise: number, n = 14): Array<[number, number]> {
+  const out: Array<[number, number]> = [[w / 2, 0]];
+  for (let i = 0; i <= n; i++) {
+    const a = (Math.PI * i) / n;
+    out.push([(Math.cos(a) * w) / 2, spring + Math.sin(a) * rise]);
+  }
+  out.push([-w / 2, 0]);
+  return out;
+}
+
+/** Quads (each four corners, seen from both sides) as a geometry. */
+function quads(list: V3[][]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  for (const [a, b, c, d] of list) pos.push(...a, ...b, ...c, ...a, ...c, ...d, ...a, ...c, ...b, ...a, ...d, ...c);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * One end of a hill tunnel. Local frame: x = 0 where the span begins, +x into
+ * the hill, the floor at y = 0. The first cell is an open cutting between
+ * retaining walls that climb with the hillside (`hill`: the ground at its far
+ * corners, z = −½ and +½); at x = 1 stands the portal, and behind it the lined
+ * tube fades into the dark (`dark` cells in). `covered` false: a cutting only.
+ */
+function tunnelEnd(k: Kit, hill: [number, number], dark: number, covered: boolean, carries: Structure['carries']): void {
+  const { w, spring, rise } = MOUTH;
+  // Retaining walls: courses of stone, a coping, an end post.
+  for (const sd of [-1, 1] as const) {
+    const h = hill[sd < 0 ? 0 : 1], z = sd * 0.48;
+    const N = 5;
+    for (let i = 0; i < N; i++) {
+      const x0 = i / N, x1 = (i + 1) / N;
+      const t0 = h * x0 + 0.03, t1 = h * x1 + 0.03;
+      k.add(wedgeGeometry(x0, x1, z - 0.05, z + 0.05, -0.1, [t0, t1, t1, t0]), MASONRY.stone[(i + (sd > 0 ? 1 : 0)) % 4]);
+    }
+    // Joints on the side one sees, only where there is wall.
+    for (let y = 0.15; y < h - 0.05; y += 0.15) k.box(MASONRY.joint, [(y / h + 1) / 2, y, z - sd * 0.051], [1 - y / h, 0.012, 0.004]);
+    const len = Math.hypot(1, h);
+    k.box(MASONRY.cap, [0.5, h / 2 + 0.045, z], [len, 0.035, 0.135], [0, 0, Math.atan2(h, 1)]);
+    k.wall(MASONRY.stone[0], 0.03, -0.05, z, [0.15, 0.2, 0.15], 0.85);
+    k.box(MASONRY.cap, [0.03, 0.165, z], [0.18, 0.035, 0.18]);
+  }
+  // Floor: the road, or the track's bed (Rails.tsx lays the track on it); it darkens inside.
+  const fade = (x: number) => (x <= 1 ? 1 : Math.max(0, 1 - (x - 1) / dark) ** 1.6);
+  k.box(MASONRY.gravel, [0.5, -0.05, 0], [1, 0.1, 0.96]);
+  if (carries === 'road') k.box(MASONRY.asphalt, [0.5, 0.0, 0], [1, 0.026, ROAD_HW * 2]);
+  if (carries === 'road') for (let x = 0.13; x < 1; x += 0.26) k.box(MASONRY.line, [x, 0.0145, 0], [0.14, 0.003, 0.032]);
+  if (!covered) return;
+  k.as('glow', () => {
+    const STEP = 6;
+    const color = carries === 'road' ? '#17191b' : '#3a332c';
+    const floor: V3[][] = [];
+    const tube: V3[][] = [];
+    const line = archLine(w, spring, rise);
+    for (let i = 0; i < STEP; i++) {
+      const x0 = 1 + (dark * i) / STEP, x1 = 1 + (dark * (i + 1)) / STEP;
+      floor.push([[x0, 0.008, -w / 2], [x1, 0.008, -w / 2], [x1, 0.008, w / 2], [x0, 0.008, w / 2]]);
+      for (let j = 1; j < line.length; j++) {
+        const [z0, y0] = line[j - 1], [z1, y1] = line[j];
+        tube.push([[x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1]]);
+      }
+    }
+    k.add(quads(floor), color, undefined, fade);
+    k.add(quads(tube), MASONRY.soot, undefined, (x, y) => fade(x) * (0.55 + 0.45 * Math.min(1, y / 0.6)));
+    // The dark, and a lamp or two under the crown.
+    k.add(new THREE.ShapeGeometry(new THREE.Shape(line.map(([z, y]) => new THREE.Vector2(z, y)))).rotateY(-Math.PI / 2).translate(1 + dark, 0, 0), '#050506');
+    k.add(new THREE.ShapeGeometry(new THREE.Shape(line.map(([z, y]) => new THREE.Vector2(z, y)))).rotateY(Math.PI / 2).translate(1 + dark, 0, 0), '#050506');
+    for (let x = 1.35; x < 1 + dark - 0.1; x += 0.5) k.box(MASONRY.lamp, [x, spring + rise - 0.022, 0], [0.07, 0.02, 0.05]);
+  });
+  // The portal: a wall as high as the ground behind it, with the arched opening.
+  const F = 0.93, T = 0.13; // its face, its thickness
+  const [hl, hr] = hill;
+  const wall = new THREE.Shape();
+  wall.moveTo(-0.5, -0.1);
+  wall.lineTo(-w / 2, -0.1);
+  for (const [z, y] of [...archLine(w, spring, rise)].reverse()) wall.lineTo(z, y);
+  wall.lineTo(w / 2, -0.1);
+  wall.lineTo(0.5, -0.1);
+  wall.lineTo(0.5, hr + 0.05);
+  wall.lineTo(-0.5, hl + 0.05);
+  // Shape x → z (across), extrusion → x (into the hill).
+  const place = (g: THREE.BufferGeometry, x: number, depth: number) => g.rotateY(-Math.PI / 2).translate(x + depth, 0, 0);
+  k.add(place(new THREE.ExtrudeGeometry(wall, { depth: T, bevelEnabled: false }), F, T), MASONRY.stone[1], undefined, (_x, y) => 0.8 + 0.2 * Math.min(1, Math.max(0, y) / 0.8));
+  // Voussoirs round the arch, one by one, a keystone at the crown; quoins down the jambs.
+  const N = 11;
+  for (let i = 0; i < N; i++) {
+    const a0 = (Math.PI * i) / N + 0.012, a1 = (Math.PI * (i + 1)) / N - 0.012, key = i === (N - 1) / 2;
+    const out = key ? 0.115 : 0.075;
+    const at = (a: number, o: number): THREE.Vector2 => new THREE.Vector2(Math.cos(a) * (w / 2 + o * 0.75), spring + Math.sin(a) * (rise + o));
+    const sh = new THREE.Shape([at(a0, -0.004), at(a0, out), at(a1, out), at(a1, -0.004)]);
+    const d = key ? 0.05 : 0.03;
+    k.add(place(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }), F - d, d), key ? MASONRY.cap : i % 2 ? MASONRY.dark : '#7c766b');
+  }
+  for (const sd of [-1, 1]) for (let j = 0; j < 4; j++) k.box(j % 2 ? MASONRY.dark : '#7c766b', [F - 0.012, 0.0525 + j * 0.105, sd * (w / 2 + 0.028)], [0.036, 0.098, 0.064]);
+  // The coping along its top.
+  const slope = Math.atan2(hr - hl, 1);
+  k.box(MASONRY.cap, [F + T / 2 - 0.02, (hl + hr) / 2 + 0.075, 0], [T + 0.09, 0.055, Math.hypot(1, hr - hl) + 0.1], [-slope, 0, 0]);
+  k.box(MASONRY.dark, [F + T / 2 - 0.02, (hl + hr) / 2 + 0.036, 0], [T + 0.05, 0.03, Math.hypot(1, hr - hl) + 0.06], [-slope, 0, 0]);
 }
 
 function Tunnel({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: Structure }) {
   if (isUnderpass(map, s)) return <Underpass map={map} cellSize={cellSize} s={s} />;
+  return <HillTunnel map={map} cellSize={cellSize} s={s} />;
+}
+
+/** A tunnel through a hill: two ends (see `tunnelEnd`), facing each other. */
+function HillTunnel({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: Structure }) {
   const { pos, len, yaw } = frameOf(map, s, cellSize);
-  const floor = FLAT_TOP + floorOf(map, s);
-  // The lining as a tube along the whole span (hidden in the hill, seen where it's low).
-  const tube = useMemo(() => {
-    const ring = archShape(MOUTH.w + 0.1, MOUTH.spring, MOUTH.rise + 0.05);
-    ring.holes.push(new THREE.Path(archShape(MOUTH.w, MOUTH.spring, MOUTH.rise).getPoints()));
-    const g = new THREE.ExtrudeGeometry(ring, { depth: len, bevelEnabled: false });
-    g.rotateY(-Math.PI / 2);
-    g.translate(len / 2, 0, 0);
-    return g;
-  }, [len]);
+  const [dx, dz] = axisOf(s);
+  // The ground at the far corners of each cutting (above the floor), left / right of the way in.
+  const corners = ([s.a, s.b] as const).map(([x, z], i) => {
+    const e = i ? -1 : 1, ix = dx * e, iz = dz * e;
+    const at = (sd: number) => cornerHeightAt(map, x + 1.5 * ix - iz * sd * 0.5 + 0.5, z + 1.5 * iz + ix * sd * 0.5 + 0.5) - s.level;
+    return [at(-1), at(1)] as [number, number];
+  });
+  const key = corners.flat().join();
+  const parts = useMemo(
+    () =>
+      corners.map((hill) => {
+        const k = new Kit();
+        tunnelEnd(k, hill, tunnelDark(s), len > 2, s.carries);
+        return k.build();
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [key, len, s],
+  );
   return (
     <group position={pos} rotation-y={yaw} scale={cellSize}>
-      <group position={[0, floor, 0]} scale={TUNNEL_SCALE}>
-        <mesh geometry={tube} material={M.stone} castShadow receiveShadow />
-      </group>
-      {[-1, 1].map((sd) => (
-        <group key={sd} position={[(sd * len) / 2, floor, 0]} rotation-y={sd > 0 ? Math.PI : 0} scale={TUNNEL_SCALE}>
-          <Portal dark />
+      {parts.map((g, i) => (
+        <group key={i} position={[((i ? 1 : -1) * len) / 2, FLAT_TOP + s.level, 0]} rotation-y={i ? Math.PI : 0}>
+          <Parts g={g} />
         </group>
       ))}
     </group>
   );
 }
-
-/** A hill tunnel's portal and tube, scaled up from the model so a train fits (x: along, y: up, z: across). */
-const TUNNEL_SCALE: V3 = [1, 1.75, 1.45];
 
 const SLAB_T = 0.12;
 const WALL_T = 0.1;
@@ -383,6 +425,12 @@ function Underpass({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s:
       parts.push({ g: wedgeGeometry(-L, L, -w, w, -0.02, flat4(a)), m: M.ramp });
       parts.push({ g: wedgeGeometry(-L - R, -L, -w, w, -0.02, [d + a, a, a, d + a]), m: M.ramp });
       parts.push({ g: wedgeGeometry(L, L + R, -w, w, -0.02, [a, d + a, d + a, a]), m: M.ramp });
+      // The centre line goes on down and through.
+      const at = (x: number) => a + 0.003 + (Math.max(0, Math.abs(x) - L) * d) / R;
+      for (let x = -L - R + 0.06; x + 0.14 < L + R; x += 0.26) {
+        const x1 = x + 0.14;
+        parts.push({ g: wedgeGeometry(x, x1, -0.016, 0.016, -0.01, [at(x), at(x1), at(x1), at(x)]), m: M.line });
+      }
     }
     // Retaining walls: along the ramps and the open cells, a coping just above
     // the ground; under a slab only up to its underside.

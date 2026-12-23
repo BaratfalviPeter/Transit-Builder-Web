@@ -24,7 +24,8 @@ import {
   signalsOf,
   spanUnder,
   floorOf,
-  interiorAt,
+  tunnelDark,
+  tunnelDepth,
   isUnderpass,
   TRAILER_AXLE,
   TRUCK_HITCH,
@@ -147,20 +148,20 @@ function TruckView({ id, colors, home, map, cellSize }: { id: number; colors: Tr
     const ghostMesh = ghost.current;
     // An underpass is an open cutting: the truck is seen, down on its floor.
     // In a hill tunnel it runs into the dark mouth: hidden only once wholly inside.
-    const inSpan = (x: number, z: number) => interiorAt(map, Math.round(x), Math.round(z)) === span;
     const rx = p.x - Math.cos(p.trailerYaw) * (TRAILER_AXLE + 0.15), rz = p.z + Math.sin(p.trailerYaw) * (TRAILER_AXLE + 0.15);
-    const hidden = !!span && span.kind === 'tunnel' && !isUnderpass(map, span) && inSpan(p.front[0], p.front[1]) && inSpan(rx, rz);
-    if (ghostMesh) ghostMesh.visible = hidden;
+    const past = (x: number, z: number) => !!span && span.kind === 'tunnel' && !isUnderpass(map, span) && tunnelDepth(span, x, z) > tunnelDark(span);
+    const hidden = past(p.front[0], p.front[1]) && past(rx, rz);
+    if (ghostMesh) ghostMesh.visible = past(p.x, p.z);
+    if (ghostMesh?.visible) {
+      // Centred a little behind the hitch (over the trailer), along the heading.
+      ghostMesh.position.set(-Math.cos(p.yaw) * 0.2, 0.12, Math.sin(p.yaw) * 0.2);
+      ghostMesh.rotation.set(0, p.yaw, 0);
+    }
     if (span && hidden) {
       // In a tunnel: a see-through stand-in instead of the truck.
       drag.current = null;
       tr.visible = tl.visible = false;
       g.position.set((p.x - half) * cellSize, (FLAT_TOP + floorOf(map, span)) * cellSize, (p.z - half) * cellSize);
-      if (ghostMesh) {
-        // Centred a little behind the hitch (over the trailer), along the heading.
-        ghostMesh.position.set(-Math.cos(p.yaw) * 0.2, 0.12, Math.sin(p.yaw) * 0.2);
-        ghostMesh.rotation.set(0, p.yaw, 0);
-      }
       return;
     }
     tr.visible = tl.visible = true;

@@ -553,6 +553,12 @@ export class TerrainStore {
       const heights = this.map.heights.map((col) => col.slice());
       const cells = this.map.cells.map((col) => col.slice());
       let raised = false;
+      // No trees in its cuttings.
+      for (const [x, z] of [inner[0], inner[inner.length - 1]])
+        if (cells[x][z] === CellType.Forest) {
+          cells[x][z] = CellType.Empty;
+          raised = true;
+        }
       for (let i = 1; i < inner.length - 1; i++) {
         const [x, z] = inner[i];
         const t = cells[x][z];
@@ -796,6 +802,18 @@ export class TerrainStore {
     );
   }
 
+  /** Would raising (x, z) to `h` tilt the end of a bridge / tunnel beside it (they share corners)? */
+  private besideEnd(x: number, z: number, h: number): boolean {
+    if (!this.map.structures?.length) return false;
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++) {
+        const r = structureAt(this.map, x + dx, z + dz);
+        const s = trenchAt(this.map, x + dx, z + dz)?.s ?? (r?.role === 'abutment' ? r.s : null);
+        if (s && h > s.level + 1e-6) return true;
+      }
+    return false;
+  }
+
   /**
    * Apply many terraform edits in ONE commit (one geometry update, one emit) —
    * used by the confirmed, batched terraforming flow so a whole selection is
@@ -817,6 +835,7 @@ export class TerrainStore {
     for (const { x, z, delta } of edits) {
       if (!this.canTerraform(x, z)) continue;
       const cur = heights[x][z];
+      if (delta > 0 && this.besideEnd(x, z, cur + delta)) continue;
       if (delta > 0 && cells[x][z] === CellType.Water) {
         heights[x][z] = Math.max(0, cur);
         filled.add(`${x},${z}`);

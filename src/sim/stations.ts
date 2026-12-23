@@ -18,6 +18,7 @@
  * Pure TypeScript.
  */
 
+import { structureAt, trenchAt } from './structures';
 import {
   CellType,
   cityBounds,
@@ -259,7 +260,7 @@ export function stationProblem(map: TerrainMap, anchor: readonly [number, number
   const g = stationGeom(anchor, side, ext, withYard);
   for (const [x, z] of [...g.platform, ...g.yard, ...g.track]) {
     if (x < 0 || z < 0 || x >= map.size || z >= map.size) return 'Kilógna a térképről';
-    if (map.cells[x][z] !== CellType.Empty) return 'Nincs elég szabad hely az oldal mentén';
+    if (map.cells[x][z] !== CellType.Empty || structureAt(map, x, z) || trenchAt(map, x, z)) return 'Nincs elég szabad hely az oldal mentén';
     for (const [cx, cz] of [
       [x, z],
       [x + 1, z],

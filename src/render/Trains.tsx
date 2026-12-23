@@ -12,6 +12,8 @@ import {
   CAR_GAP,
   CAR_LEN,
   interiorAt,
+  tunnelDark,
+  tunnelDepth,
   isUnderpass,
   laneAt,
   LOCO_LEN,
@@ -120,21 +122,18 @@ function TrainView({
       // It runs into the dark mouth: hidden only once wholly inside.
       const [mx, mz] = laneAt(p, front - c);
       const tun = interiorAt(map, Math.round(mx), Math.round(mz));
-      const inTun = (d: number) => {
-        const [x, z] = laneAt(p, d);
-        return interiorAt(map, Math.round(x), Math.round(z)) === tun;
-      };
-      car.visible = !(
-        tun && tun.kind === 'tunnel' && tun.carries === 'rail' && !isUnderpass(map, tun) &&
-        edgeOn(pathAt(p, front - c).edge) === tun.id && inTun(front - c + (k ? CAR_LEN : LOCO_LEN) / 2) && inTun(front - c - (k ? CAR_LEN : LOCO_LEN) / 2)
-      );
+      // (1.) Past the dark? (depth from the nearer mouth, beyond where the black begins.)
+      const past = (d: number) => tunnelDepth(tun!, ...laneAt(p, d)) > tunnelDark(tun!);
+      const under = !!tun && tun.kind === 'tunnel' && tun.carries === 'rail' && !isUnderpass(map, tun) && edgeOn(pathAt(p, front - c).edge) === tun.id;
+      const len = k ? CAR_LEN : LOCO_LEN;
+      car.visible = !(under && past(front - c + len / 2) && past(front - c - len / 2));
       const f = at(front - c + b), r = at(front - c - b);
       car.position.set((f[0] + r[0]) / 2 - half, (f[1] + r[1]) / 2, (f[2] + r[2]) / 2 - half);
       const dx = f[0] - r[0], dz = f[2] - r[2];
       car.rotation.set(0, Math.atan2(-dz, dx), Math.atan2(f[1] - r[1], Math.hypot(dx, dz)));
       const gh = ghosts.current[k];
       if (gh) {
-        gh.visible = !car.visible;
+        gh.visible = under && past(front - c);
         if (gh.visible) {
           gh.position.copy(car.position);
           gh.position.y += 0.2 * TRAIN_SCALE;

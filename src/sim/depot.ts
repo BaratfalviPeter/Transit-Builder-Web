@@ -18,6 +18,7 @@
  * Pure TypeScript.
  */
 
+import { structureAt, trenchAt } from './structures';
 import { CellType, cornerHeightAt, type TerrainMap } from './terrain';
 import type { Station } from './stations';
 
@@ -122,7 +123,7 @@ export function depotProblem(map: TerrainMap, x0: number, z0: number, rot: Depot
     if (x < 0 || z < 0 || x >= map.size || z >= map.size) return 'Kilógna a térképről';
     const t = map.cells[x][z];
     const ok = t === CellType.Empty || t === CellType.Forest || (lz === DEPOT_SIZE - 1 && t === CellType.Road);
-    if (!ok) return 'Nincs elég szabad hely (6×6 sík, üres terület kell)';
+    if (!ok || structureAt(map, x, z) || trenchAt(map, x, z)) return 'Nincs elég szabad hely (6×6 sík, üres terület kell)';
     for (const [cx, cz] of [
       [x, z],
       [x + 1, z],

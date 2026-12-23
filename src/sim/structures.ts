@@ -141,6 +141,7 @@ export function structureProblem(map: TerrainMap, kind: StructureKind, a: readon
   const L = level!;
   let hill = 0, flat = 0, crossed = false;
   const inner = interiorOf({ a, b });
+  const track = (x: number, z: number) => map.cells[x][z] === CellType.Road || map.cells[x][z] === CellType.Rail || hasRailAt(map, x, z);
   for (const [x, z] of inner) {
     if (structureAt(map, x, z)) return 'Másik hidat / alagutat keresztezne';
     const t = map.cells[x][z];
@@ -153,12 +154,34 @@ export function structureProblem(map: TerrainMap, kind: StructureKind, a: readon
       // Part of the hill (its slope or top), or flat ground at the portals' level.
       if (maxCorner(map, x, z) >= L + HILL_STEP - EPS) hill++;
       else flat++;
-      if (t === CellType.Road || t === CellType.Rail || hasRailAt(map, x, z)) crossed = true;
+      if (track(x, z)) crossed = true;
     }
   }
   if (kind === 'tunnel') {
     // Through a hill: from its foot to the other side — every cell is hill.
     if (hill > 0 && flat > 0) return 'Hegyi alagút csak a hegy lábától a túloldaláig vezethet';
+    if (hill > 0) {
+      // Its mouths stand in cuttings (the first / last cell); over the tube there must be cover.
+      if ([inner[0], inner[inner.length - 1]].some(([x, z]) => track(x, z))) return 'Az alagút szájánál (a hegy lábánál) nem vezethet út / sín';
+      const top = L + TUNNEL_COVER * HILL_STEP;
+      for (const [x, z] of inner.slice(1, -1)) {
+        if (track(x, z) && minCorner(map, x, z) < top - EPS) return 'A hegyen vezető út / sín túl alacsonyan van az alagút fölött';
+        if (map.heights[x][z] >= top - EPS || track(x, z)) continue;
+        // The ground will be raised here: nothing built may stand right beside it.
+        for (let dx = -1; dx <= 1; dx++)
+          for (let dz = -1; dz <= 1; dz++) {
+            const nx = x + dx, nz = z + dz;
+            if (!inside([nx, nz]) || inner.some(([ix, iz]) => ix === nx && iz === nz)) continue;
+            // (Only if a corner they share really comes up.)
+            let up = false;
+            for (const cx of dx < 0 ? [x] : dx > 0 ? [x + 1] : [x, x + 1]) for (const cz of dz < 0 ? [z] : dz > 0 ? [z + 1] : [z, z + 1]) up ||= cornerHeightAt(map, cx, cz) < top - EPS;
+            if (!up) continue;
+            const r = structureAt(map, nx, nz);
+            if (!OVER_TUNNEL_OK.has(map.cells[nx][nz]) || track(nx, nz) || (r && (r.role === 'abutment' || tunnelPart(map, nx, nz) === 'cut')))
+              return 'Itt földet kell tölteni az alagút fölé, de mellette már van valami';
+          }
+      }
+    }
     // An underpass: short, and under a road / rail.
     if (hill === 0) {
       if (!crossed) return 'Az alagútnak hegy, út vagy sín alatt kell átmennie';
@@ -276,6 +299,62 @@ export function floorOf(map: TerrainMap, s: Structure): number {
   return isUnderpass(map, s) ? s.level - UNDERPASS_DEPTH : s.level;
 }
 
+// ------------------------------------------------------------- hill tunnels
+
+/**
+ * A hill tunnel's first and last cells are CUTTINGS: open to the sky, walled,
+ * dug into the foot of the hill (TerrainSurface leaves a hole); the mouths
+ * stand at their far ends, where the hill is high enough. Between them the
+ * tube is covered. (Two cells or fewer: one open cutting all the way.)
+ */
+export function tunnelPart(map: TerrainMap, x: number, z: number): 'cut' | 'covered' | null {
+  const s = interiorAt(map, x, z);
+  if (!s || s.kind !== 'tunnel' || isUnderpass(map, s)) return null;
+  const ends = Math.min(Math.abs(x - s.a[0]) + Math.abs(z - s.a[1]), Math.abs(x - s.b[0]) + Math.abs(z - s.b[1]));
+  return ends <= 1 ? 'cut' : 'covered';
+}
+
+/** How far into the covered part of hill tunnel `s` the point is, from the nearer mouth (negative: outside). */
+export function tunnelDepth(s: Structure, x: number, z: number): number {
+  const [dx, dz] = axisOf(s);
+  const len = Math.abs(s.b[0] - s.a[0]) + Math.abs(s.b[1] - s.a[1]) - 1;
+  const u = (x - s.a[0]) * dx + (z - s.a[1]) * dz - 0.5;
+  return Math.min(u, len - u) - 1;
+}
+
+/** Where the dark closes a tunnel's mouth (cells inside it): what is wholly past it isn't seen. */
+export function tunnelDark(s: Structure): number {
+  const covered = Math.abs(s.b[0] - s.a[0]) + Math.abs(s.b[1] - s.a[1]) - 3;
+  return covered >= 2.4 ? 1.2 : Math.max(0, covered / 2);
+}
+
+/** Is (x, z) taken by a structure on the ground (its ends, a cutting, an underpass's trench, under a bridge)? */
+export function structureOnGround(map: TerrainMap, x: number, z: number): boolean {
+  if (!map.structures?.length) return false;
+  return !!trenchAt(map, x, z) || (!!structureAt(map, x, z) && tunnelPart(map, x, z) !== 'covered');
+}
+
+/**
+ * The span the player means by dragging from `a` to `b`: that one, or — if it
+ * isn't allowed — the nearest allowed one along the line (its ends moved up
+ * to `SNAP_ENDS` cells, e.g. to the foot of the hill).
+ */
+const SNAP_ENDS = 4;
+export function snapSpan(map: TerrainMap, kind: StructureKind, a: [number, number], b: [number, number]): { a: [number, number]; b: [number, number]; problem: string | null } {
+  const problem = structureProblem(map, kind, a, b);
+  const [dx, dz] = axisOf({ a, b });
+  const span = Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
+  if (!problem || (dx !== 0 && dz !== 0) || span < 2) return { a, b, problem };
+  const shifts: Array<[number, number]> = [];
+  for (let i = -SNAP_ENDS; i <= SNAP_ENDS; i++) for (let j = -SNAP_ENDS; j <= SNAP_ENDS; j++) if ((i || j) && span + j - i >= 2) shifts.push([i, j]);
+  shifts.sort((p, q) => Math.abs(p[0]) + Math.abs(p[1]) - Math.abs(q[0]) - Math.abs(q[1]));
+  for (const [i, j] of shifts) {
+    const na: [number, number] = [a[0] + i * dx, a[1] + i * dz], nb: [number, number] = [b[0] + j * dx, b[1] + j * dz];
+    if (!structureProblem(map, kind, na, nb)) return { a: na, b: nb, problem: null };
+  }
+  return { a, b, problem };
+}
+
 // ------------------------------------------------------------- road links
 
 /** The far abutment a road at abutment (x, z) continues to over a road-carrying structure, or null. */
@@ -314,6 +393,8 @@ export function structureStep(map: TerrainMap, p: { x: number; z: number }, q: {
 /** May a ground road / rail step from cell p to the neighbouring cell q? (Not along under / over a span, nor in at the front of a truck stop.) */
 export function groundStepOk(map: TerrainMap, p: { x: number; z: number }, q: { x: number; z: number }): boolean {
   if (yardFront(map, p.x, p.z, q.x, q.z)) return false;
+  // Not over a tunnel's cutting either.
+  if (tunnelPart(map, p.x, p.z) === 'cut' || tunnelPart(map, q.x, q.z) === 'cut') return false;
   const rp = structureAt(map, p.x, p.z), rq = structureAt(map, q.x, q.z);
   if (!rp || !rq || rp.s !== rq.s) return true;
   if (rp.role !== 'interior' && rq.role !== 'interior') return true;

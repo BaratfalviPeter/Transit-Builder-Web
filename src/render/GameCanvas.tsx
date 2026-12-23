@@ -65,7 +65,7 @@ import {
   interiorOf,
   INTERIORS_ENABLED,
   structurePrice,
-  structureProblem,
+  snapSpan,
   type StructureKind,
   MAX_PLATFORM_EXT,
   PLATFORM_CELL_PRICE,
@@ -447,7 +447,9 @@ function Scene() {
     (kind: StructureKind, a: [number, number], wx: number, wz: number): StructPlan => {
       const { x, z } = cellOf(wx, wz);
       const b: [number, number] = Math.abs(x - a[0]) >= Math.abs(z - a[1]) ? [x, a[1]] : [a[0], z];
-      return { kind, a, b, problem: structureProblem(terrain.getMap(), kind, a, b), cost: structurePrice(kind, a, b) };
+      // Its ends snap to the nearest place it can stand (e.g. the foot of the hill).
+      const s = snapSpan(terrain.getMap(), kind, a, b);
+      return { kind, from: a, to: b, ...s, cost: structurePrice(kind, s.a, s.b) };
     },
     [terrain, cellOf],
   );
@@ -609,8 +611,8 @@ function Scene() {
         if (sk) {
           const p = structRef.current;
           if (p) {
-            const q = structTo(sk, p.a, wx, wz);
-            if (q.b[0] !== p.b[0] || q.b[1] !== p.b[1]) setStructPlan(q);
+            const q = structTo(sk, p.from, wx, wz);
+            if (q.to[0] !== p.to[0] || q.to[1] !== p.to[1]) setStructPlan(q);
           }
           return;
         }
@@ -673,8 +675,8 @@ function Scene() {
       dragMove: (wx: number, wz: number) => {
         const p = structRef.current;
         if (p) {
-          const q = structTo(p.kind, p.a, wx, wz);
-          if (q.b[0] !== p.b[0] || q.b[1] !== p.b[1]) setStructPlan(q);
+          const q = structTo(p.kind, p.from, wx, wz);
+          if (q.to[0] !== p.to[0] || q.to[1] !== p.to[1]) setStructPlan(q);
           return;
         }
         pathPlan.drawTo(terrain.getMap(), gridOf(wx, wz));
@@ -703,7 +705,7 @@ function Scene() {
             const { x, z } = cellOf(wx, wz);
             setStructPlan(structTo(sk, [x, z], wx, wz));
           } else {
-            setStructPlan(structTo(sk, p.a, wx, wz));
+            setStructPlan(structTo(sk, p.from, wx, wz));
             buildStructPlan();
           }
           return;
@@ -1056,7 +1058,7 @@ function Scene() {
       )}
 
       {/* Visual reference grid lines (picking is on the terrain surface). */}
-      <GridFloor cellSize={cellSize} gridHalfExtent={map.size / 2} />
+      <GridFloor map={map} cellSize={cellSize} gridHalfExtent={map.size / 2} />
     </>
   );
 }

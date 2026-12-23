@@ -19,7 +19,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CellType, interiorAt, isUnderpass, LineWalker, TRAIN_SCALE, type TerrainMap } from '../sim';
+import { CellType, interiorAt, isUnderpass, LineWalker, tunnelDark, tunnelDepth, TRAIN_SCALE, type TerrainMap } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
 import { patchRef } from './cloudShadows';
 import { groundAtGrid, sampleTrack, structureSamples, type TrackSamples } from './railGeometry';
@@ -81,7 +81,7 @@ function build(map: TerrainMap, cellSize: number): Built {
 
   for (const e of net.edges) {
     // On a bridge / in a tunnel: level at the structure's height, no bank;
-    // over its span no ballast (bridge) or nothing at all (tunnel).
+    // over its span no ballast (bridge), or nothing past the dark of a tunnel.
     const st = e.structure !== undefined ? map.structures?.find((q) => q.id === e.structure) : undefined;
     const s = st ? structureSamples(map, e.pts, st) : sampleTrack(map, e.pts);
     const under = !!st && isUnderpass(map, st);
@@ -89,7 +89,8 @@ function build(map: TerrainMap, cellSize: number): Built {
     for (let i = 0; i < s.n; i++) {
       // An underpass is an open cutting: its track is a plain one on the floor.
       const overSpan = !!st && !under && interiorAt(map, Math.round(s.x[i]), Math.round(s.z[i])) === st;
-      if (overSpan && st!.kind === 'tunnel') continue;
+      const inTunnel = overSpan && st!.kind === 'tunnel';
+      if (inTunnel && tunnelDepth(st!, s.x[i], s.z[i]) > tunnelDark(st!)) continue;
       const a = Math.max(0, i - 1), b = Math.min(s.n - 1, i + 1);
       const grade = b > a ? (s.h[b] - s.h[a]) / ((b - a) * s.step) : 0;
       f.set(s.tx[i], grade, s.tz[i]).normalize();
@@ -107,7 +108,7 @@ function build(map: TerrainMap, cellSize: number): Built {
       const onRoad = map.cells[cx]?.[cz] === CellType.Road;
       out.rails.push(unit(s.step * cs * 1.04));
       if (onRoad && !st) continue; // level crossing: rails set into the road
-      if (!overSpan) out.ballast.push(unit(s.step * cs * 1.04));
+      if (!overSpan || inTunnel) out.ballast.push(unit(s.step * cs * 1.04));
       if (i % 2 === 0) out.sleepers.push(unit(cs));
     }
   }

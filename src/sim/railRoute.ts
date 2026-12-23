@@ -27,7 +27,7 @@
  * Pure TypeScript.
  */
 
-import { axisOf, interiorAt, structureAt } from './structures';
+import { axisOf, interiorAt, structureAt, tunnelPart } from './structures';
 import {
   canRailCell,
   crossesRoadOk,
@@ -757,6 +757,10 @@ export function validate(map: TerrainMap, pts: number[], start: NetSnap | null, 
     // Under a bridge / over a tunnel: only across it, never along.
     const span = interiorAt(map, cx, cz);
     if (span) {
+      if (tunnelPart(map, cx, cz) === 'cut') {
+        reason = 'Az alagút bevágásán nem mehet át';
+        return;
+      }
       const [ax, az] = axisOf(span);
       if (Math.abs(tx * ax + tz * az) > Math.cos(45 * DEG)) {
         reason = span.kind === 'bridge' ? 'Híd alatt csak keresztben vezethet sín' : 'Alagút fölött csak keresztben vezethet sín';

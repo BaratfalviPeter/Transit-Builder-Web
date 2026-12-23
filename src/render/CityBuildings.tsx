@@ -9,6 +9,7 @@
  */
 
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Building, TerrainMap } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
@@ -54,6 +55,11 @@ export function CityBuildings({ buildings, map, cellSize }: CityBuildingsProps) 
     }
     return [...out];
   }, [buildings, map.seed, half, cellSize]);
+  // The shadow map is baked (ShadowController): bake the new buildings' shadows too.
+  const gl = useThree((s) => s.gl);
+  useLayoutEffect(() => {
+    gl.shadowMap.needsUpdate = true;
+  }, [gl, kinds]);
   return (
     <>
       {kinds.map(([id, at]) => (

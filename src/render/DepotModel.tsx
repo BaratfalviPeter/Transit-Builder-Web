@@ -388,8 +388,23 @@ export function DepotModel({ position = [0, 0, 0], scale = 1, rotationY = 0, pha
   );
 }
 
+let gateCache: Geoms | null = null;
+/** An open dock door (drawn over the closed one): the lit hall, goods, the shutter rolled up. */
+function openGate(): Geoms {
+  if (gateCache) return gateCache;
+  const k = new Kit(), z = HALL.z1 + 0.03;
+  k.as('glow', () => {
+    k.box('#e8a84e', [0, 0.16, z], [0.236, 0.21, 0.005]);
+    k.box('#c98a3c', [0, 0.075, z + 0.002], [0.236, 0.04, 0.004]);
+    k.box('#ffe2a0', [0, 0.235, z + 0.002], [0.16, 0.012, 0.004]);
+  });
+  for (const [x, y, w, c] of [[-0.075, 0.09, 0.06, C.card], [-0.07, 0.146, 0.05, '#4f7fae'], [0.08, 0.085, 0.05, C.card]] as const) k.box(c, [x, y, z + 0.006], [w, w - 0.004, 0.012]);
+  for (let i = 0; i < 2; i++) k.box(i ? '#666e77' : '#7a828b', [0, 0.258 - i * 0.012, z + 0.006], [0.24, i ? 0.006 : 0.03, 0.014]);
+  return (gateCache = k.build());
+}
+
 /**
- * The depot's state-driven parts — bay lamps, the entrance signal, the stock
+ * The depot's state-driven parts — bay lamps, open dock doors where a truck stands, the entrance signal, the stock
  * pallets — in the model's frame (place it like the model).
  */
 export function DepotDynamic({ fill, bays, open }: { fill: number; bays: readonly boolean[]; open?: boolean }) {
@@ -398,6 +413,11 @@ export function DepotDynamic({ fill, bays, open }: { fill: number; bays: readonl
   return (
     <>
       {shown > 0 && <Parts g={stockGeoms(shown)} />}
+      {BAY_X.map((x, i) => taken[i] && (
+        <group key={i} position={[x, 0, 0]}>
+          <Parts g={openGate()} cast={false} />
+        </group>
+      ))}
       <BayLamps bays={taken} />
       <EntranceSignal open={open ?? taken.some((b) => !b)} />
     </>

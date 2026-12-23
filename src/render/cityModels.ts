@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { Kit, rnd, type Geoms } from './modelKit';
-import { C, gable, tree } from './modelParts';
+import { gable, tree } from './modelParts';
 
 export const LEVELS = 5;
 export const VARIANTS = 4;

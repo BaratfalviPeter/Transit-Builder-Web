@@ -1,11 +1,12 @@
 /**
  * engine — the audio context and its mixer: sound → group (effects /
- * vehicles / ambience) → master → limiter. The browser only lets a page
+ * vehicles / ambience / music) → master → limiter. The browser only lets a page
  * sound after the first click or key, so the context is made then; until
  * then everything here is a no-op.
  */
 
-import { onSoundSettings, soundSettings, type Bus } from './soundSettings';
+import { Music } from './music';
+import { BUSES, onSoundSettings, soundSettings, type Bus } from './soundSettings';
 import { SOUNDS, type SoundName } from './synth';
 
 export interface Mixer {
@@ -18,6 +19,13 @@ export interface Mixer {
 const MAKEUP = 2.4;
 
 let mixer: Mixer | null = null;
+let music: Music | null = null;
+/** The music is written this far ahead (s), so a hiccup of the game doesn't break it. */
+const AHEAD = 3;
+function pumpMusic(): void {
+  const m = audio();
+  if (m && soundSettings().music > 0) music?.pump(m.ctx.currentTime + AHEAD);
+}
 
 /** The mixer, or null while nothing may sound (no click yet, muted, tab hidden). */
 export const audio = (): Mixer | null => (mixer && mixer.ctx.state === 'running' ? mixer : null);
@@ -29,7 +37,7 @@ function apply(): void {
   const s = soundSettings(), t = mixer.ctx.currentTime;
   // Squared: the slider feels even to the ear.
   mixer.master.gain.setTargetAtTime(MAKEUP * s.master ** 2, t, 0.03);
-  for (const b of ['effects', 'vehicles', 'ambience'] as const) mixer.bus[b].gain.setTargetAtTime(s[b] ** 2, t, 0.03);
+  for (const b of BUSES) mixer.bus[b].gain.setTargetAtTime(s[b] ** 2, t, 0.03);
   // Muted or in the background: stop the context (no CPU used).
   if (silent()) void mixer.ctx.suspend();
   else void mixer.ctx.resume();
@@ -54,7 +62,8 @@ function start(): void {
     g.connect(master);
     return g;
   };
-  mixer = { ctx, master, bus: { effects: group(), vehicles: group(), ambience: group() } };
+  mixer = { ctx, master, bus: { effects: group(), vehicles: group(), ambience: group(), music: group() } };
+  music = new Music(ctx, mixer.bus.music);
   apply();
 }
 
@@ -63,6 +72,7 @@ export function initAudio(): () => void {
   window.addEventListener('pointerdown', start, true);
   window.addEventListener('keydown', start, true);
   document.addEventListener('visibilitychange', apply);
+  const timer = setInterval(pumpMusic, 500);
   const off = onSoundSettings(() => {
     start();
     apply();
@@ -71,9 +81,11 @@ export function initAudio(): () => void {
     window.removeEventListener('pointerdown', start, true);
     window.removeEventListener('keydown', start, true);
     document.removeEventListener('visibilitychange', apply);
+    clearInterval(timer);
     off();
     void mixer?.ctx.close();
     mixer = null;
+    music = null;
   };
 }
 

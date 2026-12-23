@@ -373,7 +373,10 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   és háttérben áll. `SoundDriver.tsx` (a Canvasban, a kamera a fül; fele hangerő 9 egységnél): csak FIGYELI a szimulációt, az nem tud a
   hangról — építés a terrain store változásából + az aktív eszközből, pénz a `payments`-ből, a 6 legközelebbi kamion / 3 vonat motorja,
   légfék, tolatójelző (t.v < 0), sínillesztés, duda + csengő a záródó sorompónál, szél / madár / víz / város / az ipar gépei. Beállítás:
-  `soundSettings.ts` (localStorage `tb.sound`), Játék panel csúszkák + 🔊 gomb a menüben. Zene nincs.
+  `soundSettings.ts` (localStorage `tb.sound`), Játék panel csúszkák + 🔊 gomb a menüben.
+  HÁTTÉRZENE (`music.ts` `Music`, a felhasználó kérte: chill, cozy): menet közben komponálódik (hangnem, tempó 66–80, akkordmenet,
+  2 motívum, vezető hangszer: elektromos zongora / kalimba / csengő; intro–A–B–A–outro, köztük 6–16 s csend); `pump(until)` 3 s-mal
+  előre írja az ütemeket; saját `music` csatorna („Zene” csúszka, 0% = ki).
 - ERŐMŰ MODELL (2026-12): `CoalPlantModel.tsx` (szénudvar + portáldaru → törőház → ferde szállítóhíd → kazánház villám-táblával →
   tégla turbinacsarnok → trafók → távvezetékoszlop; füstgázszűrő, pernyesiló, kémény, 2 hiperbolikus hűtőtorony). A
   `Kit` osztály csúcsszínes részeket von össze 3 anyagba (matt / fém / világító), egyszer az összes erőműhöz: ~21 000

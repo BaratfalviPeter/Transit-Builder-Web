@@ -2,8 +2,9 @@
 
 import { useSyncExternalStore } from 'react';
 
-/** Mixer groups: UI + building, vehicles, surroundings (wind, birds, industries). */
-export type Bus = 'effects' | 'vehicles' | 'ambience';
+/** Mixer groups: UI + building, vehicles, surroundings (wind, birds, industries), background music. */
+export type Bus = 'effects' | 'vehicles' | 'ambience' | 'music';
+export const BUSES: readonly Bus[] = ['effects', 'vehicles', 'ambience', 'music'];
 export interface SoundSettings {
   muted: boolean;
   /** 0…1 each. */
@@ -11,17 +12,18 @@ export interface SoundSettings {
   effects: number;
   vehicles: number;
   ambience: number;
+  music: number;
 }
 
 const KEY = 'tb.sound';
-const DEFAULTS: SoundSettings = { muted: false, master: 0.7, effects: 0.8, vehicles: 0.8, ambience: 0.7 };
+const DEFAULTS: SoundSettings = { muted: false, master: 0.7, effects: 0.8, vehicles: 0.8, ambience: 0.7, music: 0.6 };
 
 function load(): SoundSettings {
   const out = { ...DEFAULTS };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<SoundSettings>;
     out.muted = v.muted === true;
-    for (const k of ['master', 'effects', 'vehicles', 'ambience'] as const) {
+    for (const k of ['master', ...BUSES] as const) {
       const n = v[k];
       if (typeof n === 'number' && n >= 0 && n <= 1) out[k] = n;
     }

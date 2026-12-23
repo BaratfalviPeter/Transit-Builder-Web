@@ -96,7 +96,7 @@ export function GamePanel() {
 /** Volume sliders + mute. */
 function SoundRows() {
   const s = useSoundSettings();
-  const row = (key: 'master' | 'effects' | 'vehicles' | 'ambience', label: string, title: string) => (
+  const row = (key: 'master' | 'effects' | 'vehicles' | 'ambience' | 'music', label: string, title: string) => (
     <label className="set__row set__row--sound" title={title}>
       <span>{label}</span>
       <input type="range" min={0} max={1} step={0.05} value={s[key]} disabled={s.muted} onChange={(e) => setSound({ [key]: Number(e.target.value) })} />
@@ -111,6 +111,7 @@ function SoundRows() {
         Hang bekapcsolva
       </label>
       {row('master', 'Hangerő', 'Minden hang együtt')}
+      {row('music', 'Zene', 'Nyugodt háttérzene (0%: kikapcsolva)')}
       {row('effects', 'Építés, jelzések', 'Kattintás, építés, bevétel, figyelmeztetés')}
       {row('vehicles', 'Járművek', 'Kamionok, vonatok, sorompó')}
       {row('ambience', 'Környezet', 'Szél, madarak, víz, város, iparágak')}

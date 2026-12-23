@@ -32,7 +32,7 @@ function env(ctx: Ctx, out: AudioNode, t: number, g: number, a: number, d: numbe
   return n;
 }
 
-interface Tone {
+export interface Tone {
   f: number;
   /** Glides to this frequency by the end. */
   to?: number;
@@ -44,7 +44,7 @@ interface Tone {
   /** Low-pass cutoff. */
   lp?: number;
 }
-function tone(ctx: Ctx, out: AudioNode, t: number, p: Tone): void {
+export function tone(ctx: Ctx, out: AudioNode, t: number, p: Tone): void {
   const a = p.a ?? 0.004, end = t + a + (p.hold ?? 0) + p.d;
   let dst: AudioNode = env(ctx, out, t, p.g, a, p.d, p.hold);
   if (p.lp) {
@@ -63,7 +63,7 @@ function tone(ctx: Ctx, out: AudioNode, t: number, p: Tone): void {
   o.stop(end + 0.02);
 }
 
-interface Burst {
+export interface Burst {
   f: number;
   to?: number;
   q?: number;
@@ -74,7 +74,7 @@ interface Burst {
   hold?: number;
 }
 /** Filtered noise. */
-function burst(ctx: Ctx, out: AudioNode, t: number, p: Burst): void {
+export function burst(ctx: Ctx, out: AudioNode, t: number, p: Burst): void {
   const a = p.a ?? 0.002, end = t + a + (p.hold ?? 0) + p.d;
   const f = ctx.createBiquadFilter();
   f.type = p.type ?? 'bandpass';

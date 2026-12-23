@@ -7,7 +7,10 @@
  *
  * Same frame as StationModel: design units (scaled ×2 in the game), 3 long
  * along X, local +Z away from the industry; the dock row is z ∈ [−0.5, 0]
- * and the road row (drawn by Roads.tsx) z ∈ [0, 0.5]. Y = 0 is the ground.
+ * next to it (`yard`) the loading bays z ∈ [0, 0.5], where the trucks back in
+ * to the ramp's edge (sim/truckYard.ts), then the road row (drawn by
+ * Roads.tsx); an old stop without a yard has the road right at the ramp.
+ * Y = 0 is the ground.
  * The canopies stay short, so the ramp and the goods show from above.
  *
  * Merged geometry (modelKit), shared by every stop: no StaticBatch needed.
@@ -16,6 +19,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { YARD_BAY_LX } from '../sim';
 import { Kit, Parts, rnd, type Geoms, type V3 } from './modelKit';
 
 export interface TruckStopModelProps {
@@ -26,6 +30,10 @@ export interface TruckStopModelProps {
   phase?: number;
   /** How full its storage is (0…1). */
   fill?: number;
+  /** With the bays in front. */
+  yard?: boolean;
+  /** Which doors have a truck (open, red light); unset: two of them, for show. */
+  busy?: readonly boolean[];
 }
 
 const C = {
@@ -39,7 +47,9 @@ const C = {
 /** Ramp top height (truck bed height). */
 const D = 0.09;
 const HALL = { x0: -1.42, x1: 0.86, z0: -0.48, z1: -0.245, h: 0.31 };
-const DOORS = [-1.14, -0.58, -0.02, 0.54];
+/** Door centres (sim/truckYard.ts YARD_BAY_LX are the same, in cells). */
+const DOORS = YARD_BAY_LX.map((lx) => (lx - 2.5) / 2);
+const SHOW_BUSY = [false, true, true, false];
 
 function dock(k: Kit): void {
   k.wall(C.side, 0, 0, -0.25, [2.94, D - 0.014, 0.45], 0.7);
@@ -123,12 +133,10 @@ function warehouse(k: Kit): void {
     k.box(C.dark, [x, D + 0.2, z0 - 0.004], [0.14, 0.1, 0.012]);
     for (let i = 0; i < 4; i++) k.box(C.steel, [x, D + 0.165 + i * 0.023, z0 - 0.012], [0.13, 0.007, 0.008]);
   }
-  DOORS.forEach((x, i) => door(k, x, i));
 }
 
-function door(k: Kit, x: number, i: number): void {
+function door(k: Kit, x: number, i: number, open: boolean): void {
   const z = HALL.z1, w = 0.24, h = 0.185;
-  const open = i === 1 || i === 2;
   // Rubber shelter round the opening.
   for (const s of [-1, 1]) k.box(C.black, [x + s * (w / 2 + 0.016), D + h / 2 + 0.01, z + 0.014], [0.034, h + 0.02, 0.036]);
   k.box(C.black, [x, D + h + 0.018, z + 0.014], [w + 0.066, 0.034, 0.036]);
@@ -156,8 +164,8 @@ function door(k: Kit, x: number, i: number): void {
   digit(k, i + 1, x - 0.03, y, zf + 0.007, 0.038);
   k.box(C.dark, [x + 0.045, y, zf], [0.026, 0.058, 0.014]);
   k.as('glow', () => {
-    k.box(open ? '#6b2a24' : C.red, [x + 0.045, y + 0.014, zf + 0.008], [0.017, 0.017, 0.004]);
-    k.box(open ? C.green : '#245c36', [x + 0.045, y - 0.014, zf + 0.008], [0.017, 0.017, 0.004]);
+    k.box(open ? C.red : '#6b2a24', [x + 0.045, y + 0.014, zf + 0.008], [0.017, 0.017, 0.004]);
+    k.box(open ? '#245c36' : C.green, [x + 0.045, y - 0.014, zf + 0.008], [0.017, 0.017, 0.004]);
   });
 }
 
@@ -256,6 +264,44 @@ function staticGeoms(): Geoms {
   return (staticCache = k.build());
 }
 
+/** Every door, open or shut. */
+const doorCache = new Map<string, Geoms>();
+function doorGeoms(busy: readonly boolean[]): Geoms {
+  const key = DOORS.map((_, i) => (busy[i] ? 1 : 0)).join('');
+  let g = doorCache.get(key);
+  if (!g) {
+    const k = new Kit();
+    DOORS.forEach((x, i) => door(k, x, i, !!busy[i]));
+    doorCache.set(key, (g = k.build()));
+  }
+  return g;
+}
+
+/** The yard: an asphalt apron as high as the road, bay lines, numbers, wheel guides. */
+let yardCache: Geoms | null = null;
+function yardGeoms(): Geoms {
+  if (yardCache) return yardCache;
+  const k = new Kit();
+  const top = 0.0125;
+  k.box('#45484d', [0, top / 2, 0.25], [2.98, top, 0.502]);
+  for (let i = 1; i < 6; i++) k.box('#3d4044', [-1.49 + i * 0.4967, top + 0.0003, 0.25], [0.005, 0.001, 0.5]);
+  DOORS.forEach((x) => {
+    for (const s of [-1, 1]) {
+      k.box(C.white, [x + s * 0.15, top + 0.0006, 0.235], [0.012, 0.0012, 0.42]);
+      k.bar(C.yellow, [x + s * 0.098, top + 0.006, 0.02], [x + s * 0.098, top + 0.006, 0.15], 0.012);
+    }
+    // Tyre marks into the bay.
+    for (const s of [-1, 1]) k.box('#3a3c40', [x + s * 0.042, top + 0.0005, 0.29], [0.022, 0.001, 0.4]);
+  });
+  // The office end: parked pallets, a kerb and two bollards.
+  k.box(C.concrete, [1.17, 0.014, 0.1], [0.62, 0.028, 0.19]);
+  k.box(C.joint, [1.17, 0.014, 0.198], [0.62, 0.03, 0.01]);
+  for (const [x, n] of [[0.98, 4], [1.1, 2]] as const)
+    for (let i = 0; i < n; i++) k.box(i % 2 ? C.pallet : '#9f7748', [x, 0.035 + i * 0.017, 0.1], [0.085, 0.012, 0.085], [0, i * 0.06, 0]);
+  for (const x of [0.88, 1.46]) k.cyl(C.yellow, [x, 0.0, 0.24], 0.014, 0.014, 0.09, 10);
+  return (yardCache = k.build());
+}
+
 /** The goods waiting: 0–18 pieces between the doors, in layers of six. */
 const STOCK_MAX = 18;
 const stocks = new Map<number, Geoms>();
@@ -326,11 +372,13 @@ function Forklift({ phase }: { phase: number }) {
   );
 }
 
-export function TruckStopModel({ position = [0, 0, 0], scale = 1, rotationY = 0, phase = 0, fill = 0 }: TruckStopModelProps) {
+export function TruckStopModel({ position = [0, 0, 0], scale = 1, rotationY = 0, phase = 0, fill = 0, yard = false, busy = SHOW_BUSY }: TruckStopModelProps) {
   const n = Math.round(Math.min(1, Math.max(0, fill)) * STOCK_MAX);
   return (
     <group position={position} scale={scale} rotation={[0, rotationY, 0]}>
       <Parts g={staticGeoms()} />
+      <Parts g={doorGeoms(busy)} cast={false} />
+      {yard && <Parts g={yardGeoms()} cast={false} />}
       {n > 0 && <Parts g={stockGeoms(n)} />}
       <Forklift phase={phase} />
     </group>

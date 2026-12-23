@@ -146,6 +146,16 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   vonalig fékez, szabadon JUNCTION_SPEED). Kereszteződési várakozásnál a vonalig fékez
   (`toJunctionLine`), nem helyben áll meg. Megállóból a parkoló helyéről indul (`startS`),
   a `startBlocked` a mögötte érkezőket is nézi.
+- KAMIONRAKODÓ UDVARA (`src/sim/truckYard.ts`, 2026-12; a felhasználó kérte, mint a raktárnál): az új rakodó 3 sor mély (rámpa + épület,
+  beállók, út; `Station.yard`, `StationGeom.yard`, `geomOf(st)`), 4 számozott kapu (`YARD_BAY_LX`, a modell ajtói is ebből). A mentett régi
+  (2 soros, `yard` nélküli) megállókon a kamion továbbra is az úton áll meg. A raktár helyi rendszerét használja (`frame`), de az út KÖZÚT:
+  bármelyik végéről vagy elölről beköthető, átmenő forgalom is mehet rajta. Menet (`transport.ts` `tickYard`): a sor előtt (`gateHold`)
+  `enterYard` kaput foglal (a legtávolabbit), a sávot a kapun túlig meghosszabbítja (még 'drive' állapot, `depot.phase` 'in') → 'back' → 'load'
+  → `yardWayOut`: egyből 'drive' (`t.leaving`: a kapu csak utána szabad; `t.head`: a rámpától induló sávdarab, `joinLanes`). Szabályok:
+  `yardWayFree` (ki manőverezhet egyszerre), `zones` (a tolató helyét a forgalom kihagyja; 7 s után a kihajtani akarót kiengedi,
+  `courtesy`), `YARD_PATIENCE` (4 s után nem jöhet be újabb). Új kamion a kapunál áll elő. Teszt (scratchpad, headless): 20 elrendezés 6–20 kamionnal —
+  ütközés / ugrás 0; csak 3 rakodó + 21 kamion egyetlen úton torlódik (a régivel teljesen beállt). A bevétel a régivel azonos, ha a
+  termelés a szűk keresztmetszet; egy megállás kb. 7 s-mal hosszabb.
 - ÚTTÍPUSOK (`src/sim/roads.ts`, 2026-11): FÖLDÚT (eszköz `dirtroad`, E, $4 / cella, fenntartás 0,3) és FŐÚT
   (`road`, 1, $10, fenntartás 1). Mindkettő `CellType.Road`; a földút-cellák a `map.dirt` halmazban (mentve tömbként;
   régi mentés: minden főút). FELÚJÍTÁS: főutat húzva a földútra `UPGRADE_PRICE` ($6) / cella (`dirtOnPath`,
@@ -372,7 +382,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   `MAKEUP`), `play(név, {bus, gain, pan, gap})`; az AudioContext az ELSŐ kattintásra / billentyűre jön létre (böngésző-szabály), némításnál
   és háttérben áll. `SoundDriver.tsx` (a Canvasban, a kamera a fül; fele hangerő 9 egységnél): csak FIGYELI a szimulációt, az nem tud a
   hangról — építés a terrain store változásából + az aktív eszközből, pénz a `payments`-ből, a 6 legközelebbi kamion / 3 vonat motorja,
-  légfék, tolatójelző (t.v < 0), sínillesztés, duda + csengő a záródó sorompónál, szél / madár / víz / város / az ipar gépei. Beállítás:
+  légfék, tolatójelző (`depot.phase` 'back'), sínillesztés, duda + csengő a záródó sorompónál, szél / madár / víz / város / az ipar gépei. Beállítás:
   `soundSettings.ts` (localStorage `tb.sound`), Játék panel csúszkák + 🔊 gomb a menüben.
   HÁTTÉRZENE (`music.ts` `Music`, a felhasználó kérte: chill, cozy): menet közben komponálódik (hangnem, tempó 66–80, akkordmenet,
   2 motívum, vezető hangszer: elektromos zongora / kalimba / csengő; intro–A–B–A–outro, köztük 6–16 s csend); `pump(until)` 3 s-mal
@@ -599,8 +609,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KÖVETKEZIK (ő kérte): KAMIONRAKODÓ TOLATÓS BEÁLLÁSSAL, mint a raktárnál: a kamion a
-  számozott kapukhoz tolat be (most a megálló sorának elején áll meg; minta: `DepotVisit`, `bayPath`, `pickBay`).
+- 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ TOLATÓS BEÁLLÁSSAL: KÉSZ (a felhasználó teszteli).
 - Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
   új árulánc (farm → malom → élelmiszergyár → város), maradék modellek (bánya, fatelep, raktár, olajfúró).
 - A gazdaság hangolása játék közben (díjak, kereslet, növekedési ütem, PAY_SPEED, LEVEL_RATE)

@@ -235,7 +235,7 @@ export function SoundDriver({ cellSize }: { cellSize: number }): null {
       const halted = Math.abs(t.v) < 0.05 && mem.moving.delete(t.id);
       if (h.gain < HUSH) return [];
       if (halted) play('airBrake', { bus: 'vehicles', gain: h.gain * 0.8, pan: h.pan, gap: 0.4 });
-      if (t.v < -0.05) play('reverseBeep', { bus: 'vehicles', gain: h.gain, pan: h.pan, gap: 0.55 });
+      if (t.depot?.phase === 'back' && t.v > 0.05) play('reverseBeep', { bus: 'vehicles', gain: h.gain, pan: h.pan, gap: 0.55 });
       return [{ id: t.id, v: t.v, h }];
     });
     trucks.sort((a, b) => b.h.gain - a.h.gain).length = Math.min(trucks.length, MAX_TRUCKS);

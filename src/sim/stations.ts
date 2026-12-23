@@ -6,7 +6,8 @@
  * it: a platform row along the side and, behind it, a straight row as long as
  * the side — for a RAIL station a through-track (an ordinary rail-network
  * edge, so the rail planner can join it at either end), for a TRUCK stop a
- * road (ordinary Road cells, so it joins the road network). At most one stop
+ * road (ordinary Road cells, so it joins the road network) with a yard row
+ * between: trucks back in to the ramp there (truckYard.ts). At most one stop
  * per side; each is a gate of the industry's interior.
  *
  * The CITY works the same way: a stop takes a 6×6 window of the city square
@@ -51,6 +52,8 @@ export interface Station {
   readonly units?: number;
   /** A rail station's platform runs this many cells past the lot at each end (0…3). */
   readonly ext?: number;
+  /** A truck stop with a yard row (truckYard.ts); unset: an old one, trucks halt on its road. */
+  readonly yard?: boolean;
   /** What it does for its industry: deliveries in, products out, or both (missing = both). */
   readonly role?: StopRole;
   /** Its share of the industry's output among the stops that take output (0…100; missing = 50). */
@@ -77,6 +80,8 @@ export const stopKind = (s: Station): StopKind => s.kind ?? 'rail';
 export interface StationGeom {
   /** Platform cells (next to the lot), along the side. */
   platform: Array<[number, number]>;
+  /** The yard row of a truck stop (loading bays), between them; empty without one. */
+  yard: Array<[number, number]>;
   /** Outer row (rail track or road), along the side. */
   track: Array<[number, number]>;
   /** Track centre-line [x0, z0, x1, z1] (a rail-network edge). */
@@ -94,23 +99,29 @@ function lotBounds(anchor: readonly [number, number]) {
   return { x0: anchor[0] + t.lo, x1: anchor[0] + t.hi, z0: anchor[1] + t.lo, z1: anchor[1] + t.hi };
 }
 
-export function stationGeom(anchor: readonly [number, number], side: Side, ext = 0): StationGeom {
+export function stationGeom(anchor: readonly [number, number], side: Side, ext = 0, withYard = false): StationGeom {
   const { x0, x1, z0, z1 } = lotBounds(anchor);
   const platform: Array<[number, number]> = [];
+  const yard: Array<[number, number]> = [];
   const track: Array<[number, number]> = [];
   const alongX = side === 'N' || side === 'S';
   const [a0, a1] = alongX ? [x0 - ext, x1 + ext] : [z0 - ext, z1 + ext];
-  // Rows outside the side: platform first, then the track.
+  // Rows outside the side: platform first, then (the yard and) the track.
   const rowP = side === 'N' ? z0 - 1 : side === 'S' ? z1 + 1 : side === 'W' ? x0 - 1 : x1 + 1;
-  const rowT = side === 'N' ? z0 - 2 : side === 'S' ? z1 + 2 : side === 'W' ? x0 - 2 : x1 + 2;
+  const sign = side === 'N' || side === 'W' ? -1 : 1;
+  const rowT = rowP + sign * (withYard ? 2 : 1);
   for (let a = a0; a <= a1; a++) {
     platform.push(alongX ? [a, rowP] : [rowP, a]);
+    if (withYard) yard.push(alongX ? [a, rowP + sign] : [rowP + sign, a]);
     track.push(alongX ? [a, rowT] : [rowT, a]);
   }
   const trackPts = alongX ? [a0, rowT, a1, rowT] : [rowT, a0, rowT, a1];
   const out: [number, number] = side === 'N' ? [0, -1] : side === 'S' ? [0, 1] : side === 'W' ? [-1, 0] : [1, 0];
-  return { platform, track, trackPts, out };
+  return { platform, yard, track, trackPts, out };
 }
+
+/** Where a built station lies. */
+export const geomOf = (s: Station): StationGeom => stationGeom(s.anchor, s.side, s.ext, s.yard);
 
 /** The station (if any) on that side of that industry. */
 export function stationOn(map: TerrainMap, anchor: readonly [number, number], side: Side): Station | null {
@@ -123,8 +134,8 @@ export function stationAt(map: TerrainMap, x: number, z: number): Station | null
   if (d) return d;
   for (const s of map.stations ?? []) {
     if (s.kind === 'depot' || s.kind === 'oil' || s.kind === 'refinery') continue;
-    const g = stationGeom(s.anchor, s.side, s.ext);
-    if (g.platform.some(([a, b]) => a === x && b === z) || g.track.some(([a, b]) => a === x && b === z)) return s;
+    const g = geomOf(s);
+    if ([...g.platform, ...g.yard, ...g.track].some(([a, b]) => a === x && b === z)) return s;
   }
   return null;
 }
@@ -210,7 +221,7 @@ export function sideAt(map: TerrainMap, x: number, z: number): { anchor: [number
 }
 
 /** Why a station can't go on (anchor, side) — Hungarian, for the UI — or null. */
-export function stationProblem(map: TerrainMap, anchor: readonly [number, number], side: Side, ext = 0): string | null {
+export function stationProblem(map: TerrainMap, anchor: readonly [number, number], side: Side, ext = 0, withYard = false): string | null {
   const type = map.cells[anchor[0]][anchor[1]];
   if (type === CellType.CityCenter) {
     if (!cityWindowOk(map, anchor, side)) return 'Itt nincs város';
@@ -218,8 +229,8 @@ export function stationProblem(map: TerrainMap, anchor: readonly [number, number
   if (type === CellType.OilRig) return 'A fúrótoronyhoz nem építhető megálló';
   if (stationOn(map, anchor, side)) return 'Ezen az oldalon már van megálló';
   const level = cornerHeightAt(map, anchor[0], anchor[1]);
-  const g = stationGeom(anchor, side, ext);
-  for (const [x, z] of [...g.platform, ...g.track]) {
+  const g = stationGeom(anchor, side, ext, withYard);
+  for (const [x, z] of [...g.platform, ...g.yard, ...g.track]) {
     if (x < 0 || z < 0 || x >= map.size || z >= map.size) return 'Kilógna a térképről';
     if (map.cells[x][z] !== CellType.Empty) return 'Nincs elég szabad hely az oldal mentén';
     for (const [cx, cz] of [

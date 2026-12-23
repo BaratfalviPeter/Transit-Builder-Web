@@ -413,8 +413,10 @@ function Scene() {
       if (!terrain.inBounds(x, z)) return null;
       const m = terrain.getMap();
       const t = sideAt(m, x, z);
-      const ext = game.getActiveTool() === 'station' ? platformExt.current : 0;
-      return t ? { ...t, ext, problem: stationProblem(m, t.anchor, t.side, ext) } : null;
+      const tool = game.getActiveTool();
+      const ext = tool === 'station' ? platformExt.current : 0;
+      const yard = stopToolKind(tool) === 'truck';
+      return t ? { ...t, ext, yard, problem: stationProblem(m, t.anchor, t.side, ext, yard) } : null;
     },
     [terrain, cellOf, game],
   );

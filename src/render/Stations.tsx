@@ -54,12 +54,12 @@ const ROT: Record<Side, number> = { S: 0, N: Math.PI, E: Math.PI / 2, W: -Math.P
 function placement(map: TerrainMap, cellSize: number, anchor: readonly [number, number], side: Side) {
   const half = (map.size - 1) / 2;
   const g = stationGeom(anchor, side);
-  // Mid-point between the platform row and the track row, centred on the side.
+  // The platform row's outer edge, centred on the side.
   const [px, pz] = g.platform[0];
-  const [tx, tz] = g.track[0];
+  const [ox, oz] = g.out;
   const alongX = side === 'N' || side === 'S';
-  const gx = alongX ? anchor[0] + INDUSTRY_CENTER_OFFSET : (px + tx) / 2;
-  const gz = alongX ? (pz + tz) / 2 : anchor[1] + INDUSTRY_CENTER_OFFSET;
+  const gx = alongX ? anchor[0] + INDUSTRY_CENTER_OFFSET : px + ox / 2;
+  const gz = alongX ? pz + oz / 2 : anchor[1] + INDUSTRY_CENTER_OFFSET;
   const y = (FLAT_TOP + cornerHeightAt(map, anchor[0], anchor[1])) * cellSize;
   return { pos: [(gx - half) * cellSize, y, (gz - half) * cellSize] as [number, number, number], rot: ROT[side] };
 }
@@ -67,6 +67,7 @@ function placement(map: TerrainMap, cellSize: number, anchor: readonly [number, 
 export function Stations({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
   // Stock comes from the interiors' production (re-rendered ~2×/s).
   const prod = useInteriorStore().production;
+  const sim = useTransport();
   useProductionVersion();
   const batch = !useDev().editorOn;
   return (
@@ -82,7 +83,7 @@ export function Stations({ map, cellSize }: { map: TerrainMap; cellSize: number 
           <group key={s.id}>
             {/* (Already merged geometry: no StaticBatch.) */}
             {stopKind(s) === 'truck' ? (
-              <TruckStopModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} phase={s.id * 1.7} fill={total / STATION_CAPACITY} />
+              <TruckStopModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} phase={s.id * 1.7} fill={total / STATION_CAPACITY} yard={s.yard} busy={s.yard ? sim.yardBays(s.id) : undefined} />
             ) : (
               <StationModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} phase={s.id * 1.7} fill={total / STATION_CAPACITY} ext={s.ext ?? 0} />
             )}
@@ -174,6 +175,8 @@ export interface StationHover {
   side: Side;
   /** Platform extension (cells at each end; rail stations). */
   ext: number;
+  /** With a yard row (truck stops). */
+  yard?: boolean;
   /** Why it can't be built here, or null. */
   problem: string | null;
 }
@@ -195,19 +198,19 @@ export function StationPreview({
   canAfford: boolean;
 }) {
   const half = (map.size - 1) / 2;
-  const g = stationGeom(hover.anchor, hover.side, hover.ext);
+  const g = stationGeom(hover.anchor, hover.side, hover.ext, hover.yard);
   const reason = hover.problem ?? (canAfford ? null : 'Nincs elég pénz');
   const ok = reason === null;
   const y = (FLAT_TOP + cornerHeightAt(map, hover.anchor[0], hover.anchor[1])) * cellSize;
   const { pos } = placement(map, cellSize, hover.anchor, hover.side);
   return (
     <group>
-      {[...g.platform, ...g.track].map(([x, z], i) => {
+      {[...g.platform, ...g.yard, ...g.track].map(([x, z], i) => {
         if (x < 0 || z < 0 || x >= map.size || z >= map.size) return null;
         return (
           <mesh key={i} position={[(x - half) * cellSize, y + 0.06 * cellSize, (z - half) * cellSize]}>
             <boxGeometry args={[cellSize * 0.94, cellSize * 0.08, cellSize * 0.94]} />
-            <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={i < g.platform.length ? 0.55 : 0.4} depthWrite={false} />
+            <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={i < g.platform.length ? 0.55 : i < g.platform.length + g.yard.length ? 0.25 : 0.4} depthWrite={false} />
           </mesh>
         );
       })}

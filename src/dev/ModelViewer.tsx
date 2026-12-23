@@ -50,7 +50,7 @@ type V3 = [number, number, number];
  */
 export /** The stops half full (their goods show). */
 const StationPreview = ({ phase }: { phase?: number }) => <StationModel phase={phase} fill={0.6} />;
-const TruckStopPreview = ({ phase }: { phase?: number }) => <TruckStopModel phase={phase} fill={0.6} />;
+const TruckStopPreview = ({ phase }: { phase?: number }) => <TruckStopModel phase={phase} fill={0.6} yard />;
 
 const VIEWER_MODELS: Array<{
   id: string;

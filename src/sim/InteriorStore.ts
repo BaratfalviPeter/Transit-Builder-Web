@@ -8,7 +8,7 @@ import { ProductionSim } from './production';
 type Listener = () => void;
 
 export interface InteriorSnapshot {
-  /** Anchor of the industry (a factory or a mine) whose inside is shown, or null (the map is shown). */
+  /** Anchor of the industry (a factory, a mine or a lumber mill) whose inside is shown, or null (the map is shown). */
   open: readonly [number, number] | null;
 }
 

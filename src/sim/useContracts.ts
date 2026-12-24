@@ -2,7 +2,7 @@
  * React bindings of the contracts (contracts.ts) and the alerts (alerts.ts):
  * the shared ContractBoard and `EventDriver`, which feeds both from the
  * simulation — deliveries, days, month ends — and books the contracts' and
- * the mines' finds' money.
+ * the money from the mines and the lumber mills.
  */
 
 import { createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
@@ -66,14 +66,15 @@ export function EventDriver(): null {
       const { filled, failed, active, offers } = board.getSnapshot();
       if (filled + failed + active.length + offers.length === 0) alertCenter.toast({ icon: '📜', text: 'Megjött az első szerződésajánlat (I): jutalom, ha időre szállítasz', tone: 'good' });
     };
-    // What the miners find is money; and what goes wrong below is news.
-    production.onMine = (e, anchor) => {
-      game.earn(e.money);
+    // What the miners find, and the oak of the mills, is money; what goes wrong inside is news.
+    production.onInside = (e, anchor) => {
+      if (e.money) game.earn(e.money);
+      if ('quiet' in e && e.quiet) return;
       alertCenter.toast({ icon: e.icon, text: e.text, tone: e.tone, at: [anchor[0] + 2.5, anchor[1] + 2.5] });
     };
     return () => {
       transport.onDeliver = null;
-      production.onMine = null;
+      production.onInside = null;
       board.onSettle = board.onOffer = null;
     };
   }, [board, game, terrain, transport, production]);

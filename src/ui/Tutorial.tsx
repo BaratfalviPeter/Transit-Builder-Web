@@ -156,6 +156,9 @@ const PAGES: Page[] = [
           A <b>bánya üresen indul</b>: lépj be (V, majd kattints rá), és nyisd meg: járat, bányász, csille, kas. A telepek idővel elfogynak, ezért néha nézz le.
         </p>
         <p>
+          A <b>fatelep</b> ugyanígy: bent favágó, ló, a fűrészsor négy gépe és egy ültető kell. A kivágott fák helyén új erdő nő, de ehhez idő kell: ne vágj többet, mint amennyi visszanő.
+        </p>
+        <p>
           A <b>gyár</b> is üresen indul: bent te rakod össze a <b>gyártósort</b> (fűrész → összeszerelő → csomagoló → rakodó, szalaggal). Amíg nincs kész, a deszka csak gyűlik.
         </p>
         <p>
@@ -308,6 +311,7 @@ const TASKS: Task[] = [
   { id: 'stop', text: 'Rakj le egy rakodót egy iparág mellé', hint: '4 Rakodó — pl. a fatelep vagy a bánya oldalára' },
   { id: 'stop2', text: 'Rakj le egy második megállót oda, ahová viszed', hint: 'pl. a gyár, az erőmű vagy a város széle' },
   { id: 'road', text: 'Köss össze két megállót úttal', hint: 'E Földút / 1 Főút — a rakodó egyik végén be, a másikon ki: mindkét végéhez kell út' },
+  { id: 'mill', text: 'Indíts be egy fatelepet vagy egy bányát', hint: 'V, kattints rá, Belépés: ott lépésről lépésre segít' },
   { id: 'line', text: 'Indíts kamionjáratot', hint: 'J Járatok → Új kamionjárat → kattints a megállókra' },
   { id: 'income', text: 'Az első bevétel', hint: 'a kamion leszállítja a rakományt', sticky: true },
   { id: 'power', text: 'Áram: szén a bányából az erőműbe', hint: 'előbb nyisd meg a bányát: V, kattints rá, Belépés a bányába' },
@@ -335,6 +339,10 @@ export function Checklist({ done, onDone, onClose }: { done: string[]; onDone: (
     stop: industryStop,
     stop2: stops >= 2,
     road: roads > 0,
+    mill: (map.stations ?? []).some(({ anchor: a }) => {
+      const type = map.cells[a[0]][a[1]];
+      return (type === CellType.LumberMill && prod.mill(map, a).report().step >= 3) || (type === CellType.Mine && prod.mine(map, a).report().step >= 4);
+    }),
     line: tr.lines.some((l) => !tr.noRoute.includes(l.id)),
     income: totalIncome > 0,
     power: prod.powerSupply() > 1,

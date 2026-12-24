@@ -3,7 +3,7 @@
  *
  *   - every industry with a stop runs on FIXED production (see
  *     FIXED_PRODUCTION below), scaled by its level;
- *   - a mine gives what the player has built inside it (mine.ts), nothing else;
+ *   - a mine and a lumber mill give what the player has built inside them (mine.ts, mill.ts), nothing else;
  *   - a factory may also have its own line inside (factory.ts), which gets
  *     more goods out of the planks it takes;
  *   - the stock of the stops, depots, refineries and power plants.
@@ -15,6 +15,7 @@
 import { stopGivesOut, stopShare, type Station } from './stations';
 import { FactoryFloor, PLANKS_PER_LOAD, type FloorHost, type FloorSave } from './factory';
 import { MineSim, type MineEvent, type MineSave } from './mine';
+import { MillSim, type MillEvent, type MillSave } from './mill';
 import { DEPOT_CAPACITY } from './depot';
 import { pipedDepots, rigAnchor, rigShore } from './pipes';
 import { REFINERY_RATE, isRefinery, oilCenter } from './oilDepot';
@@ -40,6 +41,7 @@ export const FIXED_PRODUCTION: Partial<
 > = {
   // (Its rate comes from inside: mine.ts. This is only what mines of old saves gave.)
   [CellType.Mine]: { makes: 'ore', rate: 0.5 },
+  // (From inside, too: mill.ts.)
   [CellType.LumberMill]: { makes: 'plank', rate: 0.5 },
   [CellType.OilRig]: { makes: 'oil', rate: 0.8 },
   // (What it makes, and how fast, comes from its line: factory.ts.)
@@ -106,9 +108,14 @@ export interface ProductionSave {
   handmade?: true;
   /** The insides of the mines (mine.ts), by anchor. (Not in saves from before them: see `importState`.) */
   mines?: Record<string, MineSave>;
+  /** The insides of the lumber mills (mill.ts), by anchor. (Not in saves from before them.) */
+  mills?: Record<string, MillSave>;
 }
 
 type Listener = () => void;
+
+/** Every inside has a seed of its own. */
+const seedAt = (map: TerrainMap, anchor: readonly [number, number]) => (map.seed ^ Math.imul(anchor[0] * 131 + anchor[1], 2654435761)) >>> 0;
 
 export class ProductionSim {
   private stock = new Map<number, Partial<Record<Item, number>>>();
@@ -132,12 +139,16 @@ export class ProductionSim {
   private floors = new Map<string, FactoryFloor>();
   /** Mine (anchor key) → its inside. */
   private mines = new Map<string, MineSim>();
+  /** Lumber mill (anchor key) → its inside. */
+  private mills = new Map<string, MillSim>();
   /** An old save, whose mines worked by themselves: the ones in use get a ready inside. */
   private oldMines = false;
   /** The same with the factories, which made goods without a line. */
   private oldFloors = false;
-  /** Told what happens in the mines (finds are money: useContracts.ts books it). */
-  onMine: ((e: MineEvent, anchor: [number, number]) => void) | null = null;
+  /** The same with the lumber mills. */
+  private oldMills = false;
+  /** Told what happens in the mines and the mills (finds are money: useContracts.ts books it). */
+  onInside: ((e: MineEvent | MillEvent, anchor: [number, number]) => void) | null = null;
   /** Power plant (anchor key) → its output now (MW, smoothed). */
   private power = new Map<string, number>();
   /** Output handed to each stop so far (for the shares between them). */
@@ -162,6 +173,7 @@ export class ProductionSim {
       // (An old save not run yet stays an old save.)
       ...(this.oldFloors ? {} : { handmade: true as const }),
       ...(this.oldMines ? {} : { mines: Object.fromEntries([...this.mines].filter(([, m]) => !m.empty).map(([k, m]) => [k, m.exportState()])) }),
+      ...(this.oldMills ? {} : { mills: Object.fromEntries([...this.mills].filter(([, m]) => !m.empty).map(([k, m]) => [k, m.exportState()])) }),
     };
   }
 
@@ -179,8 +191,10 @@ export class ProductionSim {
     this.offered.clear();
     this.taken.clear();
     this.floors = new Map(Object.entries(s?.floors ?? {}).map(([k, v]) => [k, FactoryFloor.from(v)]));
-    this.mines = new Map(Object.entries(s?.mines ?? {}).map(([k, v]) => [k, this.watched(k, MineSim.from(v))]));
+    this.mines = new Map(Object.entries(s?.mines ?? {}).map(([k, v]) => [k, this.heard(k, MineSim.from(v))]));
+    this.mills = new Map(Object.entries(s?.mills ?? {}).map(([k, v]) => [k, this.heard(k, MillSim.from(v))]));
     this.oldMines = !!s && !s.mines;
+    this.oldMills = !!s && !s.mills;
     this.oldFloors = !!s && !s.handmade;
     this.version++;
     for (const l of this.listeners) l();
@@ -198,22 +212,34 @@ export class ProductionSim {
   mine(map: TerrainMap, anchor: readonly [number, number]): MineSim {
     const key = `${anchor[0]},${anchor[1]}`;
     let m = this.mines.get(key);
-    if (!m) this.mines.set(key, (m = this.watched(key, new MineSim((map.seed ^ Math.imul(anchor[0] * 131 + anchor[1], 2654435761)) >>> 0))));
+    if (!m) this.mines.set(key, (m = this.heard(key, new MineSim(seedAt(map, anchor)))));
     m.setLevel(this.industry(anchor).level);
     return m;
   }
-  private watched(key: string, m: MineSim): MineSim {
-    m.onEvent = (e) => this.onMine?.(e, key.split(',').map(Number) as [number, number]);
+  /** The inside of the lumber mill at `anchor` (an empty one the first time). */
+  mill(map: TerrainMap, anchor: readonly [number, number]): MillSim {
+    const key = `${anchor[0]},${anchor[1]}`;
+    let m = this.mills.get(key);
+    if (!m) this.mills.set(key, (m = this.heard(key, new MillSim(seedAt(map, anchor)))));
+    m.setLevel(this.industry(anchor).level);
+    return m;
+  }
+  private heard<T extends MineSim | MillSim>(key: string, m: T): T {
+    m.onEvent = (e: MineEvent | MillEvent) => this.onInside?.(e, key.split(',').map(Number) as [number, number]);
     return m;
   }
   /** All the mines with something in them. */
   mineList(): Array<{ anchor: [number, number]; mine: MineSim }> {
     return [...this.mines].filter(([, m]) => !m.empty).map(([k, mine]) => ({ anchor: k.split(',').map(Number) as [number, number], mine }));
   }
-  /** The wages of all the mines, a month. */
+  /** All the lumber mills with something in them. */
+  millList(): Array<{ anchor: [number, number]; mill: MillSim }> {
+    return [...this.mills].filter(([, m]) => !m.empty).map(([k, mill]) => ({ anchor: k.split(',').map(Number) as [number, number], mill }));
+  }
+  /** The wages of all the mines and lumber mills, a month. */
   wages(): number {
     let n = 0;
-    for (const m of this.mines.values()) n += m.wages();
+    for (const m of [...this.mines.values(), ...this.mills.values()]) n += m.wages();
     return n;
   }
 
@@ -381,6 +407,7 @@ export class ProductionSim {
       }
       this.industries.set(key, st);
     }
+    for (const m of this.mills.values()) m.closeMonth();
     this.offered.clear();
     this.taken.clear();
     this.outCount.clear();
@@ -486,14 +513,29 @@ export class ProductionSim {
     for (let i = 0; i < units; i++) if (!this.putOut(outs, 'ore')) break;
   }
 
-  /** Mines and factories of an old save, in use: a ready inside that gives about what they gave (a factory the player built in keeps their line). */
+  /**
+   * A lumber mill: the planks of its saw line. While there is no room for them,
+   * what it could make counts as offered (nobody takes it: the level).
+   */
+  private tickMill(key: string, mill: MillSim, stops: Station[], dt: number): void {
+    if (mill.empty) return;
+    for (const st of stops) this.stopIndustry.set(st.id, key);
+    const outs = stops.filter(stopGivesOut), room = this.roomIn(outs) >= 1;
+    const units = mill.tick(dt, this.industries.get(key)?.level ?? START_LEVEL, outs.length > 0, room);
+    const more = outs.length && !room ? mill.pace() * dt : units;
+    if (more > 0) this.offered.set(key, (this.offered.get(key) ?? 0) + more);
+    for (let i = 0; i < units; i++) if (!this.putOut(outs, 'plank')) break;
+  }
+
+  /** Mines, mills and factories of an old save, in use: a ready inside that gives about what they gave (a factory the player built in keeps their line). */
   private furnish(map: TerrainMap, used: ReadonlyMap<string, Station[]>): void {
     for (const [, [st]] of used) {
       const type = map.cells[st.anchor[0]][st.anchor[1]], level = this.industry(st.anchor).level;
       if (type === CellType.Mine && this.oldMines) this.mine(map, st.anchor).settle(0.5 * LEVEL_RATE[level - 1] * 30, true);
+      else if (type === CellType.LumberMill && this.oldMills) this.mill(map, st.anchor).settle(0.5 * LEVEL_RATE[level - 1] * 30, true);
       else if (type === CellType.Factory && this.oldFloors && !this.floor(st.anchor).pieces.length) this.floor(st.anchor).settle(LEVEL_RATE[level - 1] * 30);
     }
-    this.oldMines = this.oldFloors = false;
+    this.oldMines = this.oldMills = this.oldFloors = false;
   }
 
   private roomIn(outs: readonly Station[]): number {
@@ -511,14 +553,15 @@ export class ProductionSim {
       if (list) list.push(st);
       else byIndustry.set(key, [st]);
     }
-    if (this.oldMines || this.oldFloors) this.furnish(map, byIndustry);
+    if (this.oldMines || this.oldMills || this.oldFloors) this.furnish(map, byIndustry);
     for (const [key, mine] of this.mines) this.tickMine(key, mine, byIndustry.get(key) ?? [], dt);
+    for (const [key, mill] of this.mills) this.tickMill(key, mill, byIndustry.get(key) ?? [], dt);
     // A plant that lost its stops makes nothing.
     for (const key of this.power.keys()) if (!byIndustry.has(key)) this.power.delete(key);
     for (const [key, stops] of byIndustry) {
       const [ax, az] = stops[0].anchor;
       const p = FIXED_PRODUCTION[map.cells[ax][az]];
-      if (!p || map.cells[ax][az] === CellType.Mine) continue;
+      if (!p || map.cells[ax][az] === CellType.Mine || map.cells[ax][az] === CellType.LumberMill) continue;
       for (const st of stops) this.stopIndustry.set(st.id, key);
       const level = this.industries.get(key)?.level ?? START_LEVEL;
       const budget = (this.carry.get(key) ?? 0) + p.rate * LEVEL_RATE[level - 1] * dt;

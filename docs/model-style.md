@@ -10,7 +10,7 @@ A számok a meglévő modellekből vannak mérve (2026-11).
 - Mozgó résznek `<Parts cast={false}>`, mert az árnyék be van sütve.
 - Háromszög: iparág ~17–21 000, állomás / rakodó ~7–9000, kamion ~6–7000 rakománnyal. Az összevont modellt a dev modellszerkesztő nem tudja részenként szerkeszteni.
 - Az alábbi, `BOX` + közös `M` anyagos módszer és a mesh-számok a RÉGEBBI modellekre vonatkoznak; a méret, az elhelyezés, az arány és a hangulat szabályai mindre.
-- A belső nézetek (`src/factory/pieces.ts`, `src/mine/models.ts`) ugyanezzel a készlettel, sima three.js jelenetbe készülnek.
+- A belső nézetek (`src/factory/pieces.ts`, `src/mine/models.ts`, `src/mill/models.ts`) ugyanezzel a készlettel, sima three.js jelenetbe készülnek.
 
 ## Alapok (a régebbi módszer)
 - A modell egy React komponens: `src/render/<Név>Model.tsx` (pl. `src/render/LumberMillModel.tsx`).

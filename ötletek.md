@@ -7,10 +7,10 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 | Kész | Következik (megbeszélt sorrend) | Csak ötlet |
 |---|---|---|
-| utak, autópálya, vasút, raktár | a többi belső: város, erőmű, finomító, fatelep | munkások a városból |
+| utak, autópálya, vasút, raktár | a többi belső: város, erőmű, finomító | munkások a városból |
 | olajlánc a finomítóig | új árulánc (élelmiszer) | sokszínű ipar, épületek anyagból |
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
-| a gyár és a bánya belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
+| a gyár, a bánya és a fatelep belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
 
 ## Makro és mikro nézet
 
@@ -43,13 +43,12 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## Belső nézet — későbbi finomítások
 
-> A **gyár belseje** (`src/factory/`) és a **bánya belseje** (`src/mine/`) kész. Mindkettő kötelező:
+> A **gyár belseje** (`src/factory/`), a **bánya belseje** (`src/mine/`) és a **fatelep belseje** (`src/mill/`) kész. Mindhárom kötelező:
 > üresen indul, és csak azt adja, amit a játékos bent épített. Egyikben sincs egy gombos kész berendezés (a felhasználó kérte: tényleg össze kelljen rakni).
-> Utánuk jöhet: a város, az erőmű, a finomító és a fatelep belseje. Az olajfúró, az olajdepó és a raktár nem kap.
+> Utánuk jöhet: a város, az erőmű és a finomító belseje. Az olajfúró, az olajdepó és a raktár nem kap.
 
 - **Minden iparnak saját, a modelljéhez illő belső tere:** ne egy általános
-  rács legyen (a gyár csarnoka és a bánya metszete már ilyen), a fatelepé pl. a
-  fűrésztelep udvara.
+  rács legyen (a gyár csarnoka, a bánya metszete és a fatelep erdeje már ilyen).
 - **Többsávos futószalagok:** egy szalagon két (vagy több) sáv, külön árukkal.
 
 ## A bánya belseje (2026-12, a felhasználóval megbeszélve; az első változat kész)
@@ -64,6 +63,13 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 - **Kockázat:** próbafúrás mutatja az esélyeket. Kristály, lelet = sok pénz; víz = riadó, áll a bánya, amíg ki nem szivattyúzod.
   Beomlás, baleset NINCS (a felhasználó nem kéri).
 - **Finomítás később:** a kinti bányamodell is mutassa, mekkora a bánya bent; ritkább leletek gyűjteménye; mélyebben másféle érc.
+
+## A fatelep belseje (2026-12, a felhasználóval megbeszélve; az első változat kész)
+
+- **Üresen indul:** favágó → ló → a fűrészsor négy gépe → ültető. A kivágott fa helyén idővel új nő: a tét az, hogy ne vágj többet, mint amennyi visszanő.
+- **20 parcella**, egyenként megvehető (vízpart, távoli, hegyoldal, öreg tölgyes, óriásfa); az út magától épül, a túlpartra híd kell.
+- Parcellánként: mit ültessenek, mikor vágják, ritkítás, „Vágd ki most”, „Pihenjen”. Fánként kijelölni NEM kell; öntözés és nagy erdőtűz nincs (nem kell).
+- **Később:** a talaj kimerül (váltogatni kell a fajtát), szúbogár; a kinti modell mutassa, mennyi parcella van.
 
 ## Munkások a városból (ötlet, a felhasználó kérte, 2026-12)
 
@@ -81,6 +87,7 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 ## További irányok (a megbeszélt sorrend után)
 
 - Zsúfolt kereszteződésben egy ritkább irány kamionja sokáig várhat: igazságosabb sorrend (aki régebben vár, előbb menjen).
+  (A bot 9-es térképén is ez látszik: egy túlterhelt gyári rakodó előtti elágazásnál az egyik ág 100+ mp-et vár, aztán magától feloldódik.)
 - A város növekedése függjön az utasoktól is (az árutól, deszkától, áramtól már függ).
 - Új járműtípusok az évek múlásával (a játék 1970-ben indul).
 

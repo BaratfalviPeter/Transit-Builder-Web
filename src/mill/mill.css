@@ -1,0 +1,170 @@
+/* MillView: the inside of a lumber mill (built on factory.css and mine.css). */
+.mlv {
+  background: linear-gradient(#e9b995, #f5dcbc 45%, #cfae95);
+}
+.mlv-card__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+.mlv-card__head button {
+  border: 0;
+  background: none;
+  color: var(--ui-dim);
+  cursor: pointer;
+}
+.mlv-card label {
+  display: block;
+  margin: 11px 0 5px;
+  color: var(--ui-dim);
+}
+.mlv-card .is-bad {
+  color: #ffab8a;
+}
+.mlv-choice {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+.mlv-choice button,
+.mlv-two button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 3px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--ui-bg-2);
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mlv-choice button:hover,
+.mlv-two button:hover {
+  background: var(--ui-bg-3);
+}
+.mlv-choice button.is-on,
+.mlv-two button.is-on {
+  background: var(--ui-accent-bg);
+  border-color: var(--ui-accent);
+}
+.mlv-choice small {
+  color: var(--ui-dim);
+  font-weight: 400;
+}
+.mlv-switch {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  margin-top: 11px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.mlv-switch:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.mlv-switch i {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.mlv-switch i::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.15s;
+}
+.mlv-switch.is-on i {
+  background: #3f9f6b;
+}
+.mlv-switch.is-on i::after {
+  left: 19px;
+}
+.mlv-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 11px;
+}
+.mlv-two .is-axe {
+  background: #b9583a;
+}
+.mlv-two .is-axe:hover {
+  background: #cf6845;
+}
+.fv-main.mlv-red {
+  background: #9c4432;
+}
+.mlv-machine {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.mlv-machine.is-slow {
+  outline: 1px solid #ffa45c;
+}
+.mlv-machine > span {
+  min-width: 0;
+}
+.mlv-machine b {
+  white-space: nowrap;
+}
+.mlv-machine small {
+  display: block;
+  color: var(--ui-dim);
+  font-size: 11px;
+}
+.mlv-machine button {
+  flex: none;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: #3f8f6b;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  cursor: pointer;
+}
+.mlv-machine button:disabled {
+  background: rgba(255, 255, 255, 0.12);
+  opacity: 0.6;
+  cursor: default;
+}
+.mlv-crew {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+}
+.mlv-crew span {
+  padding: 3px 4px 3px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  font-weight: 700;
+}
+.mlv-crew button {
+  margin-left: 5px;
+  width: 20px;
+  border: 0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}

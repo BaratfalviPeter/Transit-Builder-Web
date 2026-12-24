@@ -15,7 +15,7 @@ type Listener = () => void;
 /**
  * Money categories of the books. `income`: deliveries; the rest are costs:
  * building (incl. terraforming), vehicles bought, monthly upkeep of the
- * infrastructure, vehicles' running costs, the miners' wages (mine.ts), loan interest.
+ * infrastructure, vehicles' running costs, the wages in the mines and lumber mills (mine.ts, mill.ts), loan interest.
  */
 export type FinCat = 'income' | 'build' | 'vehicles' | 'upkeep' | 'running' | 'wages' | 'interest';
 

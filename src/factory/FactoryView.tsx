@@ -239,7 +239,8 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   useProductionVersion();
   const floor = prod.floor(anchor);
   const pieces = useSyncExternalStore(floor.subscribe, floor.getPieces);
-  const stage = useMemo(() => new FactoryStage(floor), [floor]);
+  const eco = q.preset === 'eco';
+  const stage = useMemo(() => new FactoryStage(floor, eco), [floor, eco]);
   const [pins] = useState<Pins>(() => new Set());
   const [keys] = useState(() => new Set<string>());
   useFactorySound(floor);
@@ -648,6 +649,8 @@ function Advice({ r, name }: { r: FloorReport; name: (k: MachineKind) => string 
   if (r.state === 'broken') return <p className="fv-tip is-bad">⚠️ {r.why}.</p>;
   if (r.state === 'full') return <p className="fv-tip is-bad">⚠️ Tele a rakodó: küldj érte több járművet.</p>;
   if (r.state === 'noplank') return <p className="fv-tip">💤 Nincs deszka: a sor a következő szállítmányra vár.</p>;
+  // (Nothing has come through yet: nothing to praise.)
+  if (r.state === 'ok' && r.goodsOut < 0.5) return null;
   if (r.state === 'slow')
     return (
       <p className="fv-tip">

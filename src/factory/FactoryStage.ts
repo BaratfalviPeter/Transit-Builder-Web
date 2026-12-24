@@ -220,7 +220,8 @@ export class FactoryStage {
   private goodsWas = -1;
   private level = 0;
 
-  constructor(private readonly floor: FactoryFloor) {
+  /** `light`: for weak machines — smaller shadows, no light from the lamps. */
+  constructor(private readonly floor: FactoryFloor, light = false) {
     const g = hallGeoms(), { root } = this;
     model(g.still, root);
     model(g.lamps, root, false);
@@ -255,14 +256,14 @@ export class FactoryStage {
     const sun = new THREE.DirectionalLight('#ffc98c', 4.4);
     sun.position.copy(SUN).multiplyScalar(30);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.setScalar(light ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 13, bottom: -13, near: 1, far: 70 });
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.03;
     const fill = new THREE.DirectionalLight('#ffdcc0', 0.95);
     fill.position.set(9, 9, 12);
     root.add(sun, fill);
-    for (const [x, y, z] of LAMPS) {
+    for (const [x, y, z] of light ? [] : LAMPS) {
       const l = new THREE.PointLight('#ffb765', 10, 8, 1.7);
       l.position.set(x, y - 0.25, z);
       root.add(l);

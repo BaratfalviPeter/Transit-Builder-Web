@@ -36,7 +36,7 @@ async function factory(page) {
   await enter.click();
   const view = page.locator('.fv');
   check(await view.locator('canvas').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'a gyár belseje megnyílik');
-  await view.getByText('Kész kis sor').click({ timeout: 10_000 }).catch(() => {});
+  await view.getByText('Kész kis sor').click({ timeout: 90_000 });
   check(await view.getByText('Hogy megy a sor?').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'a kész gyártósor lerakható');
   await page.waitForTimeout(8000);
   await page.screenshot({ path: `${out}factory.png` });
@@ -50,6 +50,8 @@ async function play(name, stored) {
   page.on('pageerror', (e) => check(false, `kivétel: ${e.message}`));
   // (Files from other sites, e.g. fonts, may be out of reach: not the game's fault.)
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && check(false, `konzol: ${m.text().slice(0, 300)}`));
+  // (No graphics card here: the lightest graphics.)
+  await page.addInitScript(() => localStorage.setItem('tb.quality', 'eco'));
   if (stored) await page.addInitScript((s) => localStorage.setItem('transit-builder:save', s), stored);
   await page.goto(url);
   await page.locator('canvas').first().waitFor({ timeout: 60_000 });

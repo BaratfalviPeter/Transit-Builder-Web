@@ -257,7 +257,7 @@ export class PlantStage {
       (q) =>
         (kinds.includes(q.kind) && q.x === x + dx && q.z === z + dz) ||
         (!isLine(q.kind) &&
-          (portsOf(q).some((t) => t.kind === want && t.at[0] === x && t.at[1] === z && (t.out ? (t.dir + 2) % 4 : (t.dir + 2) % 4) === r) ||
+          (portsOf(q).some((t) => t.kind === want && t.at[0] === x && t.at[1] === z && (t.dir + 2) % 4 === r) ||
             (q.kind === 'tank' && want === 'steam' && x + dx >= q.x && x + dx < q.x + 2 && z + dz >= q.z && z + dz < q.z + 2))),
     );
   }

@@ -210,7 +210,7 @@ function walls(k: Kit): void {
     }
     k.as('metal', () => k.pipe(COP, [[0, -DIAL_R, 0], [0, -1.35, 0], [0.55, -1.35, 0]], 0.045, 0.12));
   });
-  for (const [x, z, s, i] of [[X1 - 0.55, Z0 + 0.2, 0.55, 4], [X0 + 6.3, Z0 + 0.02, 0.5, 5]] as const) pot(k, x, i === 4 ? 1.0 : 1.0, z - (i === 4 ? 0.18 : 0), s, i);
+  for (const [x, z, s, i] of [[X1 - 0.55, Z0 + 0.2, 0.55, 4], [X0 + 6.3, Z0 + 0.02, 0.5, 5]] as const) pot(k, x, 1, z - (i === 4 ? 0.18 : 0), s, i);
 }
 /** Angle of the gauge's hand for a pressure 0–1. */
 export const dialAt = (p: number): number => 3.93 - p * 4.71;

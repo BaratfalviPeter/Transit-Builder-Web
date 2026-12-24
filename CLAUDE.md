@@ -7,18 +7,20 @@ lépések” részt.
 
 ## A projekt röviden
 Magyar nyelvű, böngészős 3D logisztikai/városépítő játék (Transport
-Tycoon-szerű). Domborzat, utak, sínek, iparágak, állomások, ipari belső nézet
-(futószalagok, gépek), teherautó-járatok, bevétel.
+Tycoon-szerű). Domborzat, utak, autópálya, sínek, iparágak, állomások, raktár, olajlánc,
+kamion- és vonatjáratok, város árammal és kereslettel, szerződések, jelzések; a gyár és a bánya belseje.
 
 - **Stack:** React 18 + React Three Fiber v8 + drei + three r169 + Vite + TypeScript
 - `src/sim/`: tiszta TS szimuláció (megfigyelhető store-ok + `useSyncExternalStore`)
 - `src/render/`: R3F 3D render (modellek, terep, járművek)
-- `src/factory/`: a GYÁR BELSEJE (saját Canvas, sima three.js jelenet)
+- `src/factory/`: a GYÁR BELSEJE (saját Canvas, sima three.js jelenet); `src/mine/`: a BÁNYA BELSEJE (ugyanígy)
 - `src/ui/`: DOM UI — `GameUI.tsx` (felső sáv, panelgombok, alsó eszköztár, oldalpanel:
-  Járatok / Pénzügyek / Dev, súgó, gyorsbillentyűk). A régi SidePanel / Hud megszűnt.
+  Járatok / Pénzügyek / Szerződések / Jelzések / Játék / Dev, súgó, gyorsbillentyűk).
+- `src/audio/`: hangok és zene, kódból
 - `src/dev/`: fejlesztői eszközök (modellszerkesztő, modellnéző, perf mérő)
 - `dev/modelEditorPlugin.ts`: Vite-plugin, a szerkesztő ezen át írja vissza a `.tsx` forrást
-- `ötletek.md`: későbbre félretett ötletek (a felhasználó kérte)
+- `ötletek.md`: későbbre félretett ötletek (a felhasználó kérte), az elején „Hol tartunk” táblázat
+- `README.md`: a játékosnak és a fejlesztőnek (mi van a játékban, vezérlés, felépítés); `docs/model-style.md`: modellek stílusa
 
 ## ⛔ A LEGFONTOSABB SZABÁLY (a felhasználó többször, nyomatékosan kérte)
 **SEHOVA SOHA ne kerüljön „Generated with/by Claude Code” sor, Co-Authored-By vagy Claude-Session sor**:
@@ -34,6 +36,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - **Magyarul** válaszolj.
 - Ezt a `CLAUDE.md`-t **magadtól frissítsd**, amikor jónak látod (új funkció, új
   szabály vagy tény, változott állapot). Nem kell hozzá engedélyt kérni.
+- **A dokumentáció mindig legyen naprakész** (a felhasználó többször kérte): minden lezárt résznél a README, az `ötletek.md` (kész / következik / ötlet)
+  és ez a fájl is, ugyanabban a PR-ben.
 - Fejlesztési ág: `claude/gallant-archimedes-4snxvs`. Ide commitolj és pusholj.
 - **PR-t magadtól nyiss**, ha kész egy rész. A PR leírása **magyarul, vázlatosan**
   (pontokba szedve, nem túl részletesen).
@@ -91,13 +95,13 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Ára: vasútállomás $500, kamionmegálló $300. Vasútállomás peronhossza: `Station.ext` (0–3
   cella mindkét végén → 6/8/10/12), `stationGeom(anchor, side, ext)`; az eszköznél Q váltja,
   +$100 / többletcella; `StationModel ext` nyújtja a peront.
-- **Termelés most FIX** (`FIXED_PRODUCTION`, `production.ts`): bánya SZÉN 0,5/s (az `ore` azonosító
-  maradt, csak a felirat „Szén”), fatelep deszka 0,5/s, olajfúró olaj 0,8/s (2026-11 hangolás: 0,4 volt, a lánc nem térült meg), gyár deszka→áru max. 1/s,
+- **Termelés most FIX** (`FIXED_PRODUCTION`, `production.ts`): bánya SZÉN: NEM fix, a belseje adja, lásd BÁNYA BELSEJE (az `ore` azonosító
+  maradt, csak a felirat „Szén”), fatelep deszka 0,5/s, olajfúró olaj 0,8/s (2026-11 hangolás: 0,4 volt, a lánc nem térült meg), a gyáré a belsejében épített sortól függ (GYÁR BELSEJE),
   erőmű éget max. 4/s. ÁRAM (automatikus, nincs vezeték): az erőmű a készletét egyenletesen égeti
   (`BURN_SPREAD` 30 s), 1 egység/s = `MW_PER_FUEL` 1000 MW, simítva (`POWER_TAU` 20 s) →
   `powerSupply()` / `plantPower()`; a `CityDriver` átadja (`city.setPower`). A város igénye
   `POWER_PER_POP` 0,5 MW/lakos; a havi átlagos ellátottság (`powerSat`) < `POWER_MIN` 0,8 → a 40-es
-  méret fölött nem nő ('nopower'). Egy 5. szintű bánya (1,5/s) kb. 3700 lakosig elég (a felhasználó
+  méret fölött nem nő ('nopower'). Havi 45 szén (1,5/s) kb. 3700 lakosig elég (a felhasználó
   kérte, hogy 4–5000-hez ne legyen elég). Térképenként 3 bánya, 3 erőmű. A megálló bejövő készlete
   `INBOUND_CAPACITY` 300. UI: városkártya ⚡ sor (`formatPower`), az erőmű ikonja fölött MW.
   Csak megállóval rendelkező ipar termel, a legüresebb megállóba (kapacitás 100).
@@ -109,16 +113,29 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   hónapforduló előtt a megállóban váró, később elvitt rakomány elveszett — a felhasználó jelezte, hogy
   így a hosszú körű, de mindent elvivő járatnál sem fejlődött.) Teszt: scratchpad `lvl.ts`. UI: pöttyök az ipari ikon fölött
   (`BuildingIcons` `Level`). Mentve: `ProductionSave.industries`.
-- **GYÁR BELSEJE** (2026-12, a felhasználó a képtervek / videó alapján jóváhagyta; a régi `src/interior/` törölve). NEM KÖTELEZŐ: enélkül a gyár
-  1 deszka → 1 áru, mint eddig; ami a játékos során megy végig, abból 1,5 áru, festve 2 (`BOX_GOODS`). A sor előbb kap deszkát, a gyár a maradékot
-  alakítja át. SZABÁLYOK: `src/sim/factory.ts` (`FactoryFloor`, tiszta TS): 18×12-es csarnok, deszka → `saw` → `assembler` → (`paint`, 3. szint) → `packer` →
+- **BÁNYA BELSEJE** (2026-12, a felhasználó terv és beszélgetés után hagyta jóvá; KÖTELEZŐ: a bánya üresen indul, és csak azt adja, amit bent kiépítenek).
+  SZABÁLYOK: `src/sim/mine.ts` (`MineSim`, tiszta TS): járat (`planDig` / `dig`, az akna magától mélyül hozzá; csak a területenkénti 4 sávban, `lanes`) → bányász /
+  fejtőgép (4. szint) → csille (mozdony: 3.) → kas (`lift`); `report()`: a leggyengébb dönt, `state` ('setup' | 'alarm' | 'flood' | 'nostop' | 'full' | 'work'), `step` az első 4 lépés,
+  `months` = meddig elég. VÉGTELEN lefelé: `groundAt(seed, t)` területenként (10 sor), mindig ugyanazt adja; mentve csak a kiásott / lerakott dolog. A telep kifogy → ami ott dolgozott, a
+  `store`-ba kerül, ingyen lerakható. Víz: `pumpsNeeded` mélység szerint; ❓ üreg (`pocket`): kristály / csont = pénz (`onEvent` → `useContracts.ts` `game.earn`), víz = `alarm`, áll a munka. A mélyben
+  hagyott gép 10 nap után tönkremegy (`repair`). Beomlás NINCS (a felhasználó nem kéri), a kiásott üres rész maradjon KIVILÁGÍTVA. Bérek: `wages()` → `FinCat 'wages'`. `settle(want)` / `settlePrice`: kész
+  berendezés (csak régi mentés használt bányái, bot, tesztek; a játékosnak NINCS egy gombos kiépítés, a felhasználó kivetette). A `FIXED_PRODUCTION[Mine]` csak a `makes` miatt maradt. Jelzések: `mine …` kulcsok az `alerts.ts`-ben. Szén értéke 10 → 13 a költségek miatt.
+  LÁTVÁNY: `ground.ts` (`Digs`: mi van kiásva; `rockOf`: a metszet marching squares-szel, területenként egy darab; `LightMap`: a lámpák fénye egy kis képbe számolva, az anyagok shadere olvassa — nincs pontfény),
+  `models.ts` (modellek), `MineStage.ts` (egyszerre `WINDOW` 3 terület él; egy darab csak akkor épül újra, ha a `sign`-ja változik; `frame()` csak rajzol, a szimulációt nem módosítja), `MineView.tsx` (Canvas, saját
+  kamera, eszközök, kártyák), `mine.css` (`.mnv` előtag — az `.mv` a modellnézőé!), `useMineSound.ts`. ~150 rajzolási hívás. Közös címkék: `src/ui/Pin.tsx`. Az `InteriorStore.open(anchor)` a cella típusa
+  szerint nyitja a gyárat / bányát. Teszt: `tests/mine.test.ts`, a `smoke` is belép.
+- **GYÁR BELSEJE** (2026-12, a felhasználó a képtervek / videó alapján jóváhagyta; a régi `src/interior/` törölve). KÖTELEZŐ (2026-12, a felhasználó
+  kérte), mint a bánya: üresen indul, a deszka enélkül csak gyűlik; NINCS egy gombos kész sor, és ne is legyen („a játékosnak kelljen tényleg összeraknia”). A szalagon KÖTEG megy
+  (`PLANKS_PER_LOAD` 2 deszka) → `BOX_GOODS`: 3 áru, festve 4. Egy sor 16 deszka / hó (egy 2. szintű fatelep 15-öt ad), `DOUBLE` 32, a szalag kb. 70. `report().step` (0–`LINE_STEPS` 4): meddig jut a deszka →
+  a kártya lépései, a kiemelt eszköz, a `line …` jelzés. `STARTER` / `DOUBLE` + `settle(deszka / hó)`: csak régi mentésnek (`ProductionSave.handmade` hiányzik → `furnish`; a játékos saját sora marad), a botnak és
+  a teszteknek (`World` minden gyárba tesz egyet). `heldBack()`: teli rakodónál is számít kínáltnak (különben elhanyagolva is nőne a szintje). SZABÁLYOK: `src/sim/factory.ts` (`FactoryFloor`, tiszta TS): 18×12-es csarnok, deszka → `saw` → `assembler` → (`paint`, 3. szint) → `packer` →
   rakodóasztal (`PORT`); gép 2×3 mező, közte szalag / elosztó. 4. szint: robotok (összeszerelés 1,5×), 5.: targonca (minden gép 1,25×). Bontás teljes
-  visszatérítéssel. `report(planks)`: gépenként max / hó, a szűk keresztmetszet, mi a baj. A termelésben: `ProductionSim.floor(anchor)`, mentve
+  visszatérítéssel. `report(planks)`: gépenként max. deszka / hó, a szűk keresztmetszet, mi a baj. A termelésben: `ProductionSim.floor(anchor)`, mentve
   (`ProductionSave.floors`, nem kötelező mező). LÁTVÁNY: `hall.ts` (csarnok, tető, udvar), `pieces.ts` (gépek, bútor, emberek, járművek, `modelKit`-tel),
   `FactoryStage.ts` (a jelenet: `frame()` rajzolja, amit a szimuláció mutat; áruk, szalagok, por instancolva; a rakodó — robot / munkás → raklap →
   targonca / kézi emelő → teherautó — csak játssza a `shipped` számlálót), `FactoryView.tsx` (Canvas, eszközök, panelek, billentyűk, `GameClock`, mert
   közben a térkép Canvasa áll), `useFactorySound.ts`. Megnyitás: Kijelölés → gyár → „Belépés a gyárba” (`InteriorStore.open`). Szünet / T bent is megy, a térkép
-  többi billentyűje nem. Teszt: `tests/factory.test.ts`, a `smoke` is belép. Még nincs: a többi ipar belseje.
+  többi billentyűje nem. Teszt: `tests/factory.test.ts`, a `smoke` is belép. A többi ipar belseje még nincs (a bányáé kész).
 - Járatok (`transport.ts`): teherautó $1500, 20 egység, sebesség 3. Fizetés:
   egység × érték × (1 + táv/25) × `timeFactor` (MENETIDŐ: várt idő = táv / PAY_SPEED 1,2 + 12 s;
   lassabbnál arányosan kevesebb, min. 0,4). A rakomány betöltési ideje `since` (TransportSim `clock`,
@@ -328,8 +345,11 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - UDVAR + HOLTPONT (2026-12, a bot találta): (1) `yardFits`: a kihajtó mögé / a beálló után hamarabb jöhet a következő (`BAY_MOUTH`, `gone`): havi 4 helyett 6
   beállás / udvar. (2) A kapunál váró kamion elengedi az előtte lévő kereszteződést. (3) `breakDeadlocks`: sorban kapnak elsőbbséget (`passed`), és a kapura
   váró (`atGate`) nem — előtte mindig ugyanaz kapta, örök dugó lett. (4) `stationProblem`: rakodó csak oda, ahol MINDKÉT végéhez férhet út.
-- EGYENSÚLY-BOT: `npm run bot -- <térképek, pl. 3,4,5> [nap] [tőke] [quiet] [nocontracts]` (`scripts/bot.ts`). 2026-12: 6 térképből 6 csőd nélkül, 5 eléri az 5000
-  lakost a 666–709. napon, a 4-es 900 nap alatt 4960-ig jut. Szerződésekkel 1500–12 000 $-ral több marad 900 nap után. Gazdasági / forgalmi változás után futtasd le.
+- EGYENSÚLY-BOT: `npm run bot -- <térképek, pl. 3,4,5> [nap] [tőke] [quiet] [nocontracts]` (`scripts/bot.ts`; a bányákat is kiépíti). 2026-12, a kötelező gyárral és bányával: 6 térképből (3, 4, 5, 7, 9, 11) 6 eléri az 5000
+  lakost a 646–668. napon, 1000 nap alatt csőd és tartós dugó nélkül; bányák $17–38 000, gyártósorok ~$3800. A bot visszavesz a deszkás kamionokból, ha a gyárban > 200 deszka áll (enélkül a hiába járó kamionok eldugítják az
+  udvart, és a 3-as, 4-es térkép csődbe ment: embernél erre a „Nincs hely” jelzés van). Gazdasági / forgalmi változás után futtasd le (térképenként külön folyamatban, párhuzamosan).
+- KAPUNÁL BERAGADT KAMION (2026-12, a bot találta): a rakodó vonala előtt egy hajszállal megálló kamion se nem várt, se nem ment, és örökre lezárta az udvart; most ott állónak számít (`gate - 0.03`, csak ha áll). Külön teszt
+  nincs rá (nem sikerült kis pályán előidézni), a bot 4-es térképe mutatta.
 - Raktár: modell `DepotModel.tsx` (6×6, ipari egység ×2; `DepotDynamic` = lámpák +
   raklapok, a StaticBatch-en KÍVÜL), logika `depot.ts` + `transport.ts`. Megálló
   `kind: 'depot'` + `rot` a `map.stations`-ben (anchor = telek sarka). Lokális sorok:
@@ -619,6 +639,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   ÚJ SZABÁLYHOZ / JAVÍTOTT HIBÁHOZ IDE ÍRJ TESZTET, ne a scratchpadba; és győződj meg róla, hogy a hiba visszarontva tényleg elbukik.
   A leírásokban említett „scratchpad” tesztek ideiglenesek voltak, a fontosakat ezek váltják.
 - `npm run smoke` (build után): a kész játék böngészőben: új játék + mentett játék, telik az idő, panelek, konzolhiba. Képek: `renders/smoke/`.
+- SonarCloud is fut minden PR-en, és elbukik, ha az új kódban megbízhatósági hiba van; a helyét a check annotációi adják
+  (`gh api …/check-runs/<id>/annotations`). Gyakori: `reduce` kezdőérték nélkül, `| 0`.
 - GitHub: `.github/workflows/checks.yml` (típus, teszt, build, smoke) minden PR-en és a kiadás előtt (`deploy-pages.yml` `needs: checks`).
 - MENTÉS FORMÁTUMA: `migrate` + `MIGRATIONS` (`save.ts`): `SAVE_VERSION` emelésekor lépés kell ide + minta a `tests/fixtures`-be (a régi minták
   maradnak). Be nem tölthető mentésről mindig másolat készül (`:broken`).
@@ -720,7 +742,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
 - Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Mergelve (#122): FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
 - Mergelve (#123): ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
-- Nyitott PR (#124): GYÁR BELSEJE + JELZÉSEK + SZERZŐDÉSEK + KIHASZNÁLTSÁG / FORGALOM + dugó-javítások; előtte ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése + raktár-korlátok, ❗ jelzés.
+- Mergelve (#124): GYÁR BELSEJE + JELZÉSEK + SZERZŐDÉSEK + KIHASZNÁLTSÁG / FORGALOM + dugó-javítások; előtte ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése + raktár-korlátok, ❗ jelzés.
+- Nyitott PR: #125 (bánya belseje + forgalmi vonalak + kötelező gyár).
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -746,7 +769,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 ## Következő lépések
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
   játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a
-  GYÁR: KÉSZ egyben (a felhasználó átnézi, véleményt mond) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
+  GYÁR: KÉSZ (tetszett neki), majd a BÁNYA: KÉSZ egyben (a felhasználó átnézi) → utána a többi belső: város, erőmű, finomító, fatelep (az olajfúró, olajdepó, raktár nem kap) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
 - ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
   körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).
@@ -754,9 +777,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   új árulánc (farm → malom → élelmiszergyár → város), az ipari épületek szintenként (1–5) láthatóan bővüljenek a saját telkükön (a rakodó külön marad, mert a játékos választja az oldalát és a számát).
 - A gazdaság hangolása játék közben (díjak, kereslet, növekedési ütem, PAY_SPEED, LEVEL_RATE)
 - Jelzők / vonatok finomítása (a felhasználó jóváhagyta; konkrétumok tőle)
-- Úttípusok: földút + főút + felújítás KÉSZ; autópálya 1–2. rész KÉSZ; később: látványosabb csomópont (rombusz, lóhere)
+- Úttípusok és autópálya KÉSZ (rombusz csomóponttal); később: látványosabb csomópont (pl. lóhere)
 - Ötletek (`ötletek.md`): sokszínű ipar (rakománycsoportok, lépcsőzetes láncok), épületek anyagból,
   sínépítő vonat
 - Döntés a lerakható iparágakról (`ötletek.md`)
-- Később (`ötletek.md`): a bányát a játékos építi fel (lyukból indul), modellenként
-  saját belső tér, többsávos szalagok, hidak, járművek fejlődése az évek során
+- Később (`ötletek.md`): munkások a városból (busz), a kinti modell is mutassa, amit bent építettek, többsávos szalagok,
+  járművek fejlődése az évek során

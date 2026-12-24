@@ -15,6 +15,7 @@ import {
   useTerrainMap,
   useTransport,
   useTransportSnapshot,
+  useInteriorStore,
   type FinCat,
   type MonthBooks,
 } from '../sim';
@@ -27,6 +28,7 @@ const COSTS: Array<[Exclude<FinCat, 'income'>, string]> = [
   ['vehicles', 'Járművek vásárlása'],
   ['upkeep', 'Fenntartás'],
   ['running', 'Járművek üzemeltetése'],
+  ['wages', 'Bányák: bérek, gépek'],
   ['interest', 'Hitelkamat'],
 ];
 
@@ -41,6 +43,7 @@ export function FinancePanel() {
   const upkeepTotal = upkeep.reduce((a, i) => a + i.cost, 0);
   const transport = useTransport();
   const runningTotal = lines.reduce((a, l) => a + runningOf(l, transport.dirtShare(l.id)), 0);
+  const wages = useInteriorStore().production.wages();
   const interest = Math.round((snap.loan * LOAN_RATE) / 12);
   const last = snap.lastMonth;
   const cell = (b: MonthBooks | null, f: (b: MonthBooks) => number, sign: 1 | -1) => {
@@ -113,7 +116,7 @@ export function FinancePanel() {
           </tr>
         </tbody>
       </table>
-      <div className="ui-note">A fenntartás, az üzemeltetés és a kamat a hónap végén vonódik le.</div>
+      <div className="ui-note">A fenntartás, az üzemeltetés és a bérek és a kamat a hónap végén vonódik le.</div>
 
       <div className="fin__head">Havi fix költség (várható)</div>
       <table className="fin__table fin__table--costs">
@@ -132,6 +135,12 @@ export function FinancePanel() {
               <td className="is-minus">{money(-runningTotal)}</td>
             </tr>
           )}
+          {wages > 0 && (
+            <tr>
+              <th>Bányák: bérek, gépek</th>
+              <td className="is-minus">{money(-wages)}</td>
+            </tr>
+          )}
           {interest > 0 && (
             <tr>
               <th>Hitelkamat</th>
@@ -140,7 +149,7 @@ export function FinancePanel() {
           )}
           <tr className="fin__sum">
             <th>Összesen / hó</th>
-            <td className={upkeepTotal + runningTotal + interest > 0 ? 'is-minus' : ''}>{money(-(upkeepTotal + runningTotal + interest))}</td>
+            <td className={upkeepTotal + runningTotal + wages + interest > 0 ? 'is-minus' : ''}>{money(-(upkeepTotal + runningTotal + wages + interest))}</td>
           </tr>
         </tbody>
       </table>

@@ -91,6 +91,44 @@ function play(seed: number, DAYS: number, start: number): string {
   connect(f1, sCity, 'gyár → város');
   const p1 = stop(plant, mines[0]);
   connect(stop(mines[0], plant), p1, 'bánya → erőmű');
+  /** Inside a mine: the easiest seam first, more with its level, new ground when the coal runs low. */
+  let mineSpent = 0;
+  prod.onMine = (e) => {
+    game.earn(e.money);
+    log(e.icon, e.text);
+  };
+  const mineAt = (at: P) => {
+    const m = prod.mine(terrain.getMap(), at), level = prod.industry(at).level, r = m.report();
+    const want = [12, 18, 26, 34, 45][level - 1], low = (r.months ?? 0) < 2;
+    const digging = [...m.galleries.values()].some((g) => g.miner > 0 && g.len < g.goal);
+    if (digging || (r.out >= want * 0.8 && !low)) return;
+    if (r.left - r.digging < 100 && game.getMoney() > S.territoryPrice(m.owned) + 4000) {
+      game.spend(S.territoryPrice(m.owned));
+      mineSpent += S.territoryPrice(m.owned);
+      m.buyTerritory();
+      log('új terület a bányában');
+    }
+    const goal = low ? want + r.out : want, cost = m.settlePrice(goal, level);
+    if (cost > game.getMoney()) return;
+    game.spend(cost);
+    mineSpent += cost;
+    m.settle(goal);
+    if (cost) log('bánya kiépítve', cost, 'bér / hó', m.wages());
+  };
+  mineAt(mines[0]);
+
+  /** Inside a factory: a line for the planks it gets, a bigger one when they pile up. */
+  let lineSpent = 0;
+  const lineAt = (at: P) => {
+    const f = prod.floor(at), want = f.pieces.length && prod.planksAt(terrain.getMap(), at) < 60 ? 0 : f.pieces.length ? 32 : 16;
+    const cost = f.settlePrice(want);
+    if (!want || cost > game.getMoney()) return;
+    if (cost) game.spend(cost);
+    lineSpent += cost;
+    f.settle(want);
+    if (cost) log('gyártósor', cost);
+  };
+  lineAt(factories[0]);
 
   const m2 = mill(mid);
   if (m2) connect(stop(m2, mid), cityStop(m2) ?? sCity, '2. fatelep → város');
@@ -102,6 +140,7 @@ function play(seed: number, DAYS: number, start: number): string {
     else if (expansions === 1 && factories[1]) {
       const f2 = stop(factories[1], mid);
       connect(f2, cityStop(factories[1]) ?? sCity, '2. gyár → város');
+      lineAt(factories[1]);
       const m4 = mill(factories[1]);
       if (m4) connect(stop(m4, factories[1]), f2, '4. fatelep → 2. gyár');
     } else return;
@@ -157,7 +196,7 @@ function play(seed: number, DAYS: number, start: number): string {
     const lineCost: Record<number, number> = {};
     let running = 0;
     for (const l of sim.getSnapshot().lines) running += lineCost[l.id] = S.runningOf(l, sim.dirtShare(l.id));
-    game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0), running, lineCost });
+    game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0), running, wages: prod.wages(), lineCost });
     prod.closeMonth();
     sim.closeMonth();
     board.closeMonth(now, terrain.getMap());
@@ -174,21 +213,31 @@ function play(seed: number, DAYS: number, start: number): string {
     }
     for (const l of lines) {
       const L = sim.getSnapshot().lines.find((x) => x.id === l.id)!;
+      // Planks pile up at a factory: no more trucks for them, and one less when it is nearly full (they would only stand in its yard).
+      const pile = factories.some((f) => String(f) === String(l.to.anchor)) ? prod.planksAt(terrain.getMap(), l.to.anchor) : 0;
+      if (pile > 200 && L.vehicles > 1) sim.setVehicles(l.id, L.vehicles - 1);
+      if (pile > 100) continue;
       if (prod.stationTotal(l.from.id) >= 40 && L.vehicles < 10 && (S.lineUse(sim.lineStats(l.id).last ?? sim.lineStats(l.id).month)?.held ?? 0) < 0.25 && game.getMoney() > 6000 && pay(S.TRUCK_PRICE, 'vehicles')) sim.setVehicles(l.id, L.vehicles + 1);
     }
     if (!mine2 && c.growth === 'nopower' && game.getMoney() > 10000) {
       mine2 = true;
       connect(stop(mines[1], plant), p1, '2. bánya → erőmű');
+      mineAt(mines[1]);
     }
+    for (const { anchor } of prod.mineList()) mineAt(anchor);
+    lineAt(factories[0]);
+    if (expansions > 1) lineAt(factories[1]);
     if ((c.growth === 'stalled' || c.population > 2500) && day - lastExp > 120 && game.getMoney() > 12000) expand();
     if (!quiet && Math.round(day / 30) % 4 === 0) {
       const sat = Object.fromEntries(Object.entries(c.satisfaction ?? {}).map(([k, v]) => [k, Math.round(v * 100)]));
       log('pénz', Math.round(game.getMoney()), 'lakos', c.population, c.growth, JSON.stringify(sat), 'kamionok', sim.getSnapshot().lines.map((l) => l.vehicles).join(), 'bevétel', books.cat.income, 'költség', Math.round(books.cat.upkeep + books.cat.running));
+      const f = prod.floor(factories[0]), r = f.report(prod.planksAt(terrain.getMap(), factories[0]));
+      log('gyár: szint', prod.industry(factories[0]).level, r.state, 'deszka vár', Math.round(prod.planksAt(terrain.getMap(), factories[0])), 'áru vár', f1 ? prod.stationTotal(f1.id) : 0, 'be / ki havonta', Math.round(r.planksIn), Math.round(r.goodsOut), 'bírja', Math.round(r.slow ? r.cap[r.slow] : 0), 'fatelepek szintje', [...used].map((m) => prod.industry(m.split(',').map(Number) as P).level).join());
       log('kihasználtság', sim.getSnapshot().lines.map((l) => { const u = S.lineUse(sim.lineStats(l.id).last ?? sim.lineStats(l.id).month); return u ? `${l.id}: ${[u.load, u.loaded, u.wait, u.held].map((v) => Math.round(v * 100)).join('/')}` : `${l.id}: –`; }).join('  '));
     }
   }
   const s = board.getSnapshot();
-  return `${seed}. térkép: ${S.GOAL_POPULATION} lakos a(z) ${reached}. napon · a végén ${city.getSnapshot().population} lakos, $${Math.round(game.getMoney())}, legkevesebb $${Math.round(low)}, ${game.getSnapshot().bankrupt ? `CSŐD a(z) ${day}. napon` : 'nincs csőd'}${jam >= 0 ? `, BEDUGULVA a(z) ${jam}. naptól` : ''} · szerződés ${s.filled} kész / ${s.failed} lejárt, $${bonus} · jelzés ${[...told.values()].reduce((a, b) => a + b, 0)}`;
+  return `${seed}. térkép: ${S.GOAL_POPULATION} lakos a(z) ${reached}. napon · a végén ${city.getSnapshot().population} lakos, $${Math.round(game.getMoney())}, legkevesebb $${Math.round(low)}, ${game.getSnapshot().bankrupt ? `CSŐD a(z) ${day}. napon` : 'nincs csőd'}${jam >= 0 ? `, BEDUGULVA a(z) ${jam}. naptól` : ''} · szerződés ${s.filled} kész / ${s.failed} lejárt, $${bonus} · bányák $${mineSpent} · gyártósor $${lineSpent} · jelzés ${[...told.values()].reduce((a, b) => a + b, 0)}`;
 }
 
 for (const s of seeds.split(',')) console.log(play(Number(s), Number(days), Number(money)));

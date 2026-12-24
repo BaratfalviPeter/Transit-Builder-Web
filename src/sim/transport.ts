@@ -77,6 +77,7 @@ import {
 } from './depot';
 import { hasYard, YARD_BAYS, yardLot } from './truckYard';
 import { GATE_ZONE, STUB, isOilLot, isRefinery, lotAccepts, lotProduct, oilBayPath, oilCenter, oilLayout, oilStub, oilWorldToDesign } from './oilDepot';
+import { PLANKS_PER_LOAD } from './factory';
 import { FIXED_PRODUCTION, type ProductionSim } from './production';
 
 /** Pays a delivery (to the game's money), booked to the line that made it. */
@@ -1312,7 +1313,9 @@ export class TransportSim {
         // bay and its way in.
         const yardStop = isDepot(here) || isOilLot(here) || hasYard(here);
         const gate = yardStop && !t.depot ? t.lane.length - this.gateHold(t, map) : Infinity;
-        if (t.s >= gate) {
+        // (One halted a hair before the line is at it, too: with somebody right
+        // ahead it doesn't creep on, and would stand there for ever unseen.)
+        if (t.s >= gate || (t.v < 1e-6 && t.s >= gate - 0.03)) {
           const bay = this.pickBay(here, t);
           if (bay < 0) {
             // (It may have reserved the junction ahead when there still was a
@@ -2430,7 +2433,7 @@ export class TransportSim {
     });
     if (!brings) return false;
     for (const s of byId.values())
-      if (s.anchor[0] === here.anchor[0] && s.anchor[1] === here.anchor[1] && (prod.inboundStock(s.id)[input] ?? 0) >= 1) return false;
+      if (s.anchor[0] === here.anchor[0] && s.anchor[1] === here.anchor[1] && (prod.inboundStock(s.id)[input] ?? 0) >= (input === 'plank' ? PLANKS_PER_LOAD : 1)) return false;
     return ![...this.trucks, ...this.trains].some((q) => q.lineId === line.id && (q.cargo[input] ?? 0) > 0);
   }
 

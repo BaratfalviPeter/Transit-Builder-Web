@@ -5,17 +5,18 @@
  * What is built and how it runs: sim/factory.ts.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as Orbit } from 'three-stdlib';
 import {
+  CellType,
   MACHINES,
   MAX_INDUSTRY_LEVEL,
   PIECES,
   PORT,
-  STARTER,
+  LINE_STEPS,
   STATION_CAPACITY,
   cornerFor,
   costOf,
@@ -40,6 +41,7 @@ import {
 import { play } from '../audio/engine';
 import { GameClock } from '../render/GameCanvas';
 import { FrameLimiter, useQuality } from '../render/quality';
+import { Pin, placePins, type Pins } from '../ui/Pin';
 import { BAY_AT, FactoryStage, PLANKS_AT, labelOver, pieceOn, tileAt, worldAt } from './FactoryStage';
 import { T } from './hall';
 import { useFactorySound } from './useFactorySound';
@@ -55,27 +57,11 @@ const OPENING = 1.9;
 
 export function FactoryView() {
   const { open } = useInteriorSnapshot();
-  return open ? <Hall key={open.join()} anchor={open} /> : null;
+  const map = useTerrainStore().getMap();
+  return open && map.cells[open[0]][open[1]] === CellType.Factory ? <Hall key={open.join()} anchor={open} /> : null;
 }
 
 // ---------------------------------------------------------------- 3D
-
-/** Labels pinned over places of the hall. */
-type Pins = Set<{ el: HTMLElement; at: THREE.Vector3 }>;
-function Pin({ pins, at, children, className = '' }: { pins: Pins; at: THREE.Vector3; children: ReactNode; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    const pin = { el: ref.current, at };
-    pins.add(pin);
-    return () => void pins.delete(pin);
-  }, [pins, at]);
-  return (
-    <div ref={ref} className={`fv-pin ${className}`}>
-      {children}
-    </div>
-  );
-}
 
 interface SceneProps {
   stage: FactoryStage;
@@ -148,11 +134,7 @@ function Scene({ stage, anchor, pins, keys, building, seek, onTile }: SceneProps
       camera.position.add(c.target.clone().sub(was));
     }
     camera.updateMatrixWorld();
-    for (const { el, at } of pins) {
-      const p = at.clone().project(camera);
-      el.style.transform = `translate(-50%, -100%) translate(${((p.x + 1) / 2) * size.width}px, ${((1 - p.y) / 2) * size.height}px)`;
-      el.style.opacity = u < 1 ? '0' : '1';
-    }
+    placePins(pins, camera, size, u >= 1);
   });
 
   // Pointer → tile of the floor.
@@ -428,7 +410,9 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
     };
   }, [keys]);
 
-  const starterCost = costOf(STARTER);
+  /** What the line needs next (while it isn't complete): the tool to take. */
+  const due = LINE[report.step];
+  const next: Tool = report.step >= LINE_STEPS ? null : due && !report.count[due] ? due : 'belt';
   const spot = report.spot ? `${report.spot.join()}` : '';
   const spotAt = useMemo(() => {
     const [x, z] = spot.split(',').map(Number);
@@ -494,7 +478,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
         ← Vissza a térképre
       </button>
 
-      <Report report={report} level={level} hasStops={stops.length > 0} starter={pieces.length ? null : starterCost} poor={!game.canAfford(starterCost)} onStarter={() => apply(floor.with(STARTER))} />
+      <Report report={report} level={level} hasStops={stops.length > 0} />
 
       <div className="fv-bottom">
         <div className={`fv-hint${draft?.why ? ' is-bad' : ''}`}>{hint}</div>
@@ -502,7 +486,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
           {TOOLS.map((k, i) => {
             const d = PIECES[k], locked = level < (d.level ?? 1);
             return (
-              <button key={k} type="button" className={`fv-tool${tool === k ? ' is-on' : ''}`} disabled={locked} onClick={() => pick(k)} title={`${d.label} (${i + 1}): ${d.hint}`}>
+              <button key={k} type="button" className={`fv-tool${tool === k ? ' is-on' : next === k ? ' is-next' : ''}`} disabled={locked} onClick={() => pick(k)} title={`${d.label} (${i + 1}): ${d.hint}`}>
                 <span className="fv-tool__icon">{d.icon}</span>
                 <span>{SHORT[k] ?? d.label}</span>
                 <span className="fv-tool__cost">{locked ? `${d.level}. szinttől` : `$${d.cost}`}</span>
@@ -533,7 +517,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   );
 }
 
-const CAMERA_KEYS: Record<string, 'up' | 'down' | 'left' | 'right'> = {
+export const CAMERA_KEYS: Record<string, 'up' | 'down' | 'left' | 'right'> = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
 };
 
@@ -550,7 +534,7 @@ function PieceCard({ pins, at, floor, piece, onTurn, onRemove }: { pins: Pins; a
       </b>
       {m && isMachine(piece.kind) && (
         <small>
-          {STATE[m.state]} · az idő {Math.round(m.busy * 100)}%-ában · max. {Math.round(floor.rateOf(piece.kind))} / hó
+          {STATE[m.state]} · az idő {Math.round(m.busy * 100)}%-ában · max. {Math.round(floor.rateOf(piece.kind))} deszka / hó
         </small>
       )}
       {!m && <small>{d.hint}</small>}
@@ -566,13 +550,20 @@ function PieceCard({ pins, at, floor, piece, onTurn, onRemove }: { pins: Pins; a
   );
 }
 
+const LINE: ReadonlyArray<MachineKind | undefined> = ['saw', 'assembler', 'packer'];
+const STEPS = [
+  ['Fűrész', 'Tegyél le egy 🪚 fűrészt, és vezesd bele ➡️ szalaggal a deszkát (a hátsó falnál érkezik).'],
+  ['Összeszerelő', 'A fűrész után jöjjön a 🦾 összeszerelő: az alkatrészből széket rak össze.'],
+  ['Csomagoló', 'A széket vezesd a 📦 csomagolóba.'],
+  ['Rakodó', 'A dobozokat vidd szalaggal a 🚚 rakodó görgős asztaláig (a teherautónál).'],
+] as const;
 const PERKS = [
   [3, '🎨 festőkabin'],
   [4, '🤖 robotok (az összeszerelés 1,5×)'],
   [5, '🚜 targonca (minden gép +25%)'],
 ] as const;
 
-function Report({ report: r, level, hasStops, starter, poor, onStarter }: { report: FloorReport; level: number; hasStops: boolean; starter: number | null; poor: boolean; onStarter: () => void }) {
+function Report({ report: r, level, hasStops }: { report: FloorReport; level: number; hasStops: boolean }) {
   const [open, setOpen] = useState(true);
   const name = (k: MachineKind) => `${PIECES[k].icon} ${PIECES[k].label}`;
   const kinds = (Object.keys(MACHINES) as MachineKind[]).filter((k) => r.count[k] > 0);
@@ -581,26 +572,22 @@ function Report({ report: r, level, hasStops, starter, poor, onStarter }: { repo
   return (
     <div className={`ui-card fv-report${open ? '' : ' is-shut'}`}>
       <button type="button" className="fv-report__head" onClick={() => setOpen(!open)} title={open ? 'Összecsukás' : 'Kinyitás'}>
-        <b>{r.state === 'empty' ? 'Építs saját gyártósort!' : 'Hogy megy a sor?'}</b>
+        <b>{r.step < LINE_STEPS ? 'Rakd össze a gyártósort!' : 'Hogy megy a sor?'}</b>
         <span>{open ? '▾' : '▸'}</span>
       </button>
       {open && (
         <>
-          {r.state === 'empty' ? (
+          {r.step < LINE_STEPS ? (
             <>
-              <p>
-                <b>🟫 deszka → 🪚 → 🦾 → 📦 → 🚚</b>
-              </p>
-              <p>
-                A gyár enélkül is működik: 1 deszkából 1 árut ad. Ami viszont a te sorodon megy végig, abból <b>1,5 áru</b> lesz, festve <b>2</b>. Kösd össze a gépeket szalaggal, a végén a doboz
-                menjen a rakodóhoz.
-              </p>
-              {starter !== null && (
-                <button type="button" className="fv-main" disabled={poor} onClick={onStarter}>
-                  ✨ Kész kis sor lerakása · ${starter}
-                </button>
-              )}
-              <p className="fv-dim">Utána kedvedre bővítheted. Vagy kezdd üresen, a lenti eszközökkel.</p>
+              <p className="fv-dim">Amíg a deszka nem jut végig a soron, a gyár nem termel.</p>
+              <ol className="fv-steps">
+                {STEPS.map(([name, text], i) => (
+                  <li key={name} className={i < r.step ? 'is-done' : i === r.step ? 'is-now' : ''}>
+                    {i < r.step ? '✅' : `${i + 1}.`} {i === r.step ? text : name}
+                  </li>
+                ))}
+              </ol>
+              <p className="fv-dim">2 deszkából 3 áru lesz, festve 4. A gépet Q-val forgathatod: a nyíl mutatja, merre adja ki.</p>
             </>
           ) : (
             <>
@@ -610,7 +597,7 @@ function Report({ report: r, level, hasStops, starter, poor, onStarter }: { repo
                     {name(k)}
                     {r.count[k] > 1 && <i> ×{r.count[k]}</i>}
                   </span>
-                  <b>{Math.round(r.cap[k])} / hó</b>
+                  <b>{Math.round(r.cap[k])} deszka / hó</b>
                   <div>
                     <i style={{ width: `${(r.cap[k] / top) * 100}%` }} className={r.slow === k ? 'is-slow' : ''} />
                   </div>
@@ -620,12 +607,9 @@ function Report({ report: r, level, hasStops, starter, poor, onStarter }: { repo
                 {r.goodsOut < 0.5 ? (
                   <span className="fv-dim">Még nem ért a végére semmi.</span>
                 ) : (
-                  <>
-                    <span>
-                      🟫 {r.planksIn.toFixed(0)} → 📦 {r.goodsOut.toFixed(0)} áru / hó
-                    </span>
-                    <b title="Ennyivel több, mint amennyit a gyár a sorod nélkül adna">+{r.extra.toFixed(0)} áru</b>
-                  </>
+                  <span>
+                    🟫 {r.planksIn.toFixed(0)} deszka → 📦 {r.goodsOut.toFixed(0)} áru / hó
+                  </span>
                 )}
               </div>
               <Advice r={r} name={name} />

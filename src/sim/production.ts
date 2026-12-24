@@ -3,6 +3,7 @@
  *
  *   - every industry with a stop runs on FIXED production (see
  *     FIXED_PRODUCTION below), scaled by its level;
+ *   - a mine gives what the player has built inside it (mine.ts), nothing else;
  *   - a factory may also have its own line inside (factory.ts), which gets
  *     more goods out of the planks it takes;
  *   - the stock of the stops, depots, refineries and power plants.
@@ -12,7 +13,8 @@
  */
 
 import { stopGivesOut, stopShare, type Station } from './stations';
-import { FactoryFloor, type FloorHost, type FloorSave } from './factory';
+import { FactoryFloor, PLANKS_PER_LOAD, type FloorHost, type FloorSave } from './factory';
+import { MineSim, type MineEvent, type MineSave } from './mine';
 import { DEPOT_CAPACITY } from './depot';
 import { pipedDepots, rigAnchor, rigShore } from './pipes';
 import { REFINERY_RATE, isRefinery, oilCenter } from './oilDepot';
@@ -29,16 +31,18 @@ const REFINE_RATE_TAU = 20;
 /**
  * Production, per game second:
  *   - `makes`: an extractor puts `rate` units of its product into its stops;
- *   - `turns`: a processor turns up to `rate` delivered units into its product;
+ *   - `turns`: a processor turns delivered units into its product (as fast as its line inside does);
  *   - `burns`: a consumer uses up to `rate` delivered units.
  * Only industries with at least one stop produce (nobody would pick it up).
  */
 export const FIXED_PRODUCTION: Partial<
   Record<CellType, { makes?: Item; turns?: { from: Item; to: Item }; burns?: boolean; rate: number }>
 > = {
+  // (Its rate comes from inside: mine.ts. This is only what mines of old saves gave.)
   [CellType.Mine]: { makes: 'ore', rate: 0.5 },
   [CellType.LumberMill]: { makes: 'plank', rate: 0.5 },
   [CellType.OilRig]: { makes: 'oil', rate: 0.8 },
+  // (What it makes, and how fast, comes from its line: factory.ts.)
   [CellType.Factory]: { turns: { from: 'plank', to: 'goods' }, rate: 1 },
   [CellType.PowerPlant]: { burns: true, rate: 4 },
 };
@@ -98,6 +102,10 @@ export interface ProductionSave {
   power?: Record<string, number>;
   /** The insides of the factories (factory.ts), by anchor. */
   floors?: Record<string, FloorSave>;
+  /** The factories only give what their line makes. (Not in saves from before that: see `importState`.) */
+  handmade?: true;
+  /** The insides of the mines (mine.ts), by anchor. (Not in saves from before them: see `importState`.) */
+  mines?: Record<string, MineSave>;
 }
 
 type Listener = () => void;
@@ -122,6 +130,14 @@ export class ProductionSim {
   private taken = new Map<string, number>();
   /** Factory (anchor key) → its hall. */
   private floors = new Map<string, FactoryFloor>();
+  /** Mine (anchor key) → its inside. */
+  private mines = new Map<string, MineSim>();
+  /** An old save, whose mines worked by themselves: the ones in use get a ready inside. */
+  private oldMines = false;
+  /** The same with the factories, which made goods without a line. */
+  private oldFloors = false;
+  /** Told what happens in the mines (finds are money: useContracts.ts books it). */
+  onMine: ((e: MineEvent, anchor: [number, number]) => void) | null = null;
   /** Power plant (anchor key) → its output now (MW, smoothed). */
   private power = new Map<string, number>();
   /** Output handed to each stop so far (for the shares between them). */
@@ -143,6 +159,9 @@ export class ProductionSim {
       power: Object.fromEntries(this.power),
       industries: Object.fromEntries([...this.industries].map(([k, v]) => [k, { ...v }])),
       floors: Object.fromEntries([...this.floors].filter(([, f]) => f.pieces.length).map(([k, f]) => [k, f.exportState()])),
+      // (An old save not run yet stays an old save.)
+      ...(this.oldFloors ? {} : { handmade: true as const }),
+      ...(this.oldMines ? {} : { mines: Object.fromEntries([...this.mines].filter(([, m]) => !m.empty).map(([k, m]) => [k, m.exportState()])) }),
     };
   }
 
@@ -160,6 +179,9 @@ export class ProductionSim {
     this.offered.clear();
     this.taken.clear();
     this.floors = new Map(Object.entries(s?.floors ?? {}).map(([k, v]) => [k, FactoryFloor.from(v)]));
+    this.mines = new Map(Object.entries(s?.mines ?? {}).map(([k, v]) => [k, this.watched(k, MineSim.from(v))]));
+    this.oldMines = !!s && !s.mines;
+    this.oldFloors = !!s && !s.handmade;
     this.version++;
     for (const l of this.listeners) l();
   }
@@ -170,6 +192,29 @@ export class ProductionSim {
     let f = this.floors.get(key);
     if (!f) this.floors.set(key, (f = new FactoryFloor()));
     return f;
+  }
+
+  /** The inside of the mine at `anchor` (an empty one the first time); its ground is the map's. */
+  mine(map: TerrainMap, anchor: readonly [number, number]): MineSim {
+    const key = `${anchor[0]},${anchor[1]}`;
+    let m = this.mines.get(key);
+    if (!m) this.mines.set(key, (m = this.watched(key, new MineSim((map.seed ^ Math.imul(anchor[0] * 131 + anchor[1], 2654435761)) >>> 0))));
+    m.setLevel(this.industry(anchor).level);
+    return m;
+  }
+  private watched(key: string, m: MineSim): MineSim {
+    m.onEvent = (e) => this.onMine?.(e, key.split(',').map(Number) as [number, number]);
+    return m;
+  }
+  /** All the mines with something in them. */
+  mineList(): Array<{ anchor: [number, number]; mine: MineSim }> {
+    return [...this.mines].filter(([, m]) => !m.empty).map(([k, mine]) => ({ anchor: k.split(',').map(Number) as [number, number], mine }));
+  }
+  /** The wages of all the mines, a month. */
+  wages(): number {
+    let n = 0;
+    for (const m of this.mines.values()) n += m.wages();
+    return n;
   }
 
   /** Advance everything by `dt` game seconds. */
@@ -429,6 +474,33 @@ export class ProductionSim {
     return { run: Math.min(1, r.run), rate: r.rate, idle: full ? 'full' : (this.inbound.get(id)?.oil ?? 0) < 1 && r.run < 0.05 ? 'nooil' : null };
   }
 
+  /**
+   * A mine: what its inside brings up goes to its stops. `offered` counts what
+   * it could give, also while the stops are full (nobody takes it: the level).
+   */
+  private tickMine(key: string, mine: MineSim, stops: Station[], dt: number): void {
+    for (const st of stops) this.stopIndustry.set(st.id, key);
+    const outs = stops.filter(stopGivesOut);
+    const units = mine.tick(dt, this.industries.get(key)?.level ?? START_LEVEL, outs.length > 0, this.roomIn(outs) >= 1);
+    if (outs.length) this.offered.set(key, (this.offered.get(key) ?? 0) + mine.pace() * dt);
+    for (let i = 0; i < units; i++) if (!this.putOut(outs, 'ore')) break;
+  }
+
+  /** Mines and factories of an old save, in use: a ready inside that gives about what they gave (a factory the player built in keeps their line). */
+  private furnish(map: TerrainMap, used: ReadonlyMap<string, Station[]>): void {
+    for (const [, [st]] of used) {
+      const type = map.cells[st.anchor[0]][st.anchor[1]], level = this.industry(st.anchor).level;
+      if (type === CellType.Mine && this.oldMines) this.mine(map, st.anchor).settle(0.5 * LEVEL_RATE[level - 1] * 30, true);
+      else if (type === CellType.Factory && this.oldFloors && !this.floor(st.anchor).pieces.length) this.floor(st.anchor).settle(LEVEL_RATE[level - 1] * 30);
+    }
+    this.oldMines = this.oldFloors = false;
+  }
+
+  private roomIn(outs: readonly Station[]): number {
+    const anyShare = outs.some((st) => stopShare(st) > 0);
+    return outs.reduce((a, st) => a + (anyShare && stopShare(st) <= 0 ? 0 : Math.max(0, STATION_CAPACITY - this.stationTotal(st.id))), 0);
+  }
+
   private tickFixed(map: TerrainMap, dt: number): void {
     this.tickPipes(map, dt);
     this.tickRefineries(map, dt);
@@ -439,16 +511,18 @@ export class ProductionSim {
       if (list) list.push(st);
       else byIndustry.set(key, [st]);
     }
+    if (this.oldMines || this.oldFloors) this.furnish(map, byIndustry);
+    for (const [key, mine] of this.mines) this.tickMine(key, mine, byIndustry.get(key) ?? [], dt);
     // A plant that lost its stops makes nothing.
     for (const key of this.power.keys()) if (!byIndustry.has(key)) this.power.delete(key);
     for (const [key, stops] of byIndustry) {
       const [ax, az] = stops[0].anchor;
       const p = FIXED_PRODUCTION[map.cells[ax][az]];
-      if (!p) continue;
+      if (!p || map.cells[ax][az] === CellType.Mine) continue;
       for (const st of stops) this.stopIndustry.set(st.id, key);
       const level = this.industries.get(key)?.level ?? START_LEVEL;
       const budget = (this.carry.get(key) ?? 0) + p.rate * LEVEL_RATE[level - 1] * dt;
-      let units = Math.floor(budget);
+      const units = Math.floor(budget);
       this.carry.set(key, budget - units);
       // Processors / consumers first use up what was delivered.
       if (p.burns) {
@@ -467,33 +541,17 @@ export class ProductionSim {
         this.power.set(key, was + (mw - was) * (1 - Math.exp(-dt / POWER_TAU)));
         continue;
       }
-      // A factory's own line (factory.ts) takes its planks first, and gives more goods for them.
       const outs = stops.filter(stopGivesOut);
-      const floor = p.turns ? this.floors.get(key) : undefined;
-      let keep = 0;
-      if (floor) {
-        floor.tick(dt, this.hostOf(key, stops, outs), level);
-        keep = floor.reserve();
-      }
+      // A factory gives what comes off its line (factory.ts); a full bay counts as goods nobody took.
       if (p.turns) {
-        // (What the line will need soon stays for it.)
-        let used = 0, free = -keep;
-        for (const st of stops) free += this.inbound.get(st.id)?.[p.turns.from] ?? 0;
-        units = Math.min(units, Math.max(0, Math.floor(free)));
-        for (const st of stops) {
-          const inb = this.inbound.get(st.id);
-          if (!inb) continue;
-          for (const item of Object.keys(inb) as Item[]) {
-            if (p.turns && item !== p.turns.from) continue;
-            const k = Math.min(units - used, inb[item] ?? 0);
-            inb[item] = (inb[item] ?? 0) - k;
-            used += k;
-          }
-        }
-        units = used;
+        const floor = this.floors.get(key);
+        if (!floor) continue;
+        floor.tick(dt, this.hostOf(key, stops, outs), level);
+        this.offered.set(key, (this.offered.get(key) ?? 0) + (outs.length ? floor.heldBack() * dt : 0));
+        continue;
       }
       // Output goes to the emptiest stop that has room.
-      const item = p.makes ?? p.turns?.to;
+      const item = p.makes;
       if (item && units > 0) this.offered.set(key, (this.offered.get(key) ?? 0) + units);
       // Split between the stops that take output, by their shares (a stop
       // with room, furthest behind its share, gets the next unit).
@@ -526,19 +584,19 @@ export class ProductionSim {
   /** The factory as its hall sees it: planks from its stops, goods into them. */
   private hostOf(key: string, stops: Station[], outs: Station[]): FloorHost {
     return {
-      plank: () => {
+      load: () => {
+        let need = PLANKS_PER_LOAD;
+        if (stops.reduce((a, st) => a + (this.inbound.get(st.id)?.plank ?? 0), 0) < need) return false;
         for (const st of stops) {
           const inb = this.inbound.get(st.id);
-          if (!inb || (inb.plank ?? 0) < 1) continue;
-          inb.plank = (inb.plank ?? 0) - 1;
-          return true;
+          const k = Math.min(need, inb?.plank ?? 0);
+          if (!inb || k <= 0) continue;
+          inb.plank = (inb.plank ?? 0) - k;
+          need -= k;
         }
-        return false;
+        return true;
       },
-      room: () => {
-        const anyShare = outs.some((st) => stopShare(st) > 0);
-        return outs.reduce((a, st) => a + (anyShare && stopShare(st) <= 0 ? 0 : Math.max(0, STATION_CAPACITY - this.stationTotal(st.id))), 0);
-      },
+      room: () => this.roomIn(outs),
       goods: (n) => {
         for (let i = 0; i < n; i++) if (!this.putOut(outs, 'goods')) break;
         this.offered.set(key, (this.offered.get(key) ?? 0) + n);

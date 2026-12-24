@@ -56,7 +56,10 @@ export class World {
   private step = 0;
   private last = new Map<string, Pt>();
 
-  constructor(readonly store: TerrainStore) {}
+  /** (Its factories have a line inside, so that there are goods to carry.) */
+  constructor(readonly store: TerrainStore) {
+    store.getMap().cells.forEach((r, x) => r.forEach((c, z) => c === CellType.Factory && this.prod.floor([x, z]).settle(32)));
+  }
 
   /** Everything the industries' stops and the vehicles hold of `item`. */
   total(item: Item): number {

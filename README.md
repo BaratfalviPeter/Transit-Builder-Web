@@ -16,7 +16,7 @@ npm run build        # típusellenőrzés + éles build (dist/)
 npm run preview      # a kész build kiszolgálása
 
 npm run typecheck    # típusellenőrzés (játék + tesztek)
-npm test             # a szimuláció tesztjei (~20 mp)
+npm test             # a szimuláció tesztjei (~35 mp)
 npm run test:watch   # ugyanez, mentéskor újrafut
 npm run smoke        # a kész buildet böngészőben is elindítja (előtte: npm run build)
 npm run bot -- 3,4,5 # automata játékos: végigjátssza a megadott térképeket (egyensúly, dugók)
@@ -24,6 +24,17 @@ npm run bot -- 3,4,5 # automata játékos: végigjátssza a megadott térképeke
 
 A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egyszer:
 `npx playwright install chromium`.
+
+## Első lépések a játékban
+
+A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemutató ablak és feladatlista segít (a Súgóból, H, újra előhozható).
+
+1. **Rakodó** (4) egy fatelep és egy gyár oldalára, köztük **út** (1). A rakodó mindkét végéhez kell út.
+2. **Járat** (J): kattints sorban a két megállóra, és vegyél rá kamiont.
+3. **Gyár:** kijelölés → „Belépés a gyárba”, és rakd össze a gyártósort (lépésről lépésre segít): enélkül nem termel.
+4. Újabb rakodó a gyár másik oldalára és a városhoz, és egy járat, ami az árut a városba viszi.
+5. **Bánya:** kijelölés → „Belépés a bányába”, építsd ki, majd vidd a szenet az erőműbe. Ettől lesz áram.
+6. Figyeld a pénzt (P) és a jelzéseket (🔔), és bővíts, ahol sok áru vár.
 
 ## Mi van a játékban?
 
@@ -37,20 +48,40 @@ A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egysz
 | Olajfúró | olaj, csővezetéken | Olajdepó → Finomító |
 | Finomító | benzin (olajból) | Város (gyorsabban nő tőle) |
 
-- Egy ipar csak akkor termel, ha van megállója, és abban van hely.
+- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát és a gyárat előbb belül is ki kell építeni.
+- Egy térképen több is van a legtöbb iparból; a helyüket a térkép adja, te a szállítást építed.
 - **Szintek (1–5):** ha elviszed, amit termel, fejlődik; ha nem, visszaesik.
 - Szállításkor a **mennyiség, a távolság és a menetidő** számít: a lassú út kevesebbet ér.
 
+### A bánya belseje
+
+- Kijelölés → bányára kattintva **„Belépés a bányába”**. A bánya **üresen indul, és csak azt adja, amit bent kiépítesz**: járat a szénig → bányász → csille → kas.
+- A leggyengébb láncszem dönt (fejtés, csillék, kas); a kártya mutatja, melyik az.
+- **A telepek elfogynak** (kiírja, mennyi szén van még, és kb. hány hónapra elég; 🔔 előre szól). Lefelé nincs vége: területenként lehet tovább venni, a föld véletlenszerű.
+- Amit egyszer megvettél, az a raktárba kerül, és **ingyen újra lerakható**.
+- **Víz és kockázat:** mélyebben több szivattyú kell. Az ismeretlen üregben (❓) kristály, őslény, víz vagy semmi lehet; a próbafúrás megmondja az esélyeket. Vízbetöréskor áll a munka, amíg ki nem szivattyúzzák.
+- Távoli járatba szellőző kell. A bányászok havi bért kapnak, a gépek is havonta kerülnek pénzbe; a pihenő 10%-kal gyorsítja a munkát. Szinttel nyílik a mozdony (3), a fejtőgép (4) és a tapasztalt csapat (5).
+- Kész berendezés nincs, minden bányát neked kell kiépítened. Csak régi mentésben kapnak ilyet a már használt bányák.
+
 ### A gyár belseje
 
-- Kijelölés → gyárra kattintva **„Belépés a gyárba”**: saját gyártósort építhetsz szalagokból és gépekből (fűrész → összeszerelő → festőkabin → csomagoló → rakodó).
-- **Nem kötelező:** enélkül 1 deszkából 1 áru lesz; ami a te sorodon megy végig, abból 1,5, festve 2.
+- Kijelölés → gyárra kattintva **„Belépés a gyárba”**. A gyár **üresen indul, és csak azt adja, ami a te gyártósorodon végigmegy**: fűrész → összeszerelő → csomagoló → rakodó, szalaggal összekötve. Kész sor nincs, neked kell összeraknod; a kártya lépésenként segít.
+- **2 deszkából 3 áru** lesz, festve (festőkabin a csomagoló előtt) 4.
+- Egy egyszerű sor havi 16 deszkát bír, nagyjából egy kezdő fatelepét. A kártya mutatja, melyik gép a leglassabb: tegyél mellé még egyet, elosztóval. Amit a sor nem bír, az a rakodónál gyűlik.
+- Ha a gyárnak van megállója, de nincs kész a sora, a 🔔 szól. Régi mentésben a már használt gyárak kész sort kapnak; amit te építettél, az marad.
 - A gyár szintjével nyílik a festőkabin (3), a robotok (4) és a targonca (5). Bontáskor minden visszajár.
 
 ### Utak
 
-- **Földút, főút, autópálya:** olcsóbb és lassabb, illetve drágább és gyorsabb. A földút főúttá alakítható.
-- Az utak **átlósan és ívben** is mehetnek; az úttervező kikerüli az akadályokat, a víz fölé magától hidat tesz.
+- **Három úttípus**, a földút később főúttá alakítható:
+
+  | Út | Ár / mező | Sebesség | Megjegyzés |
+  |---|---|---|---|
+  | Földút | $4 | 0,7× | olcsó fenntartás, de a kamion jobban kopik rajta |
+  | Főút | $10 | 1× | |
+  | Autópálya | $40 | 1,5× | csak felhajtóval vagy csomóponttal csatlakozik |
+
+- Az utak **átlósan és ívben** is mehetnek; az úttervező kikerüli az akadályokat, a víz fölé magától hidat, az autópálya alá aluljárót tesz.
 - **Autópálya:** két egyirányú pálya előzéssel, felhajtókkal és kész csomóponttal.
 - **Csomópontok:** ferde becsatlakozás, kis és nagy körforgalom, lámpa, elsőbbségadás és STOP tábla.
 - A kamionok követési távolságot tartanak, elsőbbséget adnak, kanyar előtt fékeznek.
@@ -58,22 +89,26 @@ A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egysz
 ### Vasút
 
 - Szabadon húzható sín ívekkel, váltókkal, kitérőkkel, szintbeli kereszteződéssel (sorompó).
-- 1–6 kocsis vonatok. A vonat **nem tolat**: a végállomásra fordítóhurok kell, vagy körpálya.
+- 1–6 kocsis vonatok, kocsinként 30 egységgel (egy kamion 20-at visz). A vonat **nem tolat**: a végállomásra fordítóhurok kell, vagy körpálya.
 - A vonat lefoglalja maga előtt a pályát; **egyirányú jelzőkkel** egy vonalon több is járhat.
 
 ### Megállók
 
 - **Vasútállomás** és **kamionrakodó** az iparágak és a város oldalára. A rakodó egyik végén be, a másikon ki: mindkettőhöz kell út.
 - **Raktár:** átrakóhely több járat közé. Árufajtánként korlátozható, mennyi lehet benne. Ha tele van, a jármű ❗ jelet kap és továbbmegy; áru nem tűnik el.
-- **Olajdepó** és **finomító:** bővíthető (töltőállás, vágány, lepárlóoszlop).
+- **Olajdepó**, **csővezetékkel** az olajfúróhoz kötve, és **finomító**. Mindkettőhöz kamion és vonat is mehet, és bővíthetők (töltőállás, vágány, lepárlóoszlop).
+- **Megálló szerepe:** kijelöléssel az épületre kattintva megállónként beállítható, hogy oda csak érkezzen (Be), csak onnan menjen el (Ki) áru, vagy mindkettő, és milyen arányban kapjon a termelésből.
 - **Híd, alagút, aluljáró** úthoz és sínhez.
 
 ### Járatok, pénz, város
 
 - **Járatok** (J): kattints sorban a megállókra. Állítható a járművek száma, a vonat hossza, hogy csak tele induljon-e, és hogy mit vigyen.
+- **Kihasználtság és forgalom:** járatonként látszik, mennyire van tele, mennyit vár és áll dugóban, tanáccsal együtt. A „Forgalom” nézet zöldtől pirosig színezett vonallal mutatja a dugókat az utakon.
 - **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
 - **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Hat mínuszos hónap után csőd.
-- **Város:** árut, deszkát és benzint kér; 40-es méret fölött csak ellátva és árammal nő.
+- **Város:** árut, deszkát és benzint kér. Kb. 1600 lakosig magától nő, fölötte csak akkor, ha kap elég árut és deszkát, és az áramigényének legalább 80%-a megvan. A benzin gyorsítja. Ami több a havi keresletnél, azért csak a negyed ár jár.
+- **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el. Minél nagyobb a város, annál több szén kell.
+- **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen. A 💬 gombbal visszajelzést küldhetsz.
 - **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is.
 
 ## Vezérlés
@@ -90,11 +125,22 @@ A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egysz
 | R / F / B | emelés / süllyesztés / bontás |
 | E / 1 / X | földút / főút / autópálya |
 | C / L | felhajtó / autópálya-csomópont |
+| az eszköztárból | olajvezeték, olajdepó, finomító |
 | 2 / 3 / 4 / 9 | sín / vasútállomás / kamionrakodó / raktár |
 | 5 / 6 / 7 / 8 / O | elsőbbségadás / STOP / lámpa / körforgalom / nagy körforgalom |
 | G / N / U | vasúti jelző / híd / alagút |
 | Szóköz / T | szünet / gyorsítás |
 | J / P / I / K / M / H | járatok / pénzügyek / szerződések / statisztika / játék / súgó |
+
+**Bent a bányában és a gyárban** a szünet, a gyorsítás, a WASD, a görgő és az Esc (mégse, majd vissza a térképre) ugyanúgy működik, a többi billentyű mást jelent:
+
+| Billentyű | Bánya | Gyár |
+|---|---|---|
+| számok | az alsó eszköztár gombjai sorban | az alsó eszköztár gombjai sorban |
+| V | kijelölés | kijelölés |
+| Q, R | – | a lerakandó gép forgatása |
+| B / Delete | – | bontás / a kijelölt gép bontása |
+| Ctrl / Cmd + Z | – | visszavonás |
 
 ## Felépítés
 
@@ -109,12 +155,17 @@ src/
   ui/        felület: eszköztár, panelek, bemutató, statisztika
   audio/     hangok és zene, mind kódból készül
   factory/   a gyár belseje: 3D-s csarnok, gépek, építés
+  mine/      a bánya belseje: a föld metszete, járatok, gépek, kiépítés
   dev/       fejlesztői eszközök: modellnéző, modellszerkesztő, teljesítménymérő
 tests/       a szimuláció tesztjei
-scripts/     modellek renderelése, böngészős próba
+scripts/     modellek renderelése, böngészős próba, automata játékos
 docs/        a 3D modellek stílusa
+ref/         referenciaképek a modellekhez
+dev/         Vite-bővítmény a modellszerkesztőhöz
+.claude/     modellkészítő parancs és ágensek (Claude Code)
 ```
 
+- `sim/mine.ts` és `sim/factory.ts`: a bánya és a gyár belsejének szabályai; a `src/mine/` és `src/factory/` csak kirajzolja és kezeli őket.
 - `sim/transport.ts`: a kamionok és vonatok mozgása; a legnagyobb és legkényesebb fájl.
 - Az állapotot megfigyelhető tárolók tartják (`TerrainStore`, `GameState`, `TransportSim`…), a React `useSyncExternalStore`-ral olvassa őket.
 - A járművek nem React-frissítéssel, hanem képkockánként (`useFrame`) mozognak.
@@ -130,6 +181,8 @@ eszközeivel, percekig futtatja rajtuk a szimulációt, és azt nézi, hogy:
 - eljut-e az áru a céljáig, nem ragad-e be a forgalom;
 - betartja-e a raktár a korlátokat, és nem tűnik-e el semmi;
 - járható-e minden, amit az úttervező megépített;
+- azt adja-e a bánya és a gyár, amit bent kiépítettek, és elfogynak-e a telepek;
+- jól szólnak-e a jelzések, számolnak-e a szerződések;
 - mentés és visszatöltés után ugyanaz-e a játék.
 
 A GitHub minden PR-en lefuttatja ezeket (`checks.yml`), és a `main` ágról csak
@@ -149,4 +202,5 @@ A Dev panel a **0** billentyűvel nyílik.
 
 - **Modellnéző:** `/?model=MineModel&view=iso` — egy modell közelről, fix nézetekkel.
 - **Modellszerkesztő** (csak `npm run dev` alatt): a kijelölt elem mozgatható, és a változás a `.tsx` forrásba íródik. Az összevont (`modelKit`) modelleknél nem működik.
+- **Látvány és teljesítmény:** a látvány finomhangolása (napszakváltás is), képkockaidő és rajzolási hívások.
 - **Modell képei:** `node scripts/render-model.mjs MineModel`.

@@ -1,6 +1,6 @@
 /**
  * InteriorStore — the production of all industries (production.ts), and which
- * factory's inside is open on the screen. Observable, pure TypeScript.
+ * industry's inside is open on the screen. Observable, pure TypeScript.
  */
 
 import { ProductionSim } from './production';
@@ -8,7 +8,7 @@ import { ProductionSim } from './production';
 type Listener = () => void;
 
 export interface InteriorSnapshot {
-  /** Anchor of the factory whose inside is shown, or null (the map is shown). */
+  /** Anchor of the industry (a factory or a mine) whose inside is shown, or null (the map is shown). */
   open: readonly [number, number] | null;
 }
 

@@ -493,7 +493,7 @@ export function GameUI() {
                 </div>
                 <div className="ui-help__row">
                   <kbd>V</kbd>
-                  <span>+ kattintás egy gyárra: belépés, saját gyártósor</span>
+                  <span>+ kattintás egy bányára / gyárra: belépés. Csak azt adják, amit bent kiépítesz</span>
                 </div>
               </div>
               <div>

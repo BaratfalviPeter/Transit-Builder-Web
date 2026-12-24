@@ -318,3 +318,33 @@
     font-size: 9px !important;
   }
 }
+
+/* ---- the first steps (factory and mine) */
+.fv-steps {
+  margin: 9px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.fv-steps li {
+  padding: 4px 0;
+  color: var(--ui-dim);
+}
+.fv-steps li.is-done {
+  color: #62d98a;
+}
+.fv-steps li.is-now {
+  color: #fff;
+  font-weight: 700;
+}
+.fv-tool.is-next {
+  border-color: #ffd25e;
+  animation: fv-next 0.9s ease-in-out infinite alternate;
+}
+@keyframes fv-next {
+  from {
+    box-shadow: 0 0 0 0 rgba(255, 210, 94, 0);
+  }
+  to {
+    box-shadow: 0 0 0 4px rgba(255, 210, 94, 0.35);
+  }
+}

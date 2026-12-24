@@ -3,7 +3,16 @@
 Ezt a fájlt minden modellt építő és ellenőrző ágens elolvassa. Ha a stílus változik, itt kell átírni.
 A számok a meglévő modellekből vannak mérve (2026-11).
 
-## Alapok
+## Melyik módszerrel? (2026-12 óta)
+- **ÚJ MODELLHEZ ez az alap:** `src/render/modelKit.tsx` (`Kit`: `wall` / `box` / `cyl` / `bar` / `pipe` / `plate`…, a végén `<Parts g>`) és a közös
+  paletta + alkatrészek a `src/render/modelParts.ts`-ben (`C`, `gable`, `gridWindow`, `girder`, `mast`, `tree`, `lamp`…). A részek anyagonként
+  összevonva, kevés rajzolási hívással jelennek meg; modul-szintű gyorsítótárba építsd, ne renderenként. `StaticBatch`-be NE tedd.
+- Mozgó résznek `<Parts cast={false}>`, mert az árnyék be van sütve.
+- Háromszög: iparág ~17–21 000, állomás / rakodó ~7–9000, kamion ~6–7000 rakománnyal. Az összevont modellt a dev modellszerkesztő nem tudja részenként szerkeszteni.
+- Az alábbi, `BOX` + közös `M` anyagos módszer és a mesh-számok a RÉGEBBI modellekre vonatkoznak; a méret, az elhelyezés, az arány és a hangulat szabályai mindre.
+- A belső nézetek (`src/factory/pieces.ts`, `src/mine/models.ts`) ugyanezzel a készlettel, sima three.js jelenetbe készülnek.
+
+## Alapok (a régebbi módszer)
 - A modell egy React komponens: `src/render/<Név>Model.tsx` (pl. `src/render/LumberMillModel.tsx`).
   A fájlnév `…Model.tsx` legyen, a `src/render/` mappában: a dev modellszerkesztő
   (`dev/modelEditorPlugin.ts`, `EDITABLE_FILES`) csak ezeket tudja szerkeszteni.
@@ -82,6 +91,8 @@ használd, ne újat:
 - Részletek a földön is: raklap, hordó, láda, rönkhalom, kerítés / sárga korlát, kis sínpálya kocsival.
 
 ## Példák
+(Új modellhez a `CoalPlantModel.tsx` és a `GoodsFactoryModel.tsx` a jó minta: `modelKit`.)
+
 A meglévő modellek közül ezeket kell mintának tekinteni:
 - `src/render/LumberMillModel.tsx` — FŐ MINTA (a felhasználó jóváhagyta): tiszta felépítés (alrészek külön
   függvényekben: `Ground`, `Barn`, `Crane`, `Stacks`…), közös `M` anyagok, InstancedMesh a sok

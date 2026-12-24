@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CellType,
-  GOAL_POPULATION,
+  GOAL_POPULATION, LINE_STEPS,
   useCitySnapshot,
   useGame,
   useGameSnapshot,
@@ -152,6 +152,12 @@ const PAGES: Page[] = [
           <li>🪓 Fatelep → 🟫 deszka → 🏙️ város</li>
           <li>⛏️ Bánya → 🪨 szén → ⚡ erőmű → áram → 🏙️ város (az áram magától eljut a városba)</li>
         </ul>
+        <p>
+          A <b>bánya üresen indul</b>: lépj be (V, majd kattints rá), és nyisd meg: járat, bányász, csille, kas. A telepek idővel elfogynak, ezért néha nézz le.
+        </p>
+        <p>
+          A <b>gyár</b> is üresen indul: bent te rakod össze a <b>gyártósort</b> (fűrész → összeszerelő → csomagoló → rakodó, szalaggal). Amíg nincs kész, a deszka csak gyűlik.
+        </p>
         <p>
           Az iparágak <b>fejlődnek</b> (●●○○○): ha (az utolsó hónapok átlagában) elviszed, amit termelnek, nő a termelésük; ha nem, visszaesnek. Szintváltás után 3 hónapig nem változnak.
         </p>
@@ -304,7 +310,8 @@ const TASKS: Task[] = [
   { id: 'road', text: 'Köss össze két megállót úttal', hint: 'E Földút / 1 Főút — a rakodó egyik végén be, a másikon ki: mindkét végéhez kell út' },
   { id: 'line', text: 'Indíts kamionjáratot', hint: 'J Járatok → Új kamionjárat → kattints a megállókra' },
   { id: 'income', text: 'Az első bevétel', hint: 'a kamion leszállítja a rakományt', sticky: true },
-  { id: 'power', text: 'Áram: szén a bányából az erőműbe', hint: 'az erőmű magától ellátja a várost' },
+  { id: 'power', text: 'Áram: szén a bányából az erőműbe', hint: 'előbb nyisd meg a bányát: V, kattints rá, Belépés a bányába' },
+  { id: 'factory', text: 'Rakd össze egy gyár gyártósorát', hint: 'V, kattints a gyárra, Belépés a gyárba: ott lépésről lépésre segít' },
   { id: 'city', text: 'Szállíts árut vagy deszkát a városba', hint: 'megálló a város szélére', sticky: true },
   { id: 'grow', text: 'A város elérje a 2000 lakost', hint: 'áru, deszka és áram kell neki' },
   { id: 'goal', text: `Cél: ${GOAL_POPULATION.toLocaleString('hu-HU')} lakos`, hint: 'ez a teszt vége' },
@@ -331,6 +338,7 @@ export function Checklist({ done, onDone, onClose }: { done: string[]; onDone: (
     line: tr.lines.some((l) => !tr.noRoute.includes(l.id)),
     income: totalIncome > 0,
     power: prod.powerSupply() > 1,
+    factory: (map.stations ?? []).some((s) => map.cells[s.anchor[0]][s.anchor[1]] === CellType.Factory && prod.floor(s.anchor).report(0).step >= LINE_STEPS),
     city: delivered,
     grow: city.population >= 2000,
     goal: city.population >= GOAL_POPULATION,

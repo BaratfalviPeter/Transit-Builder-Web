@@ -15,9 +15,9 @@ type Listener = () => void;
 /**
  * Money categories of the books. `income`: deliveries; the rest are costs:
  * building (incl. terraforming), vehicles bought, monthly upkeep of the
- * infrastructure, vehicles' running costs, loan interest.
+ * infrastructure, vehicles' running costs, the miners' wages (mine.ts), loan interest.
  */
-export type FinCat = 'income' | 'build' | 'vehicles' | 'upkeep' | 'running' | 'interest';
+export type FinCat = 'income' | 'build' | 'vehicles' | 'upkeep' | 'running' | 'wages' | 'interest';
 
 /** One month's books: total per category (costs positive) + per line. */
 export interface MonthBooks {
@@ -30,7 +30,7 @@ export interface MonthBooks {
 }
 
 const emptyBooks = (): MonthBooks => ({
-  cat: { income: 0, build: 0, vehicles: 0, upkeep: 0, running: 0, interest: 0 },
+  cat: { income: 0, build: 0, vehicles: 0, upkeep: 0, running: 0, wages: 0, interest: 0 },
   lineIncome: {},
   lineCost: {},
 });
@@ -210,7 +210,7 @@ export class GameState {
    * zero — then nothing can be bought until it's back), the loan interest,
    * and start new books.
    */
-  closeMonth(costs: { upkeep: number; running: number; lineCost: Record<number, number> }): void {
+  closeMonth(costs: { upkeep: number; running: number; wages?: number; lineCost: Record<number, number> }): void {
     const interest = Math.round((this.loan * LOAN_RATE) / 12);
     const charge = (n: number, cat: FinCat) => {
       this.money -= n;
@@ -219,6 +219,7 @@ export class GameState {
     };
     charge(costs.upkeep, 'upkeep');
     charge(costs.running, 'running');
+    charge(costs.wages ?? 0, 'wages');
     charge(interest, 'interest');
     for (const [id, c] of Object.entries(costs.lineCost)) this.month.lineCost[Number(id)] = (this.month.lineCost[Number(id)] ?? 0) + c;
     // Below zero at the month's end: one step closer to bankruptcy (it stops the clock).
@@ -270,10 +271,10 @@ export class GameState {
     this.dateMs = s?.dateMs ?? START_DATE_MS;
     this.dayAccumulator = 0;
     this.month = s ? { cat: { ...emptyBooks().cat, ...s.month.cat }, lineIncome: { ...s.month.lineIncome }, lineCost: { ...s.month.lineCost }, contracts: s.month.contracts } : emptyBooks();
-    this.lastMonth = s?.lastMonth ?? null;
+    this.lastMonth = s?.lastMonth ? { ...s.lastMonth, cat: { ...emptyBooks().cat, ...s.lastMonth.cat } } : null;
     this.loan = s?.loan ?? 0;
     this.negMonths = s?.negMonths ?? 0;
-    this.history = s?.history ? [...s.history] : [];
+    this.history = (s?.history ?? []).map((r) => ({ ...r, cat: { ...emptyBooks().cat, ...r.cat } }));
     this.goalAt = s?.goalAt ?? null;
     if (this.isBankrupt()) this.speed = 0;
     else if (this.speed === 0 && !s) this.speed = 1;

@@ -124,6 +124,13 @@ Képek: `docs/tervek/finomito/`. Még nincs belőle semmi a játékban.
 
 > 2026-12: látványterv is készült, a felhasználó véleményére vár. Képek: `docs/tervek/varos/` (vonalrajzoló „papírváros” nézet, elosztóraktár, metró a föld metszetében).
 
+**Irány a felhasználó visszajelzése után (2026-12; ahol eltér a lenti régebbi leírástól, ez számít):**
+
+- **Mini Motorways-hangulat, nehezebb:** az épületek maguktól jelennek meg, szétszórtan, nem rácsban; minden utat a játékos húz hozzájuk. Amelyik nincs bekötve, nem számít a lakosságba.
+- **Később nyílik meg, nagy durranásként** (a felhasználó kérte). Javaslat, még nem döntött: 5000 lakosnál, a mostani „teszt vége” ablak helyén, mint a játék második fele; az addigi város az óváros, kész utcákkal.
+- Javaslat a nehezítésre: havonta kevés útelem + választás kettőből (híd / körforgalom / lámpa / több út); a kiszolgálatlan épület fölött gyűlnek a pöttyök, ha betelik, bezár (nincs azonnali vereség); az út ingyen áthelyezhető; lassú tempó, előre szóló jelzés, szünetben is lehet építeni.
+- Busz → villamos → metró a növekedéssel nyílik meg.
+
 > A felhasználó jóváhagyta irányként („ez mehet a tervekbe”). Kint Transport
 > Tycoon, bent egy kicsi, letisztult Cities: Skylines / Mini Motorways.
 

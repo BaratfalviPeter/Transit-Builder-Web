@@ -182,6 +182,8 @@ export function railRoute(
   from: RailPos,
   targets: RailTarget[],
   avoid?: (edge: number) => boolean,
+  /** Extra cost of running onto an edge this way (signals.ts: against a signal). */
+  extra?: (edge: number, fwd: boolean) => number,
 ): { segs: Array<[number, number, number]>; target: RailTarget } | null {
   if (!targets.length || !net.edges.length) return null;
   const g = graph(net);
@@ -214,7 +216,7 @@ export function railRoute(
     for (const [e, fwd] of nextStates(g, n.edge, n.fwd)) {
       if (avoid?.(e)) continue;
       const key = `${e}${fwd ? '+' : '-'}`;
-      if (!done.has(key)) open.push({ key, edge: e, fwd, d: end, prev: n, start: false });
+      if (!done.has(key)) open.push({ key, edge: e, fwd, d: end + (extra?.(e, fwd) ?? 0), prev: n, start: false });
     }
   }
   if (!best) return null;
@@ -328,11 +330,11 @@ export function pathValid(net: RailNet, p: RailPath): boolean {
  * distances where the path enters / leaves each — trains reserve them like edges.
  * Also its level crossings (rail over road), with where it enters / leaves.
  */
-export function pathCells(map: TerrainMap, p: RailPath, from: number, to: number): { shared: Map<number, [number, number]>; roads: Map<number, [number, number]> } {
+export function pathCells(map: TerrainMap, p: RailPath, from: number, to: number): { shared: Map<number, [number, number]>; roads: Map<number, Array<[number, number]>> } {
   const n = map.size;
   const idx = railIndex(map);
   const shared = new Map<number, [number, number]>();
-  const roads = new Map<number, [number, number]>();
+  const roads = new Map<number, Array<[number, number]>>();
   const STEP = 0.1;
   for (let s = Math.max(0, from); s <= Math.min(p.length, to) + 1e-6; s += STEP) {
     const i = Math.min(p.xs.length - 2, Math.max(0, upper(p.cum, s) - 1));
@@ -352,8 +354,11 @@ export function pathCells(map: TerrainMap, p: RailPath, from: number, to: number
         shared.set(k, r ? [r[0], s] : [s, s]);
       }
       if (o === 0 && map.cells[cx][cz] === CellType.Road) {
-        const r = roads.get(k);
-        roads.set(k, r ? [r[0], s] : [s, s]);
+        // (Each time it comes by: it may run over one twice, round a loop.)
+        const r = roads.get(k), last = r?.[r.length - 1];
+        if (last && s - last[1] < 1) last[1] = s;
+        else if (r) r.push([s, s]);
+        else roads.set(k, [[s, s]]);
       }
     }
   }
@@ -379,6 +384,40 @@ export interface PathSignal {
   index: number;
   /** +1: the train goes along the signal's (tx, tz); −1: against it. */
   sign: 1 | -1;
+}
+
+/** Cost (cells) of a route past the back of a signal: signals make a track one-way where there is another way. */
+const AGAINST = 60;
+const againstCache = new WeakMap<object, { net: RailNet; set: Set<string> }>();
+/** Is running onto `edge` this way against a signal (it stands where the edge begins, facing the other way)? */
+export function againstSignal(map: TerrainMap): (edge: number, fwd: boolean) => boolean {
+  const all = signalsOf(map);
+  if (!all.length) return () => false;
+  const net = netOf(map);
+  let c = againstCache.get(all);
+  if (!c || c.net !== net) {
+    const set = new Set<string>();
+    for (const sig of all)
+      for (const [edge, w] of graph(net).walkers)
+        for (const fwd of [true, false]) {
+          const o = w.at(fwd ? 0 : w.total);
+          if (Math.hypot(o[0] - sig.x, o[1] - sig.z) < 0.06 && !signalFaces(sig, fwd ? o[2] : -o[2], fwd ? o[3] : -o[3])) set.add(`${edge}${fwd ? '+' : '-'}`);
+        }
+    againstCache.set(all, (c = { net, set }));
+  }
+  const { set } = c;
+  return (edge, fwd) => set.has(`${edge}${fwd ? '+' : '-'}`);
+}
+/** `railRoute` that keeps to the signals' direction where it can; `wrong`: how many it still passes from behind. */
+export function signalRoute(map: TerrainMap, from: RailPos, targets: RailTarget[], avoid?: (edge: number) => boolean) {
+  const against = againstSignal(map);
+  const r = railRoute(netOf(map), from, targets, avoid, (e, fwd) => (against(e, fwd) ? AGAINST : 0));
+  if (!r) return null;
+  return {
+    ...r,
+    len: r.segs.reduce((a, [, x, y]) => a + Math.abs(y - x), 0),
+    wrong: r.segs.reduce((a, [e, x, y], i) => a + (i > 0 && against(e, y >= x) ? 1 : 0), 0),
+  };
 }
 
 const signalCache = new WeakMap<RailPath, { signals: unknown; out: PathSignal[] }>();

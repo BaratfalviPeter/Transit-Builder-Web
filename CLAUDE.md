@@ -283,6 +283,13 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   6. argumentum: jelzők "x,z,irány;…" — kitérővel + 4 jelzővel 3 vonat megy),
   `realrail.ts` (a játék sínépítőjével épített hurok).
   A sín nyomtávja ehhez igazítva: `Rails.tsx` GAUGE 0,075 (fél nyomtáv), a peron a sínig ér.
+- VONATOK ÁTNÉZVE (2026-12, éjszakai munka; `transport.ts`, `rail.ts`): (1) átépítéskor (`settleTrains`, csak ha a railNet változott)
+  minden vonat előbb azt a szakaszt kapja meg, ahol áll, és csak utána kérhet utat előre (menet közben is) — előtte a teljes utat
+  feltétel nélkül lefoglalta, és egymásba mentek. (2) Az útvonal a jelzők irányát követi (`signalRoute`, `againstSignal`, büntetés 60): háttal
+  álló jelző mellett csak akkor megy el, ha nincs más út; új vonat is csak a jelzők szerinti irányba áll be. (3) Sorompó: a vonat csak
+  a tényleg a sínen álló kamionnál fékez (`ON_CROSSING` 0,56; előtte a sorompónál szabályosan álló kamiont is kivárta → örök holtpont);
+  a kamion nem áll meg a síneken (nem hajt rá, ha túl nincs hely; egymáshoz közeli keresztezések egynek számítanak); a hurokban
+  kétszer keresztezett út mindkétszer zár. Teszt: scratchpad `t/tr.ts <dumb|dumbpass|ring> <vonat> <kamion> <mp> <jelző> <átépítés>`.
 - Raktár: modell `DepotModel.tsx` (6×6, ipari egység ×2; `DepotDynamic` = lámpák +
   raklapok, a StaticBatch-en KÍVÜL), logika `depot.ts` + `transport.ts`. Megálló
   `kind: 'depot'` + `rot` a `map.stations`-ben (anchor = telek sarka). Lokális sorok:

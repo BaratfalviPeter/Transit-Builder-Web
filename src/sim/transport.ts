@@ -86,6 +86,7 @@ export interface MarketSink {
 }
 import { brakeCapOn, laneAt, nearestS, polyLane, type Lane, type LaneRing } from './lane';
 import { DIRT_SPEED, DIRT_STEP, HIGHWAY_STEP, MAIN_STEP, isDirt } from './roads';
+import type { RailNet } from './railNet';
 import { HIGHWAY_SPEED, HW_VEC, hwAt, isRamp, roadJumpOk, roadLinked, roadStep } from './highway';
 
 export { laneAt, nearestS, polyLane, type Lane };
@@ -107,6 +108,8 @@ import {
   pathCells,
   pathValid,
   railRoute,
+  againstSignal,
+  signalRoute,
   stopTargets,
   trackBehind,
   type RailPath,
@@ -352,6 +355,7 @@ const TRAIN_STOP_TIME = 4;
 const OIL_WAGON_TIME = 2.5;
 const CAR_PITCH = CAR_LEN + CAR_GAP;
 /** A level crossing closes for trucks when a train's front is this close (cells). */
+const ON_CROSSING = 0.56; // a truck this near a crossing's centre is on it (halted at its line, 0.65 away, it isn't)
 const CROSSING_CLOSE = 8;
 /** Seconds a train may wait for the track before its line shows a warning. */
 const STALL_WARN = 20;
@@ -383,7 +387,7 @@ export interface Train {
   /** Reserved track ('e' + edge id, 'c' + shared cell) → path distance the front leaves it at. */
   holds: Map<string, number>;
   /** Level crossings on its path: road cell → [enter, leave] path distances of the front. */
-  crossings: Map<number, [number, number]>;
+  crossings: Map<number, Array<[number, number]>>;
   /**
    * At an oil depot: the wagon (0 = first) under the gantry now. The train pulls
    * forward one car at a time to fill them all; unset elsewhere.
@@ -805,6 +809,8 @@ export class TransportSim {
   private nextTrain = 1;
   /** Reserved track (see Train.holds) → the train holding it. */
   private railHeld = new Map<string, number>();
+  /** The track network of the last tick (see settleTrains). */
+  private railSeen: RailNet | null = null;
   private routeCache = new Map<string, Cell[] | null>();
   /** Yard zones claimed this tick by trucks driving to / backing into a bay. */
   private zones: Array<{ st: Station; bay: number; dir: DepotDir; owner: number }> = [];
@@ -2362,18 +2368,10 @@ export class TransportSim {
     stalled: Set<number>,
     poses: Map<number, TruckPose>,
   ): void {
-    const net = netOf(map);
+    this.settleTrains(byId, map);
     for (const t of this.trains) {
       const line = this.snap.lines.find((l) => l.id === t.lineId);
       if (!line) continue;
-      // Its track changed (a switch built into it, a piece pulled up): find
-      // it on the new network and carry on — or, if it's gone, start over.
-      if (t.path && !pathValid(net, t.path) && !this.refindTrain(t, line, byId, map)) {
-        this.releaseTrack(t);
-        t.path = null;
-        t.state = 'stop';
-        t.v = 0;
-      }
       if (!t.path) {
         t.timer -= dt;
         if (t.timer > 0) continue;
@@ -2449,8 +2447,59 @@ export class TransportSim {
   }
 
   /**
+   * The track changed (a switch built into it, a piece pulled up): find the
+   * trains on the new network and let them carry on — or, if theirs is gone,
+   * start over. First each gets the track it stands on, then the way ahead
+   * (moving ones first), so none is let onto another's.
+   */
+  private settleTrains(byId: Map<number, Station>, map: TerrainMap): void {
+    const net = netOf(map);
+    if (this.railSeen === net) return;
+    this.railSeen = net;
+    const moved: Train[] = [];
+    for (const t of this.trains) {
+      if (!t.path) continue;
+      if (pathValid(net, t.path)) {
+        // (New switches / crossings on its way are its too.)
+        this.reserve(t, this.stretchNeeds(map, t.path, t.s - t.len, Math.min(t.limit, t.path.length)));
+        t.crossings = pathCells(map, t.path, 0, t.path.length).roads;
+        continue;
+      }
+      const line = this.snap.lines.find((l) => l.id === t.lineId);
+      if (line && this.refindTrain(t, line, byId, map)) moved.push(t);
+      else {
+        this.releaseTrack(t);
+        t.path = null;
+        t.state = 'stop';
+        t.v = 0;
+      }
+    }
+    for (const t of moved.sort((a, b) => b.v - a.v)) {
+      if (t.limit >= t.path!.length) continue;
+      const block = this.nextBlock(map, t.path!, t.s, t.len);
+      if (!this.canReserve(t, block.need)) continue;
+      this.reserve(t, block.need);
+      t.limit = block.limit;
+    }
+  }
+
+  /** The track between path distances `from` and `to`: edges and shared cells, until when each. */
+  private stretchNeeds(map: TerrainMap, p: RailPath, from: number, to: number): Map<string, number> {
+    const need = new Map<string, number>();
+    for (const sg of p.segs) {
+      const end = sg.s0 + Math.abs(sg.b - sg.a);
+      if (end < from - 0.2 || sg.s0 > to + 0.05) continue;
+      const k = 'e' + sg.edge;
+      need.set(k, Math.max(need.get(k) ?? -Infinity, end));
+    }
+    for (const [c, [, s]] of pathCells(map, p, from, to).shared) need.set('c' + c, s + 0.3);
+    return need;
+  }
+
+  /**
    * After the track under a train changed: rebuild its path from its tail
-   * (on the new edges) to where it was heading. False if it can't be found.
+   * (on the new edges) to where it was heading; it holds the stretch it is on.
+   * False if it can't be found.
    */
   private refindTrain(t: Train, line: Line, byId: Map<number, Station>, map: TerrainMap): boolean {
     const net = netOf(map);
@@ -2461,9 +2510,9 @@ export class TransportSim {
     const tail = locate(net, tx, tz, hx - tx, hz - tz);
     const st = byId.get(line.stops[t.target]);
     if (!tail || !st) return false;
-    const going = t.state === 'drive' && t.s < old.length - 1e-6;
+    const going = t.state === 'drive' && t.fill === undefined && t.s < old.length - 1e-6;
     let pieces: Array<[number, number, number]> | null = null;
-    if (going) pieces = railRoute(net, tail, stopTargets(net, st))?.segs ?? null;
+    if (going) pieces = signalRoute(map, tail, stopTargets(net, st))?.segs ?? null;
     else {
       // Standing: just the stretch it stands on.
       const [fx, fz] = laneAt(old, t.s);
@@ -2475,8 +2524,8 @@ export class TransportSim {
     this.releaseTrack(t);
     t.path = np;
     t.s = Math.min(back, np.length);
-    t.limit = Infinity;
-    this.reserve(t, this.trainNeeds(map, np, t.s, t.len)); // it is there already: no waiting
+    t.limit = going ? t.s : Infinity;
+    this.reserve(t, this.stretchNeeds(map, np, t.s - t.len, t.s));
     t.crossings = pathCells(map, np, 0, np.length).roads;
     return true;
   }
@@ -2489,9 +2538,11 @@ export class TransportSim {
     const next = byId.get(line.stops[(t.target + 1) % line.stops.length]);
     const targets = stopTargets(net, st);
     if (!targets.length) return 'noroute';
-    // Facing a way that leads on to the next stop, if there is one.
-    const onward = (tg: (typeof targets)[number]) => (next ? !!railRoute(net, tg, stopTargets(net, next)) : false);
-    const order = [...targets.filter(onward), ...targets.filter((tg) => !onward(tg))];
+    // Facing a way that leads on to the next stop, if there is one; best the way the signals run.
+    const wrong = new Map(targets.map((tg) => [tg, (next && signalRoute(map, tg, stopTargets(net, next))?.wrong) ?? Infinity]));
+    // (Never the other way while that one is taken: it would face the others head-on.)
+    const least = Math.min(...wrong.values());
+    const order = targets.filter((tg) => wrong.get(tg) === least);
     for (const tg of order) {
       // The platform from its tail end to the stopping point.
       // Its whole length on the track behind the stopping point.
@@ -2565,10 +2616,13 @@ export class TransportSim {
     };
     const routesTo = (avoid?: (e: number) => boolean) =>
       targets
-        .map((tg) => railRoute(net, from, [tg], avoid))
-        .filter((r): r is NonNullable<typeof r> => !!r)
-        .map((r) => ({ r, len: r.segs.reduce((a, [, x, y]) => a + Math.abs(y - x), 0) }))
+        .map((tg) => signalRoute(map, from, [tg], avoid))
+        .filter((r): r is NonNullable<typeof r> => !!r && r.wrong <= least)
+        .map((r) => ({ r, len: r.len }))
         .sort((x, y) => x.len - y.len);
+    // Past the back of a signal only if every way there does.
+    let least = Infinity;
+    for (const { r } of routesTo()) least = Math.min(least, r.wrong);
     const any = routesTo();
     if (!any.length) return 'noroute';
     // Keep the bit of the old path the train stands on.
@@ -2745,10 +2799,12 @@ export class TransportSim {
     const s0 = t.s - cut;
     // Round all of them, or round each one (the others may be further on).
     const sets = [avoid, ...[...avoid].map((e) => new Set([e]))];
+    const against = againstSignal(map);
+    const least = path.segs.filter((sg) => sg.s0 > t.s - 1e-6 && against(sg.edge, sg.b >= sg.a)).length;
     for (const set of avoid.size > 1 ? sets : [avoid])
     for (const tg of stopTargets(net, to)) {
-      const r = railRoute(net, from, [tg], (e) => set.has(e));
-      if (!r) continue;
+      const r = signalRoute(map, from, [tg], (e) => set.has(e));
+      if (!r || r.wrong > least) continue;
       const np = makePath(net, [...keep, ...r.segs]);
       const block = this.nextBlock(map, np, s0, t.len);
       if (!this.canReserve(t, block.need)) continue;
@@ -2825,9 +2881,13 @@ export class TransportSim {
   crossingClosed(c: number): boolean {
     for (const t of this.trains) {
       const r = t.path && t.crossings.get(c);
-      if (r && t.s >= r[0] - CROSSING_CLOSE && t.s - t.len <= r[1] + 0.4) return true;
+      if (r?.some(([a, b]) => t.s >= a - CROSSING_CLOSE && t.s - t.len <= b + 0.4)) return true;
     }
     return false;
+  }
+  /** Is a train on the crossing at `c`, or about to be? */
+  private crossingTaken(c: number): boolean {
+    return this.trains.some((t) => t.path && t.crossings.get(c)?.some(([a, b]) => t.s >= a - 1.5 && t.s - t.len <= b + 0.3));
   }
 
   /**
@@ -2844,14 +2904,38 @@ export class TransportSim {
       const [cx, cz] = roadCell(map, x, z);
       return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
     };
+    const tracks = (c: number) => c >= 0 && map.cells[Math.floor(c / n)][c % n] === CellType.Road && railAt(map, Math.floor(c / n), c % n);
     const here = cellAt(t.s);
+    let first = -1;
     for (let d = 0.1; d <= range && t.s + d <= lane.length; d += 0.1) {
       const c = cellAt(t.s + d);
-      if (c < 0 || c === here) continue;
-      const x = Math.floor(c / n), z = c % n;
-      if (map.cells[x][z] !== CellType.Road || !railAt(map, x, z)) continue;
-      return this.crossingClosed(c) ? Math.max(0, d - 0.15) : -1;
+      if (c === here || !tracks(c)) continue;
+      first = d - 0.1; // (up to 0.1 short of it: its halting place is always clear of the train)
+      break;
     }
+    if (first < 0) return -1;
+    const hold = Math.max(0, first - 0.15);
+    // Still on the one before: on over this one too, unless a train is right there.
+    const LEN = TRUCK_HITCH + TRAILER_AXLE + 0.35;
+    for (let d = 0; d <= LEN; d += 0.1) if (tracks(cellAt(Math.max(0, t.s - d)))) return this.crossingTaken(cellAt(t.s + first + 0.1)) ? hold : -1;
+    // Crossings a truck can't stop between count as one: all open, and room for it beyond the last.
+    let last = first, used = false;
+    for (let d = first; d <= last + LEN && t.s + d <= lane.length; d += 0.1) {
+      const c = cellAt(t.s + d);
+      if (!tracks(c)) continue;
+      last = d;
+      if (this.crossingClosed(c)) return hold;
+      used ||= this.trains.some((q) => q.crossings.has(c));
+    }
+    if (used)
+      for (const o of this.trucks) {
+        const op = o !== t && o.v < 0.05 ? this.pose(o) : null;
+        if (!op) continue;
+        for (let d = last; d <= last + LEN + 0.1 && t.s + d <= lane.length; d += 0.15) {
+          const [x, z] = laneAt(lane, t.s + d);
+          if ([op.rear, [op.x, op.z]].some(([a, b]) => Math.hypot(a - x, b - z) < BODY_GAP && !otherLevel(lane.deck, x, z, op.boxes, a, b))) return hold;
+        }
+      }
     return -1;
   }
 
@@ -2860,14 +2944,15 @@ export class TransportSim {
     if (!t.crossings.size || !this.trucks.length) return Infinity;
     const range = (TRAIN_SPEED * TRAIN_SPEED) / (2 * TRAIN_DECEL) + 1;
     let cap = Infinity;
-    for (const [c, [a]] of t.crossings) {
-      const ahead = a - t.s;
-      if (ahead < 0.2 || ahead > range) continue;
+    for (const [c, all] of t.crossings) {
+      const at = all.find(([a]) => a - t.s >= 0.2);
+      const ahead = at ? at[0] - t.s : Infinity;
+      if (ahead > range) continue;
       const n = map.size;
       const cx = Math.floor(c / n), cz = c % n;
       for (const p of poses.values()) {
         const pts = [p.front, [p.x, p.z], p.rear];
-        if (pts.some(([x, z]) => Math.abs(x - cx) < 0.7 && Math.abs(z - cz) < 0.7)) {
+        if (pts.some(([x, z]) => Math.abs(x - cx) < ON_CROSSING && Math.abs(z - cz) < ON_CROSSING && !inBoxes(p.boxes, x, z))) {
           cap = Math.min(cap, Math.sqrt(2 * TRAIN_DECEL * Math.max(0, ahead - 0.9)));
           break;
         }

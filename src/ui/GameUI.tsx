@@ -68,6 +68,7 @@ const ICON: Record<ToolId, string> = {
   stop: '🛑',
   light: '🚦',
   roundabout: '🔄',
+  biground: '🎡',
   bridge: '🌉',
   tunnel: '🚇',
 };
@@ -89,6 +90,7 @@ const KEYS: Array<{ code: string; label: string; tool: ToolId }> = [
   { code: 'Digit6', label: '6', tool: 'stop' },
   { code: 'Digit7', label: '7', tool: 'light' },
   { code: 'Digit8', label: '8', tool: 'roundabout' },
+  { code: 'KeyO', label: 'O', tool: 'biground' },
   { code: 'Digit9', label: '9', tool: 'depot' },
   { code: 'KeyG', label: 'G', tool: 'signal' },
   { code: 'KeyN', label: 'N', tool: 'bridge' },
@@ -101,6 +103,7 @@ const SHORT: Partial<Record<ToolId, string>> = {
   truckstop: 'Rakodó',
   yield: 'Elsőbbség',
   stop: 'STOP',
+  biground: 'Nagy körf.',
   lower: 'Süllyesztés',
 };
 
@@ -122,7 +125,7 @@ const GROUPS: Array<{ title: string; tools: ToolId[] }> = [
   { title: 'Terep', tools: ['raise', 'lower', 'bulldoze'] },
   { title: 'Építés', tools: ['dirtroad', 'road', 'highway', 'ramp', 'rail', 'bridge', 'tunnel', 'signal', 'station', 'truckstop', 'depot'] },
   { title: 'Olaj', tools: ['pipe', 'oildepot', 'refinery'] },
-  { title: 'Forgalom', tools: ['yield', 'stop', 'light', 'roundabout'] },
+  { title: 'Forgalom', tools: ['yield', 'stop', 'light', 'roundabout', 'biground'] },
 ];
 
 /** What to do with the active tool (the hint line above the dock). */
@@ -147,6 +150,7 @@ const HINT: Record<ToolId, string> = {
   stop: 'STOP — a kereszteződés előtti útcellára: itt mindig megállnak',
   light: 'Lámpa — kereszteződésre (3–4 irányú): a két irány felváltva kap zöldet',
   roundabout: 'Körforgalom — kereszteződésre: a kamionok a sziget körül mennek',
+  biground: 'Nagy körforgalom — 5×5 sík mező, üres helyre vagy meglévő kereszteződésre · az utak a négy oldal közepén futnak be · egyszerre több kamion megy benne körbe, a körön haladónak van elsőbbsége · Bontás (B): leszedi',
   bridge: 'Híd — húzd az egyik hídfőtől a másikig (egyenesen) · a hídfők legyenek egy szinttel magasabban annál, ami alatta van (vagy víz) · utána Út / Sín eszközzel kattints rá · Esc: mégse',
   tunnel: 'Alagút — húzd az egyik szájától a másikig (egyenesen) · hegyen át, vagy egy út / sín alatt · utána Út / Sín eszközzel kattints rá · Esc: mégse',
 };

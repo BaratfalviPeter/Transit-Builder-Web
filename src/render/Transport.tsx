@@ -21,6 +21,7 @@ import {
   stopCenter,
   stopKind,
   laneAt,
+  roundArm,
   signalsOf,
   spanUnder,
   floorOf,
@@ -249,6 +250,22 @@ function Payments({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
  * Polylines of all lines with metro-style offsets: every road segment used by
  * several lines gets them side by side, in line-id order.
  */
+/** A route with the ring of the large roundabouts it goes through drawn in (it jumps from arm to arm). */
+function roundTheRings(map: TerrainMap, leg: Cell[]): Cell[] {
+  if (!map.rounds?.length) return leg;
+  const out: Cell[] = [];
+  leg.forEach((c, i) => {
+    const p = leg[i - 1], a = p && roundArm(map, ...p), b = a && roundArm(map, ...c);
+    if (a && b && a.r === b.r)
+      for (const f of [1, 2]) {
+        const t = Math.atan2(p[1] - a.r.z, p[0] - a.r.x) - (f * Math.PI) / 6;
+        out.push([a.r.x + Math.cos(t) * 2, a.r.z + Math.sin(t) * 2]);
+      }
+    out.push(c);
+  });
+  return out;
+}
+
 function metroLines(lines: readonly Line[], paths: Map<number, Cell[]>): Map<number, Array<[number, number]>> {
   const key = (a: Cell, b: Cell) => (a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]) ? `${a[0]},${a[1]}|${b[0]},${b[1]}` : `${b[0]},${b[1]}|${a[0]},${a[1]}`);
   const users = new Map<string, number[]>();
@@ -320,7 +337,7 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
       if (l.kind === 'rail') continue;
       const legs = sim.linePaths(map, l);
       const all: Cell[] = [];
-      for (const leg of legs) if (leg) all.push(...leg);
+      for (const leg of legs) if (leg) all.push(...roundTheRings(map, leg));
       m.set(l.id, all);
     }
     return m;
@@ -342,7 +359,7 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
     const pts: Array<[number, number]> = [];
     for (let i = 0; i + 1 < d.length; i++) {
       const r = sim.route(map, stops.find((s) => s.id === d[i]) ?? null, stops.find((s) => s.id === d[i + 1]) ?? null);
-      if (r) pts.push(...r);
+      if (r) pts.push(...roundTheRings(map, r));
     }
     return pts.length > 1 ? pts : null;
   }, [snap.draft, snap.draftKind, map, sim, stops]);

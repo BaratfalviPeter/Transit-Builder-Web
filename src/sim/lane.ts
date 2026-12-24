@@ -20,6 +20,22 @@ export interface Lane {
   zones?: Array<[number, number, number]>;
   /** The fastest factor of its zones (≥ 1): the top speed to brake from. */
   fast?: number;
+  /** Large roundabouts it runs through (rounds.ts), in order. */
+  rings?: LaneRing[];
+}
+
+/** A lane's way round a large roundabout. */
+export interface LaneRing {
+  /** Its centre. */
+  x: number;
+  z: number;
+  /** Lane distances: the edge of the lot, onto the circle, off it, out of the lot. */
+  s0: number;
+  on: number;
+  off: number;
+  s1: number;
+  /** Angle where it joins the circle (atan2(z, x); traffic goes by decreasing angle). */
+  a0: number;
 }
 
 /** A lane straight through world points (no lane offset: already placed). */

@@ -53,7 +53,7 @@ export function signJunction(map: TerrainMap, x: number, z: number): [number, nu
   let found: [number, number] | null = null;
   for (let d = 0; d < 8; d++) {
     const nx = x + DIR8[d][0], nz = z + DIR8[d][1];
-    if (d >= 4 && !diagLinked(map, x, z, nx, nz)) continue;
+    if (d >= 4 ? !diagLinked(map, x, z, nx, nz) : !roadLinked(map, x, z, nx, nz)) continue;
     if (!isJunction(map, nx, nz)) continue;
     if (found) return null; // between two junctions: ambiguous
     found = [nx, nz];
@@ -70,7 +70,7 @@ export function controlProblem(map: TerrainMap, x: number, z: number, kind: Cont
     if (hasRailAt(map, x, z)) return 'Vasúti átjáróra nem tehető';
     if (kind === 'roundabout') {
       for (let d = 0; d < 8; d++)
-        if ((d < 4 || diagLinked(map, x, z, x + DIR8[d][0], z + DIR8[d][1])) && isJunction(map, x + DIR8[d][0], z + DIR8[d][1])) return 'A körforgalom mellett nem lehet másik kereszteződés';
+        if ((d < 4 ? roadLinked : diagLinked)(map, x, z, x + DIR8[d][0], z + DIR8[d][1]) && isJunction(map, x + DIR8[d][0], z + DIR8[d][1])) return 'A körforgalom mellett nem lehet másik kereszteződés';
     }
     return null;
   }

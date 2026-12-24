@@ -28,7 +28,7 @@
  */
 
 import { hasRailAt } from './railNet';
-import { hasDiagAt } from './roadDiag';
+import { hasDiagAt, roadCutAt } from './roadDiag';
 import { yardFront } from './stations';
 import { CellType, cornerHeightAt, HILL_STEP, type TerrainMap } from './terrain';
 
@@ -401,7 +401,7 @@ export function structureStep(map: TerrainMap, p: { x: number; z: number }, q: {
 
 /** May a ground road / rail step from cell p to the neighbouring cell q? (Not along under / over a span, nor in at the front of a truck stop.) */
 export function groundStepOk(map: TerrainMap, p: { x: number; z: number }, q: { x: number; z: number }): boolean {
-  if (yardFront(map, p.x, p.z, q.x, q.z)) return false;
+  if (yardFront(map, p.x, p.z, q.x, q.z) || roadCutAt(map, p.x, p.z, q.x, q.z)) return false;
   // Not over a tunnel's cutting either.
   if (tunnelPart(map, p.x, p.z) === 'cut' || tunnelPart(map, q.x, q.z) === 'cut') return false;
   const rp = structureAt(map, p.x, p.z), rq = structureAt(map, q.x, q.z);
@@ -420,7 +420,7 @@ export function deckBoxes(path: ReadonlyArray<readonly [number, number]>): Array
   const out: Array<[number, number, number, number]> = [];
   for (let i = 1; i < path.length; i++) {
     const [ax, az] = path[i - 1], [bx, bz] = path[i];
-    if (Math.max(Math.abs(bx - ax), Math.abs(bz - az)) < 2) continue; // (a diagonal step isn't a jump)
+    if ((ax !== bx && az !== bz) || Math.abs(bx - ax) + Math.abs(bz - az) < 2) continue; // (a diagonal step / round a roundabout isn't a jump)
     out.push([Math.min(ax, bx) + 0.5, Math.max(ax, bx) - 0.5, Math.min(az, bz) + 0.5, Math.max(az, bz) - 0.5]);
   }
   return out;

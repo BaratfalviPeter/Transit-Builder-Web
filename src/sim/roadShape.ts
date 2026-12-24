@@ -10,7 +10,7 @@
 
 import { hwAt, isRamp, roadLinked } from './highway';
 import { hasRailAt } from './railNet';
-import { diagCells, diagLinked, diagKey, DIR8, opp8 } from './roadDiag';
+import { diagCells, diagLinked, diagKey, DIR8, opp8, orthKey, roadCutAt, roundAt, roundArm } from './roadDiag';
 import { stationAt } from './stations';
 import { roadLinkDir, structureAt, trenchAt } from './structures';
 import { cellKey, CellType, getSlopeKind, type TerrainMap } from './terrain';
@@ -19,7 +19,7 @@ import { activeControl } from './traffic';
 export interface RoadNet {
   /** The cell's links: a bit per DIR8 direction. */
   dirs(x: number, z: number): number;
-  /** Ordinary flat road (no stop, rail, ramp, bridge end, control): a curve may run through it. */
+  /** Ordinary flat road (no stop, rail, ramp, bridge end, control, slanted junction beside): a curve may run through it. */
   plain(x: number, z: number): boolean;
 }
 
@@ -53,7 +53,8 @@ export function mapNet(map: TerrainMap): RoadNet {
     plain(x, z) {
       return (
         getSlopeKind(map, x, z) === 'flat' && !hasRailAt(map, x, z) && !stationAt(map, x, z) && !isRamp(map, x, z) &&
-        !structureAt(map, x, z) && !trenchAt(map, x, z) && !activeControl(map, x, z)
+        !structureAt(map, x, z) && !trenchAt(map, x, z) && !activeControl(map, x, z) && !roundAt(map, x, z) &&
+        !(map.roadCut?.size && [0, 1, 2, 3].some((d) => roadCutAt(map, x, z, x + DIR8[d][0], z + DIR8[d][1])))
       );
     },
   };
@@ -91,13 +92,14 @@ export const dirCos = (a: number, b: number) => (DIR8[a][0] * DIR8[b][0] + DIR8[
 /**
  * How far the arc of the bend at (x, z) reaches along both its arms (its
  * tangent length), 0 if there is no such bend (straight on, a junction, or an
- * ordinary right angle — that one turns within its cell).
+ * ordinary right angle — that one turns within its cell — or two roads 45°
+ * apart: they meet as at a slanted junction).
  */
 export function bendReach(net: RoadNet, x: number, z: number): number {
   const two = twoDirs(net, x, z);
   if (!two) return 0;
   const cos = dirCos(two[0], two[1]);
-  if (cos < -0.99 || (two[0] < 4 && two[1] < 4)) return 0;
+  if (cos < -0.99 || cos > 0.1 || (two[0] < 4 && two[1] < 4)) return 0;
   let t = MAX_REACH;
   for (const d of two) {
     const len = stepLen(d);
@@ -137,7 +139,7 @@ function diagSide(map: TerrainMap, x: number, z: number): boolean {
 /** or fit to be its end. */
 function diagEnd(map: TerrainMap, x: number, z: number): boolean {
   const m = memo(map).end, k = x * map.size + z;
-  if (!m[k]) m[k] = clear(map, x, z) && !stationAt(map, x, z) && hwAt(map, x, z) < 0 && !isRamp(map, x, z) ? 2 : 1;
+  if (!m[k]) m[k] = clear(map, x, z) && !stationAt(map, x, z) && hwAt(map, x, z) < 0 && !isRamp(map, x, z) && !roundAt(map, x, z) ? 2 : 1;
   return m[k] === 2;
 }
 
@@ -145,6 +147,8 @@ function diagEnd(map: TerrainMap, x: number, z: number): boolean {
  * May the road go diagonally from (x, z) to (nx, nz)? Level ground on all four
  * cells round the corner, the two beside it free, no stop / rail / ramp /
  * bridge end there. (That the two cells themselves can be road: the caller.)
+ * One of the two beside may be a straight road the diagonal starts from /
+ * runs into: a slanted junction.
  */
 export function diagOk(map: TerrainMap, x: number, z: number, nx: number, nz: number): boolean {
   const n = map.size;
@@ -152,24 +156,93 @@ export function diagOk(map: TerrainMap, x: number, z: number, nx: number, nz: nu
   if (diagLinked(map, x, z, nx, nz)) return true;
   const h = map.heights[x][z];
   if (map.heights[nx][nz] !== h || map.heights[x][nz] !== h || map.heights[nx][z] !== h) return false;
-  return diagSide(map, x, nz) && diagSide(map, nx, z) && diagEnd(map, x, z) && diagEnd(map, nx, nz);
+  if (!diagEnd(map, x, z) || !diagEnd(map, nx, nz)) return false;
+  const a = diagSide(map, x, nz), b = diagSide(map, nx, z);
+  if (a && b) return true;
+  return a ? slantOk(map, x, z, nx, nz, nx, z) : b ? slantOk(map, x, z, nx, nz, x, nz) : false;
+}
+/** A slanted junction: the road cell (vx, vz) beside the diagonal is joined to exactly one of its ends. */
+function slantOk(map: TerrainMap, x: number, z: number, nx: number, nz: number, vx: number, vz: number): boolean {
+  if (map.cells[vx][vz] !== CellType.Road || !diagEnd(map, vx, vz) || roundArm(map, x, z) || roundArm(map, nx, nz)) return false;
+  return roadLinked(map, vx, vz, x, z) !== roadLinked(map, vx, vz, nx, nz);
+}
+
+/**
+ * A straight road may go on over the verge of a diagonal, through the end
+ * (x, z) → of that diagonal: the way (px, pz) → verge (vx, vz) → next. Returns
+ * the diagonal's other end (which stays apart from it), or null.
+ */
+export function vergeStep(map: TerrainMap, px: number, pz: number, vx: number, vz: number): [number, number] | null {
+  if (map.cells[vx]?.[vz] !== CellType.Verge || !map.roadDiag?.size || roundAt(map, vx, vz) || !clear(map, vx, vz)) return null;
+  // The one diagonal it lies beside: corner to corner between two of its neighbours.
+  let link: [[number, number], [number, number]] | null = null;
+  for (let d = 0; d < 4; d++) {
+    const e = (d + 1) % 4;
+    const a: [number, number] = [vx + DIR8[d][0], vz + DIR8[d][1]], b: [number, number] = [vx + DIR8[e][0], vz + DIR8[e][1]];
+    if (!diagLinked(map, ...a, ...b)) continue;
+    if (link) return null;
+    link = [a, b];
+  }
+  if (!link) return null;
+  // Straight on through one of its ends, coming or going; the diagonal's far side stays free.
+  const ahead: [number, number] = [2 * vx - px, 2 * vz - pz];
+  for (const [a, b] of [link, [link[1], link[0]]]) {
+    if (!((a[0] === px && a[1] === pz) || (a[0] === ahead[0] && a[1] === ahead[1]))) continue;
+    const other = map.cells[a[0] + b[0] - vx]?.[a[1] + b[1] - vz];
+    return other === CellType.Verge && getSlopeKind(map, vx, vz) === 'flat' ? b : null;
+  }
+  return null;
+}
+
+/** The links a route's diagonals keep apart once built (see roadDiag.ts), as keys; and the verge cells it takes. */
+export function routeCuts(map: TerrainMap, path: ReadonlyArray<{ x: number; z: number }>): { cuts: number[]; verge: Set<number> } {
+  const cuts: number[] = [], verge = new Set<number>(), n = map.size;
+  const road = (x: number, z: number) => map.cells[x]?.[z] === CellType.Road;
+  for (let i = 0; i < path.length; i++) {
+    const b = path[i], a = path[i - 1];
+    if (a && a.x !== b.x && a.z !== b.z && !diagLinked(map, a.x, a.z, b.x, b.z))
+      for (const [vx, vz] of [[a.x, b.z], [b.x, a.z]])
+        if (road(vx, vz)) {
+          // The end that is road already is on it: the new one stays apart.
+          const far = road(a.x, a.z) ? b : a;
+          if (!road(far.x, far.z)) cuts.push(orthKey(n, vx, vz, far.x, far.z));
+        }
+    if (map.cells[b.x]?.[b.z] !== CellType.Verge) continue;
+    const from = a ?? (path[i + 1] && { x: 2 * b.x - path[i + 1].x, z: 2 * b.z - path[i + 1].z });
+    const far = from && vergeStep(map, from.x, from.z, b.x, b.z);
+    if (!far) continue;
+    verge.add(b.x * n + b.z);
+    cuts.push(orthKey(n, b.x, b.z, far[0], far[1]));
+  }
+  return { cuts, verge };
 }
 
 /**
  * Keep the diagonal links and the Verge cells in step with the map: links
  * whose road is gone (or became something else) go, and so do the verges
- * no link needs any more.
+ * no link needs any more; and the cuts beside slanted junctions. The lots of
+ * large roundabouts are verge too, but for their arms.
  */
 export function tidyDiag(map: TerrainMap): TerrainMap {
-  if (!map.roadDiag) return map;
+  if (!map.roadDiag && !map.rounds) return map;
   const n = map.size;
-  const keep = new Set<number>(), side = new Set<number>();
-  for (const k of map.roadDiag) {
+  const keep = new Set<number>(), side = new Set<number>(), cut = new Set<number>();
+  for (const r of map.rounds ?? [])
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (Math.abs(a) + Math.abs(b) !== 2 || (a && b)) side.add((r.x + a) * n + r.z + b);
+  for (const k of map.roadDiag ?? []) {
     const [[ax, az], [bx, bz]] = diagCells(n, k);
     const ok = [[ax, az], [bx, bz]].every(([x, z]) => map.cells[x][z] === CellType.Road && !stationAt(map, x, z) && hwAt(map, x, z) < 0);
-    if (!ok || !SIDE_OK.has(map.cells[ax][bz]) || !SIDE_OK.has(map.cells[bx][az])) continue;
+    if (!ok) continue;
+    // Beside it: free, or (one of them) a road that joins at one end only.
+    const cuts: number[] = [], free: number[] = [];
+    for (const [vx, vz] of [[ax, bz], [bx, az]]) {
+      if (SIDE_OK.has(map.cells[vx][vz])) free.push(vx * n + vz);
+      else if (map.cells[vx][vz] === CellType.Road) for (const [ex, ez] of [[ax, az], [bx, bz]]) if (map.roadCut?.has(orthKey(n, vx, vz, ex, ez))) cuts.push(orthKey(n, vx, vz, ex, ez));
+    }
+    if (free.length + cuts.length !== 2 || !free.length) continue;
     keep.add(k);
-    side.add(ax * n + bz).add(bx * n + az);
+    for (const v of free) side.add(v);
+    for (const c of cuts) cut.add(c);
   }
   let cells = map.cells;
   let cleared: Set<number> | null = null;
@@ -182,8 +255,8 @@ export function tidyDiag(map: TerrainMap): TerrainMap {
       cells[x][z] = want ? CellType.Verge : map.heights[x][z] > 0 ? CellType.Hill : CellType.Empty;
       (cleared ??= new Set(map.cleared ?? [])).add(cellKey(n, x, z));
     }
-  if (keep.size === map.roadDiag.size && cells === map.cells) return map;
-  return { ...map, cells, roadDiag: keep, ...(cleared ? { cleared } : {}) };
+  if (keep.size === (map.roadDiag?.size ?? 0) && cut.size === (map.roadCut?.size ?? 0) && cells === map.cells) return map;
+  return { ...map, cells, roadDiag: keep, roadCut: cut, ...(cleared ? { cleared } : {}) };
 }
 
 /** The diagonal steps of a route that aren't built yet. */

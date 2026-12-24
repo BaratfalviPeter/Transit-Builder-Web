@@ -19,6 +19,8 @@ import {
   DIR8,
   lightAxis,
   lightState,
+  ROUND_IN,
+  ROUND_OUT,
   signJunction,
   useTransport,
   type ControlKind,
@@ -202,7 +204,7 @@ export function TrafficPreview({
   cellSize: number;
   x: number;
   z: number;
-  kind: ControlKind | 'ramp';
+  kind: ControlKind | 'ramp' | 'biground';
   problem: string | null;
   cost: number;
   canAfford: boolean;
@@ -213,12 +215,32 @@ export function TrafficPreview({
   const y = (groundAtGrid(map, x, z) + ROAD_TOP) * cellSize;
   return (
     <group position={[(x - half) * cellSize, y, (z - half) * cellSize]}>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, 0]}>
-        <planeGeometry args={[cellSize * 0.94, cellSize * 0.94]} />
-        <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.45} depthWrite={false} />
-      </mesh>
+      {kind === 'biground' ? (
+        <group scale={cellSize}>
+          {/* The lot, the ring, the four mouths. */}
+          <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, 0]}>
+            <planeGeometry args={[5, 5]} />
+            <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.16} depthWrite={false} />
+          </mesh>
+          <mesh rotation-x={-Math.PI / 2} position={[0, 0.03, 0]}>
+            <ringGeometry args={[ROUND_IN, ROUND_OUT, 48]} />
+            <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.55} depthWrite={false} />
+          </mesh>
+          {[0, 1, 2, 3].map((d) => (
+            <mesh key={d} rotation={[-Math.PI / 2, 0, (d * Math.PI) / 2]} position={[DIR8[d][0] * 2.55, 0.03, DIR8[d][1] * 2.55]}>
+              <planeGeometry args={[0.5, 0.8]} />
+              <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.55} depthWrite={false} />
+            </mesh>
+          ))}
+        </group>
+      ) : (
+        <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, 0]}>
+          <planeGeometry args={[cellSize * 0.94, cellSize * 0.94]} />
+          <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.45} depthWrite={false} />
+        </mesh>
+      )}
       <Html zIndexRange={[10, 0]} position={[0, cellSize * 0.9, 0]} center style={{ pointerEvents: 'none' }}>
-        <div className={'station-tip' + (ok ? '' : ' is-bad')}>{ok ? `${kind === 'ramp' ? 'Felhajtó' : CONTROL_LABEL[kind]} · $${cost}` : reason}</div>
+        <div className={'station-tip' + (ok ? '' : ' is-bad')}>{ok ? `${kind === 'ramp' ? 'Felhajtó' : kind === 'biground' ? 'Nagy körforgalom' : CONTROL_LABEL[kind]} · $${cost}` : reason}</div>
       </Html>
     </group>
   );

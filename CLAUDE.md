@@ -175,6 +175,15 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   lépés. KORLÁTOK: átlós szakasz csak sík terepen; sín, autópálya, felhajtó, hídfő nem lehet rajta (a sín csak egyenes utat keresztez). Teszt (scratchpad
   `t/`): `diag.ts` (6 kamionhálózat, lámpával, körforgalommal is: ütközés / ugrás 0), `fuzz.ts` (véletlen építés + bontás valódi térképen: 0 hiba),
   `plan.ts` (234 terv, átlag ~22 ms), `yard.ts` (a rakodók viselkedése változatlan).
+- CSOMÓPONTOK (2026-12, az új útrendszer 2. része). FERDE BECSATLAKOZÁS (T / X / Y, 45°): az átlós kapcsolat EGYIK oldalcellája lehet út is; az
+  ilyen úttól az átló távolabbi vége el van vágva (`map.roadCut`, `orthKey`; `slantOk`, `routeCuts`, `tidyDiag`), különben magától összekapcsolódna.
+  Átló Verge-én egyenes út átmehet, ha pont az átló végén halad át (`vergeStep`). Rajz: `roadCurve.ts` `slants` / `inWedge` / `node` (a két út közti ék).
+  Szimuláció: `junctionCell` (a ferde ágak első ~1 cellája a csomóponthoz számít), hajtű-ív a `buildLane`-ben (`HAIRPIN`). NAGY KÖRFORGALOM (eszköz `biground`,
+  O, $3000, fenntartás 40): `sim/rounds.ts`, `map.rounds` (középpontok), 5×5 sík telek: a 4 oldal közepe útcella (kar), a többi Verge; a kamion karról karra
+  „ugrik” az útvonalban, a sáv a körön megy (`Lane.rings`), a körön haladónak elsőbbsége van (`ringWait`, max. `RING_MAX` 6). `roundSpot`: meglévő kereszteződésre
+  ugrik. Rajz: `roundMesh.ts` (burkolat), `RoundIslands.tsx` (sziget). Bontás: az egész egyben. Visszavonható. Javítva még: két közeli csomópont közti
+  beszorulás (`endStill`), a tervező a híd közepén oldalra „lelépett” (`along`, pathfind.ts). Teszt (scratchpad `t/`): `junc.ts` (ring / ring2 / slant, 8–28 kamion:
+  ütközés 0, holtpont 0), `fuzz.ts` (körforgalommal, ferde csatlakozással), böngésző `rmouse.cjs`, `rtrk.cjs`.
 - ÚTTÍPUSOK (`src/sim/roads.ts`, 2026-11): FÖLDÚT (eszköz `dirtroad`, E, $4 / cella, fenntartás 0,3) és FŐÚT
   (`road`, 1, $10, fenntartás 1). Mindkettő `CellType.Road`; a földút-cellák a `map.dirt` halmazban (mentve tömbként;
   régi mentés: minden főút). FELÚJÍTÁS: főutat húzva a földútra `UPGRADE_PRICE` ($6) / cella (`dirtOnPath`,
@@ -223,7 +232,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Kamera (`CameraRig.tsx`): a görgő az egér felé zoomol (`zoomToCursor`); WASD lágyan gyorsul (és tartva tovább gyorsul), elengedve
   kisiklik, a zoomtól függ; érzékenység `cameraSettings.ts` (Dev fül csúszka, localStorage),
   a forgatás/zoom sebességét is szorozza.
-- Gyorsbillentyűk (`GameUI.tsx` KEYS / PANEL_KEYS): V/Esc, R/F/B, E földút, X autópálya, C felhajtó, 1–9 eszközök, G jelző, N híd, U alagút, Szóköz, T,
+- Gyorsbillentyűk (`GameUI.tsx` KEYS / PANEL_KEYS): V/Esc, R/F/B, E földút, X autópálya, C felhajtó, O nagy körforgalom, 1–9 eszközök, G jelző, N híd, U alagút, Szóköz, T,
   J/P/M/0 panelek (M = Játék: mentés, új játék; a 0 a beírt karakter szerint is: magyar billentyűzeten
   az 1 bal oldalán van, code 'Backquote'), H súgó; WASD a kamera (CameraRig). Az egy példányos listener ref-en át
   hívja a friss kezelőt (különben az Esc-re újrarajzolás közben elveszik a billentyű).
@@ -395,7 +404,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Futtatás: `node bot.cjs <seed> <napok> <tőke>`; a `botd.ts` járatonkénti bontást ad (`diag`).
 - HUD MÉRETEZÉS (2026-12, a felhasználó kérte: mindig teljesen látszódjon; `src/ui/useHudFit.ts`): MÉR, nem ablakszélesség szerint dönt. Felső
   sor `data-fit` 0–3 (minden / billentyűjelek nélkül / csak ikonok / a menü a pénzsáv alá); eszköztár: `--tool-w` 74–56 px egy sorban, alatta
-  két 11-es sor (`data-rows="wrap"`, Építés alul); alacsony ablak (`data-low`, < 720 px): alacsonyabb gombok. A `--hud-top` / `--hud-bottom` változó
+  két 12-es sor (`data-rows="wrap"`, Építés alul); alacsony ablak (`data-low`, < 720 px): alacsonyabb gombok. A `--hud-top` / `--hud-bottom` változó
   adja a helyet a paneleknek, feladatlistának, építési kártyáknak — új lebegő elem ezeket használja, ne fix px-et. A súgósor több sorba törik.
   `.ui` z-index 11 (a térkép feliratai fölött). Teszt: scratchpad `hud.cjs 1440x700 …` (kilógás / átfedés / levágott felirat, minden panellel).
 - BEÁLLÍTÁSOK + VISSZAJELZÉS: a Játék panelen (M, ⚙️) grafika, kamera-érzékenység, „Görgővel az egér felé
@@ -640,7 +649,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
 - Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Mergelve (#122): FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
 - Mergelve (#123): ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
-- Nyitott PR: ÍVES / ÁTLÓS UTAK (az új útrendszer 1. része).
+- Nyitott PR (#124): ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK (az új útrendszer 1–2. része).
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -664,8 +673,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) szebb csomópontok (ferde becsatlakozás, Y, nagy, több cellás
-  körforgalom); 3) autópálya ívekkel, hosszú felhajtóval, rendes csomóponttal.
+- ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
+  körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, rendes csomóponttal.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).
 - Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
   új árulánc (farm → malom → élelmiszergyár → város), az ipari épületek szintenként (1–5) láthatóan bővüljenek a saját telkükön (a rakodó külön marad, mert a játékos választja az oldalát és a számát).

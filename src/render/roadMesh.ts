@@ -29,6 +29,8 @@ import {
   routeNet,
   isDirt,
   isRamp,
+  armCell,
+  roundAt,
   rightOf,
   roadLinkDir,
   roadLinked,
@@ -37,6 +39,7 @@ import {
   type HwDir,
   type TerrainMap,
 } from '../sim';
+import { roundabout } from './roundMesh';
 import { curvedCell, holoLine, isCurved, type EndMark } from './roadCurve';
 import { CELL_STYLE } from './terrainStyle';
 
@@ -388,6 +391,7 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
   for (const k of roads) {
     const x = Math.floor(k / n), z = k % n;
     if (cutAt(map, x, z)) continue; // an underpass's ramp: Structures.tsx
+    if (roundAt(map, x, z)) continue; // an arm of a large roundabout: below
     const D = drapeOf(map, x, z, cellSize);
     if (hwAt(map, x, z) >= 0) {
       highwayCell(S, map, D, x, z);
@@ -436,6 +440,10 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
     if (!c.town && !c.full && !rail) for (const l of lines) strip(S.marks, D, l, 0.009, Y_MARK, 'line');
     if (!rail && !block) paint(S.marks, map, D, c, count, alongX, { bit, fanout, town: (a, b) => town[a * n + b] === 1 });
     if (!rail && !c.full) furniture(S.props, map, D, c, straight, alongX, cellSize);
+  }
+  for (const r of map.rounds ?? []) {
+    const arms = DIRS.map((d) => bit(...armCell(r, d), d));
+    roundabout(S, drapeOver(map, r.x, r.z, cellSize), arms, DIRS.some((d) => arms[d] && town[armCell(r, d)[0] * n + armCell(r, d)[1]] === 1));
   }
   return S;
 }

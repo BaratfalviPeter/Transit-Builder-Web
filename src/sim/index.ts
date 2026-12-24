@@ -34,6 +34,7 @@ export * from './selection';
 export * from './pipes';
 export * from './roads';
 export * from './roadDiag';
+export * from './rounds';
 export * from './roadShape';
 export * from './highway';
 export {

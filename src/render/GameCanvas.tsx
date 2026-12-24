@@ -37,6 +37,7 @@ import { NetworkView, Trucks } from './Transport';
 import { Trains } from './Trains';
 import { RailSignals, SignalPreview } from './Signals';
 import { LevelCrossings } from './LevelCrossings';
+import { RoundIslands } from './RoundIslands';
 import { TrafficControls, TrafficPreview } from './TrafficControls';
 import { DepotPlacement, OilDepotPlacement } from './Stations';
 import { PipePreview, Pipes } from './Pipes';
@@ -55,6 +56,7 @@ import {
   canStartRoute,
   controlOfTool,
   controlProblem,
+  roundSpot,
   depotProblem,
   oilDepotProblem,
   pipeCost,
@@ -529,13 +531,14 @@ function Scene() {
       const kind = controlOfTool(game.getActiveTool());
       const { x, z } = cellOf(wx, wz);
       if (game.getActiveTool() === 'ramp' && terrain.inBounds(x, z)) return { x, z, problem: rampProblem(terrain.getMap(), x, z) };
+      if (game.getActiveTool() === 'biground' && terrain.inBounds(x, z)) return roundSpot(terrain.getMap(), x, z);
       if (!kind || !terrain.inBounds(x, z)) return null;
       return { x, z, problem: controlProblem(terrain.getMap(), x, z, kind) };
     },
     [game, terrain, cellOf],
   );
   useEffect(() => {
-    if (controlOfTool(activeTool) === null && activeTool !== 'ramp') setTrafficHover(null);
+    if (controlOfTool(activeTool) === null && activeTool !== 'ramp' && activeTool !== 'biground') setTrafficHover(null);
   }, [activeTool]);
 
   // ---- Signal tool: hover a track, click to place / turn round -----------
@@ -631,7 +634,7 @@ function Scene() {
       active: () => {
         const t = game.getActiveTool();
         if (transport.getSnapshot().view) return false; // network view: stop markers take the clicks
-        return trackOf(t) !== null || stopToolKind(t) !== null || controlOfTool(t) !== null || t === 'ramp' || structKindOf(t) !== null || t === 'depot' || t === 'oildepot' || t === 'refinery' || t === 'pipe' || t === 'signal' || (t === 'select' && !getDev().editorOn);
+        return trackOf(t) !== null || stopToolKind(t) !== null || controlOfTool(t) !== null || t === 'ramp' || t === 'biground' || structKindOf(t) !== null || t === 'depot' || t === 'oildepot' || t === 'refinery' || t === 'pipe' || t === 'signal' || (t === 'select' && !getDev().editorOn);
       },
       onHover: (wx: number, wz: number) => {
         const sk = structKindOf(game.getActiveTool());
@@ -662,7 +665,7 @@ function Scene() {
           setDepotHover((cur) => (cur && cur.x0 === h.x0 && cur.z0 === h.z0 && cur.problem === h.problem ? cur : h));
           return;
         }
-        if (controlOfTool(game.getActiveTool()) !== null || game.getActiveTool() === 'ramp') {
+        if (controlOfTool(game.getActiveTool()) !== null || game.getActiveTool() === 'ramp' || game.getActiveTool() === 'biground') {
           const h = trafficTarget(wx, wz);
           setTrafficHover((cur) => (cur && h && cur.x === h.x && cur.z === h.z && cur.problem === h.problem ? cur : h));
           return;
@@ -779,6 +782,17 @@ function Scene() {
           const h = trafficTarget(wx, wz);
           if (!h || h.problem || !game.canAfford(tool.cost)) return;
           if (terrain.buildRamp(h.x, h.z)) game.spend(tool.cost);
+          setTrafficHover(trafficTarget(wx, wz));
+          return;
+        }
+        if (tool.id === 'biground') {
+          const h = trafficTarget(wx, wz);
+          if (!h || h.problem || !game.canAfford(tool.cost)) return;
+          const before = terrain.getMap();
+          if (terrain.buildRound(h.x, h.z)) {
+            game.spend(tool.cost);
+            undoStack.current.push({ before, after: terrain.getMap(), cost: tool.cost, at: performance.now() });
+          }
           setTrafficHover(trafficTarget(wx, wz));
           return;
         }
@@ -965,6 +979,7 @@ function Scene() {
       </EditorPick>
       {/* Lights, signs, roundabout islands. */}
       <TrafficControls map={map} cellSize={cellSize} />
+      <RoundIslands map={map} cellSize={cellSize} />
       {structPlan && <StructurePreview map={map} cellSize={cellSize} plan={structPlan} canAfford={money >= structPlan.cost} />}
       {activeTool === 'pipe' && <PipePreview map={map} cellSize={cellSize} start={pipeStart} end={pipeEnd} money={money} />}
       {depotHover && (activeTool === 'oildepot' || activeTool === 'refinery') && (
@@ -992,13 +1007,13 @@ function Scene() {
           canAfford={money >= TOOLS.depot.cost}
         />
       )}
-      {trafficHover && (controlOfTool(activeTool) || activeTool === 'ramp') && (
+      {trafficHover && (controlOfTool(activeTool) || activeTool === 'ramp' || activeTool === 'biground') && (
         <TrafficPreview
           map={map}
           cellSize={cellSize}
           x={trafficHover.x}
           z={trafficHover.z}
-          kind={controlOfTool(activeTool) ?? 'ramp'}
+          kind={controlOfTool(activeTool) ?? (activeTool === 'biground' ? 'biground' : 'ramp')}
           problem={trafficHover.problem}
           cost={TOOLS[activeTool].cost}
           canAfford={money >= TOOLS[activeTool].cost}

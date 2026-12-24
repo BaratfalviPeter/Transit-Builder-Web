@@ -84,13 +84,14 @@ export type Earn = (amount: number, lineId: number) => void;
 export interface MarketSink {
   deliver(item: Item, n: number): number;
 }
-import { brakeCapOn, laneAt, nearestS, polyLane, type Lane } from './lane';
+import { brakeCapOn, laneAt, nearestS, polyLane, type Lane, type LaneRing } from './lane';
 import { DIRT_SPEED, DIRT_STEP, HIGHWAY_STEP, MAIN_STEP, isDirt } from './roads';
 import { HIGHWAY_SPEED, HW_VEC, hwAt, isRamp, roadJumpOk, roadLinked, roadStep } from './highway';
 
 export { laneAt, nearestS, polyLane, type Lane };
 import { activeControl, lightAxis, lightState } from './traffic';
-import { diagLinked, DIR8, roadCell } from './roadDiag';
+import { diagLinked, DIR8, junctionCell, roadCell, roundArm, type Round } from './roadDiag';
+import { armCell, ROUND_R, ROUND_TURN } from './rounds';
 import { bendReach, mapNet } from './roadShape';
 import {
   CAR_GAP,
@@ -189,6 +190,19 @@ const STOP_HOLD = 1;
 const YIELD_LOOK = 1.8;
 /** Radius (cells) trucks drive round a roundabout's island. */
 export const ROUNDABOUT_R = 0.3;
+/**
+ * Large roundabouts: a truck about to join waits (this far before the lot's
+ * edge) while one on the ring is due at its place within RING_GAP cells, or
+ * has just gone by (RING_PAST: its trailer), and while RING_MAX are on it.
+ */
+const RING_LINE = 0.1;
+const RING_GAP = 2.1;
+const RING_PAST = 1.05;
+const RING_MAX = 6;
+/** Routing cost of a quarter of the ring. */
+const RING_STEP = 4 * MAIN_STEP;
+/** Longest rounding of a hairpin at a slanted junction (cells along both roads). */
+const HAIRPIN = 0.85;
 /** Seconds stopped at a stop (un)loading. */
 const STOP_TIME = 2;
 /** Delivery pay grows with the distance carried (cells). */
@@ -528,6 +542,12 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
         if (hw && !roadStep(map, x, z, nx, nz)) continue; // motorway: one-way, on / off at ramps
         relax(c, k);
       }
+      // Round a large roundabout to its next arm (one-way).
+      const arm = map.rounds?.length ? roundArm(map, x, z) : null;
+      if (arm) {
+        const [ax, az] = armCell(arm.r, (arm.d + 3) % 4);
+        if (isRoad(ax, az) && prev[ax * n + az] !== -1) relax(c, ax * n + az, RING_STEP / stepCost(ax * n + az));
+      }
       // Diagonal roads: corner to corner.
       if (map.roadDiag?.size)
         for (let d = 4; d < 8; d++) {
@@ -547,8 +567,15 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
  * after; its control point is where the two offset lanes meet — so a right
  * turn is tight and a left turn wide). A U-turn swings round the cell. Bends
  * with a diagonal arm are arcs, `reach` cells long on both sides (roadShape.ts).
+ * Between two arms of a large roundabout (`round`) it runs round the ring.
  */
-export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => boolean, reach?: (x: number, z: number) => number): Lane {
+export function buildLane(
+  path: Cell[],
+  roundabout?: (x: number, z: number) => boolean,
+  reach?: (x: number, z: number) => number,
+  round?: (x: number, z: number) => { r: Round; d: number } | null,
+): Lane {
+  const rings: Array<{ x: number; z: number; i0: number; on: number; off: number; i1: number; a0: number }> = [];
   const xs: number[] = [];
   const zs: number[] = [];
   const push = (x: number, z: number) => {
@@ -570,12 +597,58 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
       push(u * u * ax + 2 * u * t * kx + t * t * bx, u * u * az + 2 * u * t * kz + t * t * bz);
     }
   };
+  /** Is the way straight on through cell `i`? (Then a curve may reach into it.) */
+  const straight = (i: number) => {
+    if (i <= 0 || i >= path.length - 1) return true;
+    const a = dir(i - 1), b = dir(i);
+    return a[0] === b[0] && a[1] === b[1];
+  };
+  const step = (i: number) => Math.hypot(path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1]);
+  /** Through a large roundabout: in at path[i] (side `a`), out at side `b`. */
+  const throughRing = (r: Round, a: number, b: number) => {
+    const at = (d: number, along: number, w: number): [number, number] => {
+      const [ux, uz] = DIR8[d];
+      return [r.x + ux * along - uz * w, r.z + uz * along + ux * w];
+    };
+    // The way in curves right, onto the circle: about a centre outside it (`side` −1: in, 1: out).
+    const reachR = ROUND_R + ROUND_TURN, w = LANE + ROUND_TURN, along = Math.sqrt(reachR * reachR - w * w);
+    const phi = Math.atan2(w, along); // from the arm's axis to where the curve meets the circle
+    const bend = (d: number, side: -1 | 1) => {
+      const N = 8;
+      for (let k = 0; k <= N; k++) {
+        // From the lane (square to the arm) to the circle, or back.
+        const f = ((side < 0 ? k : N - k) / N) * (Math.PI / 2 - phi);
+        push(...at(d, along - ROUND_TURN * Math.sin(f), side * (w - ROUND_TURN * Math.cos(f))));
+      }
+    };
+    const angle = (d: number) => Math.atan2(DIR8[d][1], DIR8[d][0]);
+    const i0 = xs.length;
+    bend(a, -1);
+    const on = xs.length - 1, a0 = angle(a) - phi;
+    let sweep = a0 - (angle(b) + phi);
+    while (sweep <= 0.05) sweep += Math.PI * 2;
+    const N = Math.ceil(sweep / 0.12);
+    for (let k = 1; k < N; k++) push(r.x + Math.cos(a0 - (sweep * k) / N) * ROUND_R, r.z + Math.sin(a0 - (sweep * k) / N) * ROUND_R);
+    const off = xs.length;
+    bend(b, 1);
+    rings.push({ x: r.x, z: r.z, i0, on, off, i1: xs.length - 1, a0 });
+  };
   if (path.length === 1) push(path[0][0], path[0][1]);
   else {
     const r0 = right(dir(0));
     push(path[0][0] + r0[0], path[0][1] + r0[1]);
     for (let i = 1; i < path.length - 1; i++) {
       const [cx, cz] = path[i];
+      const arm = round?.(cx, cz);
+      if (arm) {
+        let j = i;
+        while (j + 1 < path.length && round!(...path[j + 1])?.r === arm.r) j++;
+        if (j > i && j < path.length - 1) {
+          throughRing(arm.r, arm.d, round!(...path[j])!.d);
+          i = j;
+          continue;
+        }
+      }
       const din = dir(i - 1), dout = dir(i);
       const rin = right(din), rout = right(dout);
       if (roundabout?.(cx, cz)) {
@@ -600,9 +673,11 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
       if (din[0] === dout[0] && din[1] === dout[1]) continue; // straight on
       const cos = din[0] * dout[0] + din[1] * dout[1];
       const slant = (v: [number, number]) => v[0] !== 0 && v[1] !== 0;
-      if (cos > -0.1 && (slant(din) || slant(dout))) {
+      if (cos > -0.99 && (slant(din) || slant(dout))) {
         const turn = Math.acos(cos), left = din[0] * dout[1] - din[1] * dout[0] < 0;
-        const T = reach?.(cx, cz) || 0.5, R = T / Math.tan(turn / 2);
+        // A hairpin (a slanted junction, the sharp way round) swings out as far as the roads go straight.
+        const room = Math.min(step(i - 1) - (straight(i - 1) ? 0 : 0.5), step(i) - (straight(i + 1) ? 0 : 0.5), HAIRPIN);
+        const T = cos > -0.1 ? reach?.(cx, cz) || 0.5 : room, R = T / Math.tan(turn / 2);
         // The arc's centre is square off its start; the lane runs LANE inside / outside it.
         const q = left ? -1 : 1;
         const sx = cx - din[0] * T, sz = cz - din[1] * T;
@@ -634,7 +709,10 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
   const cum = [0];
   for (let i = 1; i < xs.length; i++) cum.push(cum[i - 1] + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]));
   const deck = deckBoxes(path);
-  return deck.length ? { xs, zs, cum, length: cum[cum.length - 1], deck } : { xs, zs, cum, length: cum[cum.length - 1] };
+  const lane: Lane = { xs, zs, cum, length: cum[cum.length - 1] };
+  if (deck.length) lane.deck = deck;
+  if (rings.length) lane.rings = rings.map((q): LaneRing => ({ x: q.x, z: q.z, a0: q.a0, s0: cum[q.i0], on: cum[q.on], off: cum[q.off], s1: cum[q.i1] }));
+  return lane;
 }
 
 /** The stretches of a lane on dirt road / motorway cells (sampled every 0.1): [s0, s1, speed factor]. */
@@ -1079,6 +1157,20 @@ export class TransportSim {
           } else t.v = 0;
           continue;
         }
+        const ring = this.ringWait(t, 0.9);
+        if (ring >= 0) {
+          // Someone on the large roundabout goes first: halt at its edge.
+          t.blocked += dt;
+          const w = t.waitFor;
+          const room = this.heldUp(t, poses) ? 0 : ring;
+          t.waitFor = w;
+          if (room > 0.03) {
+            t.v = Math.min(t.v, Math.sqrt(2 * DECEL * 1.6 * room));
+            t.s += Math.min(t.v * dt, room);
+            this.updatePose(t, poses);
+          } else t.v = 0;
+          continue;
+        }
         if (this.junctionWait(t, map, poses)) {
           // Not to enter yet: brake to a halt at the line (still clear of
           // the truck ahead), not on the spot.
@@ -1234,7 +1326,7 @@ export class TransportSim {
     const cellAt = (d: number) => {
       const [x, z] = laneAt(lane, d);
       if (inBoxes(lane.deck, x, z)) return -1; // up on a bridge: no junction below counts
-      const [cx, cz] = roadCell(map, x, z);
+      const [cx, cz] = junctionCell(map, x, z);
       return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
     };
     const isJ = (c: number) => c >= 0 && jm[c] === 1;
@@ -1268,13 +1360,17 @@ export class TransportSim {
         this.reserved.delete(c); // stale
       }
     }
+    // A large roundabout right behind it: not to stand in the junction waiting for that.
+    if (this.ringWait(t, sOut - t.s + 1.2) >= 0) return true;
     // Room past the junction for the whole truck (or up to the stop).
     const end = Math.min(lane.length, sOut + TRUCK_HITCH + TRAILER_AXLE + 0.4);
+    // Behind one standing there it has to stop with its trailer out of the junction too.
+    const endStill = Math.min(lane.length, sOut + TRUCK_HITCH + TRAILER_AXLE + 0.25 + LOOK_AHEAD);
     for (const o of this.trucks) {
       const op = o !== t && poses.get(o.id);
       if (!op) continue;
       const body: Array<[number, number]> = [op.front, [op.x, op.z], op.rear, [(op.x + op.rear[0]) / 2, (op.z + op.rear[1]) / 2]];
-      for (let d = sIn; d <= end + 1e-6; d += 0.1) {
+      for (let d = sIn; d <= (o.v === 0 ? endStill : end) + 1e-6; d += 0.1) {
         const [px, pz] = laneAt(lane, d);
         if (inBoxes(lane.deck, px, pz) !== !!op.deck) continue;
         for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP) return this.waitOn(t, o);
@@ -1284,6 +1380,39 @@ export class TransportSim {
     for (const c of run) this.reserved.set(c, t.id);
     t.holdUntil = sOut + TRUCK_HITCH + TRAILER_AXLE + 0.2;
     return false;
+  }
+
+  /**
+   * About to join a large roundabout within `range` cells: how far it is to
+   * the line at its edge if it has to wait there for the traffic on the ring
+   * (noted as who it waits for), else −1.
+   */
+  private ringWait(t: Truck, range: number): number {
+    if (!t.lane?.rings || t.pass > 0) return -1;
+    const r = t.lane.rings.find((q) => q.s0 - RING_LINE >= t.s - 0.02);
+    if (!r || r.s0 - RING_LINE - t.s > range) return -1;
+    let on = 0, first: Truck | null = null;
+    for (const o of this.trucks) {
+      if (o === t || o.state !== 'drive' || !o.lane?.rings) continue;
+      for (const q of o.lane.rings) {
+        if (q.x !== r.x || q.z !== r.z || o.s <= q.s0 - RING_LINE + 0.05 || o.s > q.off + TRUCK_HITCH + TRAILER_AXLE) continue;
+        on++;
+        first ??= o;
+        // Where (on its lane) it passes the place I join — unless it leaves before, or came in just here.
+        const sweep = (((q.a0 - r.a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        if (sweep < 0.01 || sweep > 2 * Math.PI - 0.01) continue;
+        const there = q.on + sweep * ROUND_R;
+        if (there > q.off + 0.05) continue;
+        const gap = there - o.s;
+        if (gap < RING_GAP && gap > -RING_PAST) {
+          this.waitOn(t, o);
+          return Math.max(0, r.s0 - RING_LINE - t.s);
+        }
+      }
+    }
+    if (on < RING_MAX || !first) return -1;
+    this.waitOn(t, first);
+    return Math.max(0, r.s0 - RING_LINE - t.s);
   }
 
   /**
@@ -1423,7 +1552,7 @@ export class TransportSim {
       const oc = (d: number) => {
         const [x, z] = laneAt(ol, d);
         if (inBoxes(ol.deck, x, z)) return -1;
-        const [cx, cz] = roadCell(map, x, z);
+        const [cx, cz] = junctionCell(map, x, z);
         return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
       };
       if (run.has(oc(o.s))) continue; // already in it: the reservation handles it
@@ -1475,6 +1604,12 @@ export class TransportSim {
     // A level crossing closed ahead.
     const xing = this.crossingAhead(t, map, range);
     if (xing >= 0) cap = Math.min(cap, Math.sqrt(2 * DECEL * xing));
+    // A large roundabout ahead, with traffic on it.
+    if (lane.rings) {
+      const w = t.waitFor, ring = this.ringWait(t, range);
+      t.waitFor = w;
+      if (ring >= 0) cap = Math.min(cap, Math.sqrt(2 * DECEL * ring));
+    }
     // The next junction ahead (one this truck hasn't reserved yet).
     if (!t.holds.length) {
       const n = map.size;
@@ -1482,7 +1617,7 @@ export class TransportSim {
       const cellAt = (d: number) => {
         const [x, z] = laneAt(lane, d);
         if (inBoxes(lane.deck, x, z)) return -1;
-        const [cx, cz] = roadCell(map, x, z);
+        const [cx, cz] = junctionCell(map, x, z);
         return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
       };
       const here = cellAt(t.s);
@@ -1517,7 +1652,7 @@ export class TransportSim {
     for (let d = 0.05; d <= 0.8 && t.s + d <= lane.length; d += 0.05) {
       const [x, z] = laneAt(lane, t.s + d);
       if (inBoxes(lane.deck, x, z)) continue;
-      const [cx, cz] = roadCell(map, x, z);
+      const [cx, cz] = junctionCell(map, x, z);
       if (cx >= 0 && cz >= 0 && cx < n && cz < n && jm[cx * n + cz] === 1) return Math.max(0, d - STOP_LINE);
     }
     return 0;
@@ -1533,7 +1668,7 @@ export class TransportSim {
   /** The lane along a route (round any roundabouts on it). */
   private laneOf(path: Cell[], map: TerrainMap): Lane {
     const net = map.roadDiag?.size ? mapNet(map) : null;
-    const lane = buildLane(path, (x, z) => activeControl(map, x, z) === 'roundabout', net ? (x, z) => bendReach(net, x, z) : undefined);
+    const lane = buildLane(path, (x, z) => activeControl(map, x, z) === 'roundabout', net ? (x, z) => bendReach(net, x, z) : undefined, map.rounds?.length ? (x, z) => roundArm(map, x, z) : undefined);
     if (map.dirt?.size || map.highway?.size) {
       const zones = speedZones(lane, map);
       if (zones.length) {

@@ -373,6 +373,10 @@ export interface TerrainMap {
   readonly ramps?: ReadonlySet<number>;
   /** Diagonal road links, corner to corner (roadDiag.ts `diagKey`). */
   readonly roadDiag?: ReadonlySet<number>;
+  /** Side-by-side road cells that are NOT joined (roadDiag.ts `orthKey`): beside a diagonal road's junction. */
+  readonly roadCut?: ReadonlySet<number>;
+  /** Large roundabouts (rounds.ts), by their centre cell. */
+  readonly rounds?: readonly import('./roadDiag').Round[];
   /** Dirt road cells (x·size + z; see roads.ts); every other Road cell is a main road. */
   readonly dirt?: ReadonlySet<number>;
   /** Oil pipeline cells (x·size + z; see pipes.ts): under water / underground, over any cell. */

@@ -20,7 +20,7 @@
  * `blocked: true`, so the UI can show it red.
  */
 
-import { groundStepOk, MAX_SPAN, structureProblem, structureStep, UNDERPASS_MAX, type PlannedSpan } from './structures';
+import { interiorAt, groundStepOk, MAX_SPAN, structureProblem, structureStep, UNDERPASS_MAX, type PlannedSpan } from './structures';
 import {
   canBuildRailAt,
   canBuildRoadAt,
@@ -32,7 +32,7 @@ import {
 } from './terrain';
 import { hasRailAt, roadCrossingAxis } from './railNet';
 import { DIR8, opp8 } from './roadDiag';
-import { bitCount, diagOk, mapNet } from './roadShape';
+import { bitCount, diagOk, vergeStep, mapNet } from './roadShape';
 
 export interface GridCell {
   x: number;
@@ -292,9 +292,12 @@ export function findTrackPath(
     const hHere = map.heights[x][z];
     // Start states carry a dummy heading: no turn cost / U-turn rule there.
     const isStart = !diag && cell === startCell && g[s] === 0;
+    const span = opts.free || from[s] < 0 ? null : interiorAt(map, x, z);
+    // Heading along a bridge / tunnel here: up on (down in) it, no way off but its end.
+    const along = !!span && isXDir(d) === (span.a[1] === span.b[1]) && d < 4;
     const seed = diag && from[s] < 0; // (its own heading only: that is what it paid for)
     for (let nd = 0; nd < HEADS; nd++) {
-      if (seed && nd !== d) continue;
+      if ((seed || along) && nd !== d) continue;
       if (diag && COS[d][nd] < -0.1) continue; // never sharper than a right angle
       // No U-turns (they'd only ever revisit the cell we came from).
       if (!isStart && (d ^ 1) === nd) continue;
@@ -310,7 +313,7 @@ export function findTrackPath(
       const turn = isStart ? 0 : turnCost(d, nd);
       if (nd >= 4) {
         // Corner to corner (a span's end is left straight on).
-        if (spanInto.has(s) || !passable(nx, nz) || !diagOk(map, x, z, nx, nz)) continue;
+        if (spanInto.has(s) || !passable(nx, nz) || map.cells[x][z] === CellType.Verge || !diagOk(map, x, z, nx, nz)) continue;
         let cost = map.cells[nx][nz] === type ? REUSE_COST : STEP_COST;
         if (map.cells[nx][nz] === CellType.Forest) cost += FOREST_COST;
         if (opts.extra) cost += opts.extra(nx, nz);
@@ -329,7 +332,10 @@ export function findTrackPath(
       }
       // Along a bridge / through a tunnel: on the structure, whatever is below.
       const onSpan = structureStep(map, { x, z }, { x: nx, z: nz }, type === CellType.Rail ? 'rail' : 'road') !== null;
-      if (!onSpan && !passable(nx, nz)) continue;
+      // The verge of a diagonal road: straight over it, through that road's end.
+      const verge = diag && !onSpan && map.cells[nx][nz] === CellType.Verge && vergeStep(map, x, z, nx, nz) !== null;
+      if (!onSpan && !verge && !passable(nx, nz)) continue;
+      if (map.cells[x][z] === CellType.Verge && nd !== d) continue;
       if (!onSpan && !groundStepOk(map, { x, z }, { x: nx, z: nz })) continue; // not along under a bridge
       // Level crossings: the road runs straight across the rail.
       if (!onSpan && type === CellType.Road) {

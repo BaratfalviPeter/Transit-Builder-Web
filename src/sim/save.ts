@@ -22,10 +22,11 @@ export const SAVE_KEY = 'transit-builder:save';
 export const SAVE_VERSION = 1;
 
 /** The map as plain JSON (its Set / Map fields as arrays). */
-type MapSave = Omit<TerrainMap, 'cleared' | 'controls' | 'dirt' | 'highway' | 'ramps' | 'roadDiag'> & {
+type MapSave = Omit<TerrainMap, 'cleared' | 'controls' | 'dirt' | 'highway' | 'ramps' | 'roadDiag' | 'roadCut'> & {
   cleared?: number[];
   dirt?: number[];
   roadDiag?: number[];
+  roadCut?: number[];
   highway?: Array<[number, HwDir]>;
   ramps?: number[];
   controls?: Array<[number, ControlKind]>;
@@ -51,7 +52,7 @@ export interface SaveParts {
 }
 
 export function toSave(p: SaveParts): SaveData {
-  const { cleared, controls, dirt, highway, ramps, roadDiag, ...rest } = p.map;
+  const { cleared, controls, dirt, highway, ramps, roadDiag, roadCut, ...rest } = p.map;
   return {
     version: SAVE_VERSION,
     savedAt: Date.now(),
@@ -62,6 +63,7 @@ export function toSave(p: SaveParts): SaveData {
       ...(dirt?.size ? { dirt: [...dirt] } : {}),
       ...(highway?.size ? { highway: [...highway] } : {}),
       ...(roadDiag?.size ? { roadDiag: [...roadDiag] } : {}),
+      ...(roadCut?.size ? { roadCut: [...roadCut] } : {}),
       ...(ramps?.size ? { ramps: [...ramps] } : {}),
     },
     lines: p.lines.slice(),
@@ -73,7 +75,7 @@ export function toSave(p: SaveParts): SaveData {
 
 /** The map of a save, with its Set / Map fields rebuilt. */
 export function mapOf(s: SaveData): TerrainMap {
-  const { cleared, controls, dirt, highway, ramps, roadDiag, ...rest } = s.map;
+  const { cleared, controls, dirt, highway, ramps, roadDiag, roadCut, ...rest } = s.map;
   return {
     ...rest,
     ...(cleared ? { cleared: new Set(cleared) } : {}),
@@ -81,6 +83,7 @@ export function mapOf(s: SaveData): TerrainMap {
     ...(dirt ? { dirt: new Set(dirt) } : {}),
     ...(highway ? { highway: new Map(highway) } : {}),
     ...(roadDiag ? { roadDiag: new Set(roadDiag) } : {}),
+    ...(roadCut ? { roadCut: new Set(roadCut) } : {}),
     ...(ramps ? { ramps: new Set(ramps) } : {}),
   };
 }

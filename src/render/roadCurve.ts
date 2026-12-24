@@ -39,12 +39,51 @@ export interface CurveCell {
   drop: (dx: number, dz: number) => boolean;
 }
 
+/**
+ * Slanted junctions: two arms 45° apart. Their surfaces grow together up to
+ * about a cell from the junction; the wedge between them is drawn by the
+ * junction, and the two roads leave out their edge on that side (`Wedge`).
+ */
+const WEDGE = 1.2;
+/** Rounding of the wedge's tip. */
+const TIP = 0.06;
+const angleOf = (d: number) => (Math.atan2(DIR8[d][1], DIR8[d][0]) + Math.PI * 2) % (Math.PI * 2);
+/** Pairs of arms 45° apart, [a, b] by growing angle. */
+function slants(bits: number): Array<[number, number]> {
+  if (!(bits >> 4)) return [];
+  const out: Array<[number, number]> = [];
+  for (let d = 0; d < 4; d++) {
+    if (!(bits & (1 << d))) continue;
+    // The diagonal just after / before direction d (DIR8: 4 between 0 and 1, …).
+    if (bits & (1 << (4 + d))) out.push([d, 4 + d]);
+    if (bits & (1 << (4 + ((d + 3) % 4)))) out.push([4 + ((d + 3) % 4), d]);
+  }
+  return out;
+}
+interface Wedge { ox: number; oz: number; u: P2; v: P2 }
+/** The wedges of the junctions next to a cell (relative to it) that its arms are part of. */
+function wedgesAt(net: RoadNet, x: number, z: number): Wedge[] {
+  const out: Wedge[] = [], bits = net.dirs(x, z);
+  for (let d = 0; d < 8; d++) {
+    if (!(bits & (1 << d))) continue;
+    const back = opp8(d);
+    for (const [a, b] of slants(net.dirs(x + DIR8[d][0], z + DIR8[d][1]))) if (a === back || b === back) out.push({ ox: DIR8[d][0], oz: DIR8[d][1], u: unit(a), v: unit(b) });
+  }
+  return out;
+}
+/** Is point p between the two arms of one of them (nearer than `reach` along both)? */
+const inWedge = (ws: Wedge[], p: P2, reach = WEDGE) =>
+  ws.some(({ ox, oz, u, v }) => {
+    const rx = p[0] - ox, rz = p[1] - oz;
+    return u[0] * rz - u[1] * rx > 0 && rx * v[1] - rz * v[0] > 0 && rx * u[0] + rz * u[1] < reach && rx * v[0] + rz * v[1] < reach;
+  });
+
 const unit = (d: number): P2 => [DIR8[d][0] / stepLen(d), DIR8[d][1] / stepLen(d)];
 
 /** Is this cell drawn here? */
 export function isCurved(net: RoadNet, x: number, z: number): boolean {
   const b = net.dirs(x, z);
-  if (b >> 4) return true;
+  if (b >> 4 || wedgesAt(net, x, z).length) return true;
   if (bitCount(b) !== 2) return false;
   for (let d = 0; d < 4; d++) if (b & (1 << d) && bendReach(net, x + DIR8[d][0], z + DIR8[d][1]) > 0.5 + 1e-6) return true;
   return false;
@@ -144,8 +183,8 @@ function branchAt(net: RoadNet, x: number, z: number, d: number, n: P2): boolean
 const NEAR = [0.02, 0.045, 0.07, 0.1, 0.14];
 
 export function curvedCell(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: number): void {
-  const n = bitCount(c.net.dirs(c.x, c.z));
-  if (n > 2) node(S, D, c, color);
+  const bits = c.net.dirs(c.x, c.z);
+  if (bitCount(bits) > 2 || slants(bits).length) node(S, D, c, color);
   else ribbon(S, D, c, color, cs);
 }
 
@@ -167,6 +206,9 @@ function ribbon(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: num
   if (in0.some(Boolean)) NEAR.forEach((v) => ss.add(v));
   if (in1.some(Boolean)) NEAR.forEach((v) => ss.add(L - v));
   if (c.dirt) for (let i = 1; i < 6; i++) ss.add((L * i) / 6);
+  const ws = wedgesAt(net, x, z);
+  const top = ws.length && c.dirt ? Y_TOP - 0.004 : Y_TOP; // (under the asphalt it runs into)
+  if (ws.length) for (let i = 1; i < 20; i++) ss.add((L * i) / 20);
   const at = [...ss].sort((p, q) => p - q);
   const edge = (s: number, k: number) => {
     const w = half + flare(s, in0[k]) + flare(L - s, in1[k]);
@@ -181,9 +223,10 @@ function ribbon(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: num
   for (let i = 1; i < at.length; i++) {
     const s = at[i - 1], t = at[i];
     if (t - s < 1e-5) continue;
-    S.top.quad(d3(line.p(s, edge(s, 0)), Y_TOP), d3(line.p(t, edge(t, 0)), Y_TOP), d3(line.p(t, -edge(t, 1)), Y_TOP), d3(line.p(s, -edge(s, 1)), Y_TOP), color);
+    S.top.quad(d3(line.p(s, edge(s, 0)), top), d3(line.p(t, edge(t, 0)), top), d3(line.p(t, -edge(t, 1)), top), d3(line.p(s, -edge(s, 1)), top), color);
     for (const k of [0, 1]) {
       const g = k ? -1 : 1, e = edge(s, k), f = edge(t, k);
+      if (ws.length && inWedge(ws, line.p((s + t) / 2, g * (half + 0.02)))) continue;
       const p = line.p(s, g * e), q = line.p(t, g * f), po = line.p(s, g * outer(e)), qo = line.p(t, g * outer(f));
       S.ground.quad(d3(p, gy), d3(q, gy), d3(qo, gy), d3(po, gy), gc);
       if (c.town && !c.dirt) curb(S.ground, D, p, q, po, qo);
@@ -191,21 +234,28 @@ function ribbon(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: num
   }
   if (!two) cap(S, D, line.at(L), half, c, color, gy, gc);
   if (c.bare) return;
+  // A line along it, but for where a slanted junction takes over.
+  const clear = (pts: P2[], hw: number, col: ColorName) => {
+    if (!ws.length) return strip(S.marks, D, pts, hw, Y_MARK, col);
+    for (let i = 1; i < pts.length; i++) if (!inWedge(ws, [(pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2])) strip(S.marks, D, [pts[i - 1], pts[i]], hw, Y_MARK, col);
+  };
   if (c.dirt) {
-    for (const o of [-0.255, -0.145, 0.145, 0.255]) strip(S.marks, D, line.run(0, L, o), 0.022, Y_MARK, 'rut');
+    for (const o of [-0.255, -0.145, 0.145, 0.255]) clear(at.map((s) => line.p(s, o)), 0.022, 'rut');
     for (let i = 0; i < 3; i++) if ((x * 7 + z * 3 + i) % 3) strip(S.marks, D, line.run(L * (0.05 + i * 0.32), L * (0.24 + i * 0.32), 0), 0.026, Y_MARK, 'tuft');
     return;
   }
-  if (!c.town) for (const k of [0, 1]) strip(S.marks, D, at.map((s) => line.p(s, (k ? -1 : 1) * (edge(s, k) - 0.035))), 0.009, Y_MARK, 'line');
+  if (!c.town) for (const k of [0, 1]) clear(at.map((s) => line.p(s, (k ? -1 : 1) * (edge(s, k) - 0.035))), 0.009, 'line');
   // Towards a junction: a crossing for people, the line to stop at.
   const marks: Array<[number, EndMark | null, number]> = [[0, c.end(a), 1], [L, two ? c.end(two[1]) : null, -1]];
   let s0 = 0, s1 = L;
   for (const [from, m, g] of marks) {
     if (!m) continue;
+    // At a slanted junction: further back, out of the other road's way, and no zebra.
+    const slant = ws.some((w) => { const o = line.at(from); return Math.hypot(w.ox - o.x, w.oz - o.z) < 0.8; });
     // `g` 1: the junction is at the start — its traffic comes along the line backwards, so its right is our left.
     const p = (dist: number, w: number) => line.p(from + g * dist, -g * w);
-    if (m.zebra) for (let i = 0; i < 6; i++) strip(S.marks, D, [p(0.07, -0.325 + i * 0.13), p(0.23, -0.325 + i * 0.13)], 0.032, Y_MARK, 'stop');
-    const bar = m.zebra ? 0.3 : 0.1;
+    if (m.zebra && !slant) for (let i = 0; i < 6; i++) strip(S.marks, D, [p(0.07, -0.325 + i * 0.13), p(0.23, -0.325 + i * 0.13)], 0.032, Y_MARK, 'stop');
+    const bar = slant ? 0.42 : m.zebra ? 0.3 : 0.1;
     if (m.bar === 'stop') strip(S.marks, D, [p(bar, 0.03), p(bar, 0.35)], 0.024, Y_MARK, 'stop');
     else if (m.bar === 'yield')
       for (let i = 0; i < 4; i++) {
@@ -221,6 +271,7 @@ function ribbon(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: num
   const mid = line.at(L / 2);
   for (const g of [1, -1]) {
     const nx = -mid.tz * g, nz = mid.tx * g;
+    if (ws.length && inWedge(ws, line.p(L / 2, g * 0.46), 1.6)) continue;
     if (c.drop(Math.round(nx), Math.round(nz))) guard(S.props, D, cs, line.run(0, L, g * 0.455));
     else if (c.town) {
       if ((((x + z) % 4) + 4) % 4 === (g > 0 ? 0 : 2)) lampPost(S.props, D(...line.p(L / 2, g * 0.456), Y_WALK), [-nx, -nz], cs);
@@ -245,11 +296,22 @@ function cap(S: RoadSheets, D: Drape, e: Sec, half: number, c: CurveCell, color:
 }
 
 /** Points round the corner from arm `a` to the next arm `b` (counted by angle): half width `w`, rounded with radius `r`. */
-function corner(a: number, b: number, theta: number, w: number, r: number): P2[] {
-  const u = unit(a), v = unit(b), la = stepLen(a) / 2, lb = stepLen(b) / 2;
+function corner(a: number, b: number, theta: number, w: number, r: number, la = stepLen(a) / 2, lb = stepLen(b) / 2): P2[] {
+  const u = unit(a), v = unit(b);
   const nu: P2 = [-u[1], u[0]], nv: P2 = [v[1], -v[0]];
   const N = 10, out: P2[] = [];
   const pt = (q: P2, m: P2, along: number, o: number): P2 => [q[0] * along + m[0] * o, q[1] * along + m[1] * o];
+  if (theta > Math.PI + 0.1) {
+    // The far side of roads all going one way: round their end.
+    const turn = theta - Math.PI;
+    out.push(pt(u, nu, la, w));
+    for (let i = 0; i <= N; i++) {
+      const co = Math.cos((turn * i) / N), si = Math.sin((turn * i) / N);
+      out.push([(nu[0] * co - nu[1] * si) * w, (nu[0] * si + nu[1] * co) * w]);
+    }
+    out.push(pt(v, nv, lb, w));
+    return out;
+  }
   if (theta > Math.PI - 0.05) {
     for (let i = 0; i <= N + 2; i++) out.push(i <= N / 2 ? pt(u, nu, la * (1 - i / (N / 2)), w) : pt(v, nv, (lb * (i - N / 2 - 1)) / (N / 2 + 1), w));
     return out;
@@ -274,11 +336,11 @@ function corner(a: number, b: number, theta: number, w: number, r: number): P2[]
   return out;
 }
 
-/** Three or four roads meeting, at any angles from 90° up. */
+/** Three or more roads meeting (or two, 45° apart), at any angles. */
 function node(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName): void {
   const bits = c.net.dirs(c.x, c.z);
   const arms = [0, 1, 2, 3, 4, 5, 6, 7].filter((d) => bits & (1 << d));
-  const angle = (d: number) => (Math.atan2(DIR8[d][1], DIR8[d][0]) + Math.PI * 2) % (Math.PI * 2);
+  const angle = angleOf, ws = wedgesAt(c.net, c.x, c.z);
   arms.sort((p, q) => angle(p) - angle(q));
   const half = c.dirt ? DIRT_HALF : ROAD_HALF;
   const gy = c.town ? Y_WALK : Y_GROUND;
@@ -289,6 +351,25 @@ function node(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName): void {
   arms.forEach((a, i) => {
     const b = arms[(i + 1) % arms.length];
     const theta = (angle(b) - angle(a) + Math.PI * 2) % (Math.PI * 2);
+    if (theta < 1) {
+      // The wedge: this cell's part, then its tip out between the two roads.
+      const u = unit(a), v = unit(b), la = stepLen(a) / 2, lb = stepLen(b) / 2;
+      // Where the straight road's edge meets the start of the slanted one's surface.
+      const s = (Math.SQRT1_2 - half * Math.SQRT1_2) / Math.SQRT1_2;
+      const byU = (q: number): P2 => [u[0] * q - u[1] * half, u[1] * q + u[0] * half];
+      const byV = (q: number): P2 => [v[0] * q + v[1] * half, v[1] * q - v[0] * half];
+      rim.push([u[0] * la, u[1] * la], ...(a < 4 ? [byU(la), byU(s)] : [byV(s), byV(lb)]), [v[0] * lb, v[1] * lb]);
+      const tip = corner(a, b, theta, half, TIP, WEDGE, WEDGE), far = corner(a, b, theta, 0.5, 0.001, WEDGE, WEDGE);
+      const m: P2 = [(u[0] + v[0]) * 0.46, (u[1] + v[1]) * 0.46];
+      for (let k = 1; k < tip.length; k++) {
+        if (Math.hypot(tip[k][0] - tip[k - 1][0], tip[k][1] - tip[k - 1][1]) < 1e-5) continue;
+        S.top.quad(d3(m, Y_TOP - 0.003), d3(tip[k - 1], Y_TOP - 0.003), d3(tip[k], Y_TOP - 0.003), d3(m, Y_TOP - 0.003), color);
+        S.ground.quad(d3(tip[k - 1], gy), d3(tip[k], gy), d3(far[k], gy), d3(far[k - 1], gy), gc);
+        if (c.town && !c.dirt) curb(S.ground, D, tip[k - 1], tip[k], far[k - 1], far[k]);
+      }
+      if (!c.dirt && !c.town && !c.bare) strip(S.marks, D, corner(a, b, theta, half - 0.035, TIP + 0.035, WEDGE, WEDGE), 0.009, Y_MARK, 'line');
+      return;
+    }
     const solid = a < 4 && b < 4 && theta < Math.PI - 0.1 && c.solid(a, b);
     const r = theta > Math.PI * 0.6 ? 0.55 : FILLET;
     const out = corner(a, b, theta, 0.5, 0.001);
@@ -297,10 +378,14 @@ function node(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName): void {
     if (solid) return;
     for (let k = 1; k < pts.length; k++) {
       if (Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]) < 1e-5) continue;
+      if (ws.length && inWedge(ws, [(out[k][0] + out[k - 1][0]) / 2, (out[k][1] + out[k - 1][1]) / 2])) continue;
       S.ground.quad(d3(pts[k - 1], gy), d3(pts[k], gy), d3(out[k], gy), d3(out[k - 1], gy), gc);
       if (c.town && !c.dirt) curb(S.ground, D, pts[k - 1], pts[k], out[k - 1], out[k]);
     }
-    if (!c.dirt && !c.town && !c.bare && !c.roundabout) strip(S.marks, D, corner(a, b, theta, half - 0.035, r + 0.035), 0.009, Y_MARK, 'line');
+    if (!c.dirt && !c.town && !c.bare && !c.roundabout) {
+      const l = corner(a, b, theta, half - 0.035, r + 0.035);
+      for (let k = 1; k < l.length; k++) if (!ws.length || !inWedge(ws, l[k])) strip(S.marks, D, [l[k - 1], l[k]], 0.009, Y_MARK, 'line');
+    }
   });
   for (let i = 0; i < rim.length; i++) {
     const p = rim[i], q = rim[(i + 1) % rim.length];

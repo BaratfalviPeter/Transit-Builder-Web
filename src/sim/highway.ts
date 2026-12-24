@@ -15,7 +15,7 @@
 
 import { CellType, canBuildRoadAt, type TerrainMap } from './terrain';
 import { hasRailAt } from './railNet';
-import { hasDiagAt } from './roadDiag';
+import { hasDiagAt, roadCutAt } from './roadDiag';
 import { trackStepOk } from './pathfind';
 import { yardFront } from './stations';
 import { interiorAt, interiorOf, MAX_TUNNEL, type PlannedSpan, structurePrice, structureProblem, type StructureKind } from './structures';
@@ -92,7 +92,7 @@ export function roadJumpOk(map: TerrainMap, x: number, z: number, tx: number, tz
 
 /** Are the two neighbouring road cells connected (either way)? */
 export function roadLinked(map: TerrainMap, x: number, z: number, nx: number, nz: number): boolean {
-  if (!isRoad(map, x, z) || !isRoad(map, nx, nz)) return false;
+  if (!isRoad(map, x, z) || !isRoad(map, nx, nz) || roadCutAt(map, x, z, nx, nz)) return false;
   return roadStep(map, x, z, nx, nz) || roadStep(map, nx, nz, x, z);
 }
 

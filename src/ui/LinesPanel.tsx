@@ -123,7 +123,7 @@ export function LinesPanel() {
       )}
       {!draft && snap.traffic && (
         <div className="lines__legend">
-          <i style={{ background: '#35c46a' }} /> halad <i style={{ background: '#ffd23f' }} /> lassul <i style={{ background: '#ff3b30' }} /> dugó
+          halad <i /> dugó
         </div>
       )}
       {!draft && (
@@ -345,7 +345,7 @@ function LineStatsRow({
         )}
         {held !== null && (
           <span
-            title="Az idő hány százalékában álltak a járművek (forgalom, jelző, sorompó, teli raktárudvar). A hálózati nézetben piros kör jelzi, hol."
+            title="Az idő hány százalékában álltak a járművek (forgalom, jelző, sorompó, teli raktárudvar). A hálózati nézetben piros derengés jelzi, hol."
             className={held > 25 ? 'is-minus' : ''}
           >
             🚦 állt {held}%

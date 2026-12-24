@@ -118,8 +118,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   súlyozott átlag; a raktár is tárolja: `ProductionSim.since/sinceOf`, a raktárban állás is számít).
   JÁRAT-STATISZTIKA: `lineStats(id)` (`LineFigures`: leszállított egység, időszorzó, jármű-idő /
   állás — ahol a `blocked` nőtt a tickben), havonta görgetve (`TransportSim.closeMonth`); dugók:
-  `heldCells` → `hotspots()` (≥ HOTSPOT_MIN 20 s/cella/hó), a hálózati nézetben piros lüktető
-  gyűrű (`NetJams`). UI: `LinesPanel` `LineStatsRow` (bevétel / költség / nyereség, 📦, ⏱, 🚦).
+  `heldCells` → `hotspots()` (≥ HOTSPOT_MIN 20 s/cella/hó), a hálózati nézetben piros
+  derengés a vonal alatt (`JamGlow`). UI: `LinesPanel` `LineStatsRow` (bevétel / költség / nyereség, 📦, ⏱, 🚦).
   CSŐD (`GameState`): ha a hónap végén mínuszban → `negMonths`++ (különben 0); `BANKRUPT_MONTHS` 6
   után `bankrupt` (az óra megáll, `setSpeed` nem indítja), `Bankrupt` ablak a GameUI-ban (Új játék);
   figyelmeztetés a felső sávban (`ui-bar__warn`). CSAK TELE INDUL (`Line.fullLoad`, `setFullLoad`,
@@ -313,7 +313,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   „Új piac” (`fresh`): amit még nem szállít, 6 hónap, 2,2× jutalom. A szállítást a `TransportSim.onDeliver` számolja, a pénz `GameState.settleContract`
   (`MonthBooks.contracts`). Mentve (`SaveData.contracts`, nem kötelező mező). Panel: I; a legsürgősebb a felső sávban (`ContractChip`, piros, ha lemaradásban van).
 - KIHASZNÁLTSÁG + FORGALOM: `LineFigures.loadedDist / loadW / wait` → `lineUse(f)` (rakomány %, üres út, várakozás, állás; tanács a Járatok panelen);
-  `TransportSim.trafficCells()` → Járatok → „Forgalom” (`NetTraffic`: zöld → sárga → piros mezők).
+  `TransportSim.trafficCells()` → Járatok → „Forgalom”. A dugó az ÚTON FUTÓ VONALKÉNT látszik, színátmenettel (a felhasználó kérte; a
+  színezett mezők és a piros körök csúnyák voltak): `render/trafficFlow.ts` (tiszta: a járatok útjaiból egy hálózat, minden út egyszer, a háló mentén simított értékek) +
+  `TrafficLines.tsx` (`TrafficLines`: zöld → sárga → piros vonal; `JamGlow`: a „Vonalak” nézetben piros derengés a dugó alatt). Teszt: `tests/traffic-flow.test.ts`.
 - KÖZÖS ÓRA (`src/sim/pace.ts`, `GameState.elapsed`): lassú gépen (< 20 kép/mp) a járművek lemaradtak a naptártól, a havi költség jött, a bevétel nem.
   Most a `TransportDriver` / `ProductionDriver` bepótolja (max. 5 lépés egyszerre). Új, időzített hajtónál is ezt használd.
 - UDVAR + HOLTPONT (2026-12, a bot találta): (1) `yardFits`: a kihajtó mögé / a beálló után hamarabb jöhet a következő (`BAY_MOUTH`, `gone`): havi 4 helyett 6

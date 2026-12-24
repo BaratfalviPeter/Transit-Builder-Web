@@ -176,16 +176,14 @@
 .lines__legend {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   color: #c3c8d2;
 }
 .lines__legend i {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-}
-.lines__legend i:not(:first-child) {
-  margin-left: 8px;
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #35c46a, #ffd23f 50%, #ff3b30);
 }
 .lines__use {
   color: #c3c8d2;

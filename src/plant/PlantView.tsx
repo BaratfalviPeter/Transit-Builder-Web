@@ -20,13 +20,14 @@ import {
   type PlantSim,
   type Rot,
 } from '../sim';
-import { BURNER_LEVEL, FIRES, PARTS, STOKER, TOWER, coalWay, isDriver, isLine, partCorner, partProblem, partsCost, portShut, type Bottleneck, type Fire, type Part, type PartKind, type Placed } from '../sim/plant';
+import { BURNER_LEVEL, FIRES, PARTS, STOKER, TOWER, coalWay, drawPipe, isDriver, isLine, partCorner, partProblem, partsCost, portShut, type Bottleneck, type Fire, type Part, type PartKind, type Placed } from '../sim/plant';
 import { PLANT_LEVEL_MW, POWER_PRICE } from '../sim/production';
 import { play } from '../audio/engine';
 import { HallFrame, Steps, dragTo, money, useHallKeys, type HallCamera, type OnTile, type Tile } from '../factory/hallView';
 import { useQuality } from '../render/quality';
 import { Pin, type Pins } from '../ui/Pin';
 import { COAL_AT, PlantStage, TOWN_AT, labelOver, partOn, worldAt } from './PlantStage';
+import { Y_STEAM } from './models';
 import { usePlantSound } from './usePlantSound';
 import './plant.css';
 
@@ -118,7 +119,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   const draft = ((): { ps: Placed[]; why: string | null; cost: number } | null => {
     if (!tool || tool === 'remove' || !(hover || path)) return null;
     let ps: Placed[];
-    if (isLine(tool)) ps = (path ?? (hover ? [hover] : [])).map(([x, z]) => ({ kind: tool, x, z, rot: 0 }));
+    if (isLine(tool)) ps = drawPipe(plant.parts, tool, path ?? (hover ? [hover] : []));
     else {
       const at = hover ?? [0, 0], [x, z] = partCorner(tool, at[0], at[1], rot);
       ps = [{ kind: tool, x, z, rot }];
@@ -135,6 +136,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   const doomed = tool === 'remove' ? (parts.find((p) => p.id === over) ?? null) : null;
   useEffect(() => stage.setPick(doomed ?? sel, !!doomed), [stage, doomed, sel]);
   useEffect(() => stage.showGrid(tool !== null), [stage, tool]);
+  useEffect(() => stage.setWanted(tool === 'remove' ? null : tool), [stage, tool, parts]);
 
   // ------------------------------------------------------------ pointer
   const pointer = useRef<OnTile<Part>>(() => {});
@@ -170,7 +172,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
     wiping.current = null;
     if (!path || !tool || tool === 'remove' || !isLine(tool)) return;
     setPath(null);
-    apply(plant.with(path.map(([x, z]) => ({ kind: tool, x, z, rot: 0 }))), 'clack');
+    apply(plant.with(drawPipe(plant.parts, tool, path)), 'clack');
   };
   useEffect(() => {
     const up = () => release.current();
@@ -232,7 +234,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
       levelTitle="Az erőmű szintje: azzal nő, hogy sok áramot ad a városnak"
       leaving={leaving}
       close={close}
-      scene={{ stage, view: VIEW, onFrame, pins, keys, building: tool !== null, seek: !tool || tool === 'remove' ? seek : null, onTile }}
+      scene={{ stage, view: VIEW, onFrame, pins, keys, building: tool !== null, seek: !tool || tool === 'remove' ? seek : null, onTile, height: tool === 'steam' || tool === 'thick' ? Y_STEAM : undefined }}
       labels={
         <>
           {!(report.spot && !tool && !sel && report.spot[0] + report.spot[1] < 11) && (

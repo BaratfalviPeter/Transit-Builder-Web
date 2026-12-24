@@ -8,8 +8,7 @@
  */
 
 import * as THREE from 'three';
-import { BUNKER, HALL_D, HALL_W, PARTS, isLine, partSize, portsOf, type LineKind, type Part, type PartKind, type PlantReport, type PlantSim, type Placed } from '../sim/plant';
-import type { Rot } from '../sim/interior';
+import { BUNKER, HALL_D, HALL_W, PARTS, isLine, partSize, portsOf, type LineKind, type Part, type PartKind, type PlantReport, type PlantSim, type Placed, pipeEnds, portEnds } from '../sim/plant';
 import { rnd, type Geoms, type Slot, type V3 } from '../render/modelKit';
 import { ARROW, ARROW_G, BOX, GHOST, LAMP_G, MAT, SIGNAL, Swarm, TILE, Worker, clamp, ease, mix, mod, model, turnOf } from '../factory/FactoryStage';
 import { SUN } from '../factory/hall';
@@ -59,6 +58,8 @@ interface Run {
   kind: 'steam' | 'water';
   pts: V3[];
   at: number[];
+  /** How far above the pipe's middle the beads show. */
+  lift: number;
   len: number;
   /** The machine that decides how fast. */
   of: number;
@@ -76,7 +77,7 @@ export class PlantStage {
   private readonly right: THREE.Object3D;
   private readonly tower: THREE.Object3D;
   private readonly ducks: THREE.Object3D[];
-  private readonly pipes: Record<'steam' | 'thick' | 'water', { hub: Swarm; arm: Swarm }>;
+  private readonly pipes: Record<'steam' | 'thick' | 'water', { hub: Swarm; arm: Swarm; cap: Swarm }>;
   private readonly posts: Swarm;
   private readonly belts: Swarm;
   private readonly beltEnds: Swarm;
@@ -95,6 +96,7 @@ export class PlantStage {
   private readonly grid: THREE.LineSegments;
   private readonly ghost = new THREE.Group();
   private readonly pick = new THREE.Group();
+  private readonly wanted = new THREE.Group();
   private readonly sun: THREE.DirectionalLight;
   private parts: readonly Part[] = [];
   private level = 0;
@@ -126,8 +128,8 @@ export class PlantStage {
       return o;
     });
     const swarm = (geo: Geoms, n = TILES) => new Swarm(geo, n, root);
-    const pipe = M.PIPE();
-    const of = (k: 'steam' | 'thick' | 'water') => ({ hub: swarm(pipe[k].hub), arm: swarm(pipe[k].arm, TILES * 4) });
+    const pipe = M.PIPE(), cap = M.CAP();
+    const of = (k: 'steam' | 'thick' | 'water') => ({ hub: swarm(pipe[k].hub), arm: swarm(pipe[k].arm, TILES * 4), cap: swarm(cap[k], TILES * 2) });
     this.pipes = { steam: of('steam'), thick: of('thick'), water: of('water') };
     this.posts = swarm(M.post());
     this.belts = swarm(M.conveyor());
@@ -141,7 +143,7 @@ export class PlantStage {
       m.setColorAt(0, col.set('#fff'));
       m.frustumCulled = false;
     }
-    root.add(this.beads, this.puffs, this.windows, this.hand, this.ghost, this.pick, this.heap);
+    root.add(this.beads, this.puffs, this.windows, this.hand, this.ghost, this.pick, this.wanted, this.heap);
     this.hand.position.set(P.DIAL[0], P.DIAL[1], P.DIAL[2] + 0.09);
     const needle = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: '#33363d' }));
     needle.scale.set(P.DIAL_R * 0.72, 0.045, 0.015);
@@ -176,7 +178,7 @@ export class PlantStage {
   }
 
   private get swarms(): Swarm[] {
-    return [...Object.values(this.pipes).flatMap((p) => [p.hub, p.arm]), this.posts, this.belts, this.beltEnds, this.hoppers];
+    return [...Object.values(this.pipes).flatMap((p) => [p.hub, p.arm, p.cap]), this.posts, this.belts, this.beltEnds, this.hoppers];
   }
 
   dispose(): void {
@@ -212,16 +214,15 @@ export class PlantStage {
       o.rotation.y = a;
       this.ghost.add(o);
     };
-    const on = new Set(ps.map((p) => `${p.x},${p.z}`));
     for (const p of ps) {
       const [x, z] = midOf(p);
       if (p.kind === 'belt') ghost(M.conveyorEnd(), x, z, 0);
       else if (isLine(p.kind)) {
         const g = M.PIPE()[p.kind as 'steam' | 'thick' | 'water'];
         ghost(g.hub, x, z, 0);
-        DIRS.forEach(([dx, dz], r) => {
-          const kinds = p.kind === 'water' ? ['water'] : ['steam', 'thick'];
-          if (on.has(`${p.x + dx},${p.z + dz}`) || this.joins(p.x, p.z, r as Rot, kinds)) ghost(g.arm, x, z, turnOf(r));
+        const into = portEnds(this.plant.parts, p);
+        DIRS.forEach((_, r) => {
+          if (((p.ends ?? 0) | into) & (1 << r)) ghost(g.arm, x, z, turnOf(r));
         });
       } else {
         ghost(M.partGeoms(p.kind), x, z, turnOf(p.rot));
@@ -249,17 +250,20 @@ export class PlantStage {
     if (!bad && !isLine(p.kind)) this.marks(p, this.pick);
   }
 
-  /** Does the line at (x, z) go on towards `r`: another of its kind, or a machine's port that wants it? */
-  private joins(x: number, z: number, r: Rot, kinds: readonly string[]): boolean {
-    const [dx, dz] = DIRS[r];
-    const want = kinds.includes('water') ? 'water' : 'steam';
-    return this.plant.parts.some(
-      (q) =>
-        (kinds.includes(q.kind) && q.x === x + dx && q.z === z + dz) ||
-        (!isLine(q.kind) &&
-          (portsOf(q).some((t) => t.kind === want && t.at[0] === x && t.at[1] === z && (t.dir + 2) % 4 === r) ||
-            (q.kind === 'tank' && want === 'steam' && x + dx >= q.x && x + dx < q.x + 2 && z + dz >= q.z && z + dz < q.z + 2))),
-    );
+  /** With a pipe in hand: arrows, as high as that pipe runs, at every machine's end that has none yet. */
+  setWanted(kind: PartKind | null): void {
+    this.wanted.clear();
+    if (kind !== 'steam' && kind !== 'thick' && kind !== 'water') return;
+    const layer = kind === 'water' ? 'water' : 'steam', y = layer === 'water' ? T + 0.3 : M.Y_STEAM + 0.05;
+    for (const p of this.plant.parts)
+      for (const q of portsOf(p)) {
+        if (q.kind !== layer || this.plant.at(...q.at, layer) || this.plant.at(...q.at, 'floor')) continue;
+        const a = new THREE.Mesh(ARROW_G, layer === 'water' ? WATER_ARROW : STEAM_ARROW);
+        a.position.set(X0 + q.at[0] + 0.5, y, Z0 + q.at[1] + 0.5);
+        a.rotation.y = turnOf(q.dir) + (q.out ? 0 : Math.PI);
+        a.scale.setScalar(1.5);
+        this.wanted.add(a);
+      }
   }
 
   // ---------------------------------------------------------------- layout → models
@@ -282,6 +286,14 @@ export class PlantStage {
 
     for (const s of this.swarms) s.clear();
     const beltAt = new Set<string>(parts.filter((p) => p.kind === 'belt').map((p) => `${p.x},${p.z}`));
+    const wetAt = new Set<string>(parts.filter((p) => p.kind === 'water').map((p) => `${p.x},${p.z}`));
+    // A tank's branch: from the pipe on into its dome.
+    const taps = new Map<string, number>();
+    for (const { x, z, dir } of this.plant.taps()) {
+      const kind = this.plant.at(x, z, 'steam')?.kind === 'thick' ? 'thick' : 'steam';
+      taps.set(`${x},${z}`, (taps.get(`${x},${z}`) ?? 0) | (1 << dir));
+      this.pipes[kind].arm.put(X0 + x + 0.5 + DIRS[dir][0] * 0.5, 0, Z0 + z + 0.5 + DIRS[dir][1] * 0.5, turnOf(dir));
+    }
     const taken = new Set<string>();
     for (const p of parts) if (!isLine(p.kind)) for (let i = 0; i < partSize(p.kind, p.rot)[0]; i++) for (let j = 0; j < partSize(p.kind, p.rot)[1]; j++) taken.add(`${p.x + i},${p.z + j}`);
     for (const p of parts) {
@@ -294,12 +306,16 @@ export class PlantStage {
         else this.beltEnds.put(x, 0, z);
         continue;
       }
-      const g = this.pipes[k], arms = [0, 1, 2, 3].filter((r) => this.joins(p.x, p.z, r as Rot, k === 'water' ? ['water'] : ['steam', 'thick']));
-      g.hub.put(x, 0, z);
+      const g = this.pipes[k], on = pipeEnds(parts, p) | portEnds(parts, p) | (k === 'water' ? 0 : (taps.get(`${p.x},${p.z}`) ?? 0));
+      const arms = [0, 1, 2, 3].filter((r) => on & (1 << r));
       for (const r of arms) g.arm.put(x, 0, z, turnOf(r));
-      // Posts at the bends and at every third tile (not where a belt runs).
+      // (An end that leads nowhere is shut.)
+      if (arms.length === 1) g.cap.put(x, 0, z, turnOf((arms[0] + 2) % 4));
+      else if (!arms.length) for (const r of [0, 2]) g.cap.put(x, 0, z, turnOf(r));
+      // Posts at the bends and at every third tile (not where a belt or a water pipe runs).
       const bend = arms.length !== 2 || (arms[0] + 2) % 4 !== arms[1];
-      if (k !== 'water' && (bend || (p.x + p.z) % 3 === 0) && !beltAt.has(`${p.x},${p.z}`) && !taken.has(`${p.x},${p.z}`)) this.posts.put(x, 0, z);
+      if (bend) g.hub.put(x, 0, z);
+      if (k !== 'water' && (bend || (p.x + p.z) % 3 === 0) && !beltAt.has(`${p.x},${p.z}`) && !wetAt.has(`${p.x},${p.z}`) && !taken.has(`${p.x},${p.z}`)) this.posts.put(x, 0, z);
     }
     // The belt's chutes, over the boilers it feeds.
     for (const p of parts) {
@@ -372,7 +388,8 @@ export class PlantStage {
       pts.push(fromPart(b, f.kind === 'water' ? [-0.95, y, 0] : [b.kind === 'turbine' ? -0.8 : -0.4, y, 0]));
       const at = [0];
       for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]));
-      this.runs.push({ kind: f.kind, pts, at, len: at[at.length - 1], of: f.kind === 'steam' ? f.from : f.to });
+      const thick = f.kind === 'steam' && f.path.some(([x, z]) => this.plant.at(x, z, 'steam')?.kind === 'thick');
+      this.runs.push({ kind: f.kind, pts, at, lift: f.kind === 'water' ? 0.075 : thick ? 0.17 : 0.1, len: at[at.length - 1], of: f.kind === 'steam' ? f.from : f.to });
     }
   }
 
@@ -556,7 +573,7 @@ export class PlantStage {
         let j = 1;
         while (j < r.at.length - 1 && r.at[j] < at) j++;
         const u = clamp((at - r.at[j - 1]) / Math.max(1e-6, r.at[j] - r.at[j - 1])), a = r.pts[j - 1], b = r.pts[j];
-        this.bead(mix(a[0], b[0], u), a[1] + (r.kind === 'steam' ? 0.13 : 0.075), mix(a[2], b[2], u), r.kind === 'steam' ? 0.075 : 0.05, r.kind === 'steam' ? '#ffd9a0' : '#d6f4ff');
+        this.bead(mix(a[0], b[0], u), a[1] + r.lift, mix(a[2], b[2], u), r.kind === 'steam' ? 0.075 : 0.05, r.kind === 'steam' ? '#ffd9a0' : '#d6f4ff');
       }
     }
   }

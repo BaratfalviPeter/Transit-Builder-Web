@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CellType, findProblems, type TerrainStore } from '../src/sim';
-import { BOILER_RATE, INTAKE, PARTS, PIPE_CAP, PLANT_STEPS, PlantSim, TANK_HOLDS, WINTER, YIELD, partProblem, partsCost, portShut, portsOf, winterOf, type LineKind, type PartKind, type Placed } from '../src/sim/plant';
+import { BOILER_RATE, INTAKE, PARTS, PIPE_CAP, PLANT_STEPS, PlantSim, TANK_HOLDS, WINTER, YIELD, partProblem, partsCost, portShut, portsOf, winterOf, drawPipe, pipeEnds, type LineKind, type PartKind, type Placed } from '../src/sim/plant';
 import { ProductionSim } from '../src/sim/production';
 import type { Rot } from '../src/sim/interior';
 import { flatWorld, stop } from './helpers/world';
@@ -45,6 +45,46 @@ describe('az erőmű összerakása', () => {
     expect(steps).toEqual([0, 1, 2, 3, 4, PLANT_STEPS]);
     run(p, 30, null);
     expect(p.power()).toBeGreaterThan(100);
+  });
+
+  it('a cső csak oda kapcsolódik, ahová húzták', () => {
+    const p = new PlantSim();
+    const draw = (kind: LineKind, ...tiles: Array<[number, number]>) => put(p, ...drawPipe(p.parts, kind, tiles));
+    const ends = (x: number, z: number) => pipeEnds(p.parts, p.at(x, z, 'water')!);
+    // Two side by side stay two.
+    draw('water', [3, 5], [4, 5], [5, 5], [6, 5]);
+    draw('water', [3, 6], [4, 6], [5, 6], [6, 6], [7, 6]);
+    expect([ends(4, 5), ends(5, 6)]).toEqual([5, 5]);
+    // Run into the middle of one: joined there, and only there.
+    draw('water', [5, 9], [5, 8], [5, 7]);
+    expect([ends(5, 7), ends(5, 6), ends(5, 5)]).toEqual([10, 7, 5]);
+    // On from an open end, whether started on it or beside it.
+    draw('water', [7, 6], [8, 6]);
+    draw('water', [9, 6], [10, 6]);
+    expect([ends(7, 6), ends(8, 6), ends(9, 6)]).toEqual([5, 5, 5]);
+    // A tile taken out and put back closes the gap.
+    p.set(p.parts.filter((q) => !(q.x === 4 && q.z === 6)));
+    expect(ends(5, 6)).toBe(3);
+    draw('water', [4, 6]);
+    expect([ends(3, 6), ends(4, 6), ends(5, 6)]).toEqual([1, 5, 7]);
+    // Dragged from one to the other: joined.
+    draw('water', [4, 5], [4, 6]);
+    expect([ends(4, 5), ends(4, 6)]).toEqual([7, 13]);
+    const q = PlantSim.from(JSON.parse(JSON.stringify(p.exportState())));
+    expect(q.parts.map((t) => t.ends)).toEqual(p.parts.map((t) => t.ends));
+  });
+
+  it('a mellette elmenő gőzcsőből nem lesz rövidzár', () => {
+    const p = new PlantSim();
+    for (const s of BUILD.map((b) => b.filter((q) => q.kind !== 'steam' && q.kind !== 'water'))) put(p, ...s);
+    put(p, ...drawPipe(p.parts, 'steam', [[6, 2], [7, 2]]));
+    put(p, ...drawPipe(p.parts, 'water', [[8, 4], [7, 4], [6, 4], [5, 4], [4, 4], [3, 4], [3, 3], [3, 2]]));
+    p.hire(3);
+    expect(p.report().step).toBe(PLANT_STEPS);
+    // The steam pipe drawn past its end doesn't take steam to a pipe beside it.
+    put(p, ...drawPipe(p.parts, 'steam', [[5, 6], [6, 6], [7, 6]]));
+    put(p, ...drawPipe(p.parts, 'steam', [[4, 7], [5, 7], [6, 7], [7, 7], [8, 7]]));
+    expect(pipeEnds(p.parts, p.at(6, 6, 'steam')!)).toBe(5);
   });
 
   it('megmondja, mi hiányzik, és hol', () => {

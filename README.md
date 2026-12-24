@@ -86,6 +86,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 
 - Kijelölés → erőműre kattintva **„Belépés az erőműbe”**. Üresen indul, és amíg nem raktad össze, a városnak nincs árama: **kazán → gőzcső → gőzgép → generátor**, a gép oldalától pedig **vízcső** vissza a kazánhoz. A szenet **fűtők** lapátolják. Kész erőmű nincs, a kártya lépésenként segít.
 - **Magától szabályoz:** annyi szenet éget, amennyi áramot a város kér. A nyomásmérőt nem kell figyelni, semmi nem robban fel; ha kevés az áram vagy a szén, a 🔔 szól, és megmutatja, hol a baj.
+- **Csövek:** csak ott kapcsolódnak, ahová húzod őket, egymás mellett is elférnek. Csővel a kézben nyíl mutatja, hol hiányzik még; a piros sapka nyitott véget jelent.
 - **Számít az elrendezés:** a szénhez közel gyorsabban etetnek, a hosszú gőzcső kihűl, egy cső pedig csak egy kazán gőzét viszi el. A kártya megmondja, mi a szűk keresztmetszet.
 - **Télen kb. 30%-kal több áram kell.** A gőztartály a felesleget teszi el ilyenkorra. Fűtés: Takarék / Közepes / Teljes.
 - Az erőmű szintje azzal nő, hogy sok áramot ad: 3. szinttől turbina (kétszer annyi áram ugyanabból a szénből) és vastag cső, 4.-től szénszalag és hűtőtorony, 5.-től jobb égők. Bontáskor minden visszajár.

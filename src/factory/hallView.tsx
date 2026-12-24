@@ -53,9 +53,11 @@ interface SceneProps<P extends Placed> {
   /** Finds the part the pointer is on (choosing, pulling down); null: it goes by the floor's tiles. */
   seek: ((ray: THREE.Ray) => P | null) | null;
   onTile: OnTile<P>;
+  /** What is being laid runs this high: the pointer is on that, not on the floor behind it. */
+  height?: number;
 }
 
-function HallScene<P extends Placed>({ stage, view, onFrame, pins, keys, building, seek, onTile }: SceneProps<P>) {
+function HallScene<P extends Placed>({ stage, view, onFrame, pins, keys, building, seek, onTile, height = T }: SceneProps<P>) {
   const { camera, size, gl } = useThree();
   const game = useGame();
   const q = useQuality();
@@ -111,8 +113,9 @@ function HallScene<P extends Placed>({ stage, view, onFrame, pins, keys, buildin
   });
 
   // Pointer → tile of the floor.
+  const last = useRef<PointerEvent | null>(null);
   useEffect(() => {
-    const el = gl.domElement, ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -T), hit = new THREE.Vector3();
+    const el = gl.domElement, ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -height), hit = new THREE.Vector3();
     let down: [number, number] | null = null;
     const at = (e: PointerEvent): [Tile | null, P | null] => {
       const r = el.getBoundingClientRect();
@@ -121,7 +124,12 @@ function HallScene<P extends Placed>({ stage, view, onFrame, pins, keys, buildin
       if (p) return [[p.x, p.z], p];
       return [ray.ray.intersectPlane(plane, hit) ? tileAt(hit.x, hit.z) : null, null];
     };
-    const move = (e: PointerEvent) => onTile('move', ...at(e));
+    const move = (e: PointerEvent) => {
+      last.current = e;
+      onTile('move', ...at(e));
+    };
+    // (Another tool in the same place may mean another tile.)
+    if (last.current) onTile('move', ...at(last.current));
     const press = (e: PointerEvent) => {
       if (e.button !== 0) return;
       down = [e.clientX, e.clientY];
@@ -131,7 +139,10 @@ function HallScene<P extends Placed>({ stage, view, onFrame, pins, keys, buildin
       if (e.button === 0 && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) onTile('click', ...at(e));
       down = null;
     };
-    const leave = () => onTile('move', null, null);
+    const leave = () => {
+      last.current = null;
+      onTile('move', null, null);
+    };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerdown', press);
     el.addEventListener('pointerup', click);
@@ -142,7 +153,7 @@ function HallScene<P extends Placed>({ stage, view, onFrame, pins, keys, buildin
       el.removeEventListener('pointerup', click);
       el.removeEventListener('pointerleave', leave);
     };
-  }, [gl, camera, seek, onTile]);
+  }, [gl, camera, seek, onTile, height]);
 
   return (
     <>

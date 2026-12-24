@@ -320,6 +320,15 @@ const joint = (color: string, y: number, r: number) => ({
   ),
 });
 export const PIPE = lazy(() => ({ steam: joint(COP, Y_STEAM, R_STEAM.steam), thick: joint('#b9693a', Y_STEAM, R_STEAM.thick), water: joint(WAT, Y_WATER, R_WATER) }));
+/** The end of a pipe that leads nowhere (towards +X): shut with a red cap, so it is seen that it isn't joined. */
+const shut = (color: string, y: number, r: number) =>
+  kit((k) =>
+    k.as('metal', () => {
+      cylX(k, color, 0.09, y, 0, r, r, 0.18, 10);
+      cylX(k, RED, 0.2, y, 0, r + 0.045, r + 0.045, 0.06, 14);
+    }),
+  );
+export const CAP = lazy(() => ({ steam: shut(COP, Y_STEAM, R_STEAM.steam), thick: shut('#b9693a', Y_STEAM, R_STEAM.thick), water: shut(WAT, Y_WATER, R_WATER) }));
 /** A slender post under a steam pipe. */
 export const post = lazy(() =>
   kit((k) => {

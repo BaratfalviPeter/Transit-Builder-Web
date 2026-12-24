@@ -29,8 +29,8 @@ async function factory(page) {
   if (!icon) return check(false, 'a gyár ikonja');
   for (const down of [27, 34, 41, 48, 55, 62, 69, 76, 83, 90]) {
     await page.mouse.click(icon.x + icon.width / 2, icon.y + down);
-    await page.waitForTimeout(300);
-    if (await enter.isVisible()) break;
+    // (Without a graphics card a frame can take seconds: give the panel time before the next click.)
+    if (await enter.waitFor({ timeout: 4000 }).then(() => true, () => false)) break;
   }
   if (!(await enter.isVisible())) return check(false, 'a gyár panelje');
   await enter.click();

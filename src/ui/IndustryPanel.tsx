@@ -6,6 +6,7 @@
  */
 
 import {
+  CellType,
   MAX_RAIL_TRACKS,
   MAX_TRUCK_BAYS,
   OIL_BAY_PRICE,
@@ -20,6 +21,12 @@ import {
   REFINERY_UNIT_PRICE,
   oilUpgradeProblem,
   selection,
+  DEPOT_CAPACITY,
+  depotLimit,
+  isDepot,
+  lineItems,
+  useTransport,
+  useTransportSnapshot,
   useGame,
   useGameSnapshot,
   FIXED_PRODUCTION,
@@ -61,10 +68,13 @@ const stockText = (stock: Partial<Record<Item, number>>) =>
 export function IndustryPanel({ anchor }: { anchor: readonly [number, number] }) {
   const map = useTerrainMap();
   const terrain = useTerrainStore();
-  const prod = useInteriorStore().production;
+  const interiors = useInteriorStore();
+  const prod = interiors.production;
   useProductionVersion();
   const oil = (map.stations ?? []).find((s) => isOilLot(s) && s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
   if (oil) return <OilDepotPanel st={oil} />;
+  const depot = (map.stations ?? []).find((s) => isDepot(s) && s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
+  if (depot) return <DepotPanel st={depot} />;
   const type = map.cells[anchor[0]][anchor[1]];
   const fixed = FIXED_PRODUCTION[type];
   const makes = fixed?.makes ?? fixed?.turns?.to;
@@ -115,6 +125,13 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
         </div>
       )}
 
+      {type === CellType.Factory && (
+        <button type="button" className="ind__enter" onClick={() => interiors.open(anchor)}>
+          <b>🪑 Belépés a gyárba</b>
+          <span>{prod.floor(anchor).pieces.length ? `a saját sorod: +${prod.floor(anchor).report(0).extra.toFixed(0)} áru / hó` : 'építs saját gyártósort: több áru ugyanannyi deszkából'}</span>
+        </button>
+      )}
+
       <div className="ind__head">Megállók</div>
       {stops.length === 0 && <div className="panel__hint">Még nincs megállója: rakj le kamionrakodót (4) vagy vasútállomást (3) az épület valamelyik oldalára.</div>}
       {stops.map((s) => {
@@ -153,6 +170,84 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
           mennyit kapjon.
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * A freight depot's panel: what's in it, and how much of each kind it takes at
+ * most (so that one kind can't fill the room the others share).
+ */
+function DepotPanel({ st }: { st: Station }) {
+  const map = useTerrainMap();
+  const terrain = useTerrainStore();
+  const prod = useInteriorStore().production;
+  useProductionVersion();
+  const sim = useTransport();
+  const { lines } = useTransportSnapshot();
+  const stock = prod.stationStock(st.id);
+  const total = Math.floor(prod.stationTotal(st.id));
+  const here = lines.filter((l) => l.stops.includes(st.id));
+  const items = (Object.keys(ITEMS) as Item[]).filter(
+    (i) => (stock[i] ?? 0) >= 1 || st.limits?.[i] !== undefined || here.some((l) => lineItems(map, l).includes(i)),
+  );
+  const waiting = here.flatMap((l) => sim.fullMarks(l.id)).filter((m) => m.stop === st.id).length > 0;
+  return (
+    <div className="ind">
+      <div className="ind__title">🏬 Raktár</div>
+      <div className="ind__row">
+        <span>Készlet</span>
+        <span className={total >= DEPOT_CAPACITY ? 'ind__warn' : 'ind__dim'}>
+          {total} / {DEPOT_CAPACITY}
+        </span>
+      </div>
+      <div className="ind__bar">
+        {items.map((i) => (
+          <div key={i} title={ITEMS[i].label} style={{ width: `${((stock[i] ?? 0) / DEPOT_CAPACITY) * 100}%`, background: ITEMS[i].color }} />
+        ))}
+      </div>
+      {total >= DEPOT_CAPACITY && <div className="ind__warn">⛔ Tele van: több járat kell, ami elviszi az árut.</div>}
+      {total < DEPOT_CAPACITY && waiting && <div className="ind__warn">❗ Van jármű, ami nem tudta mindenét lerakni.</div>}
+
+      <div className="ind__head">Miből mennyi lehet?</div>
+      {items.length === 0 && <div className="panel__hint">Még nem jár ide járat. Ha indítasz egyet, itt állíthatod, miből mennyi férjen be.</div>}
+      {items.map((i) => {
+        const limit = depotLimit(st, i);
+        const n = Math.floor(stock[i] ?? 0);
+        return (
+          <div key={i} className="ind__stop">
+            <div className="ind__row">
+              <span className="ind__stop-name">
+                {ITEMS[i].icon} {ITEMS[i].label}
+              </span>
+              <span className={n >= limit ? 'ind__warn' : 'ind__dim'}>most {n}</span>
+            </div>
+            <div className="ind__share" title="Ebből legfeljebb ennyi lehet a raktárban">
+              <input
+                type="range"
+                aria-label={`${ITEMS[i].label}: legfeljebb`}
+                min={0}
+                max={DEPOT_CAPACITY}
+                step={20}
+                value={limit}
+                onChange={(e) => terrain.setDepotLimit(st.id, i, Number(e.target.value))}
+              />
+              <span className="ind__num">max. {limit}</span>
+            </div>
+            {n > limit && (
+              <div className="ind__roles">
+                <button type="button" title="Pénzt nem kapsz érte" onClick={() => prod.discard(st.id, i, limit)}>
+                  🗑 {n - limit} fölösleges kidobása
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="panel__hint">
+        A {DEPOT_CAPACITY} hely közös. Ha az egyik áruból kevesebbet engedsz, a többinek mindig marad hely. Ami nem fér be, a járművön marad: az nem áll meg,
+        hanem továbbmegy (❗), és ha közben sem lett hely, visszaviszi oda, ahol felrakta.
+      </div>
     </div>
   );
 }

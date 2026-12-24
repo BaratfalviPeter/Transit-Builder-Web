@@ -9,6 +9,7 @@
  */
 
 import { HIGHWAY_PRICE, RAMP_PRICE } from './highway';
+import { ROUND_PRICE } from './rounds';
 import { RAIL_PRICE, ROAD_PRICE } from './roads';
 import { CellType } from './terrain';
 import type { ControlKind } from './traffic';
@@ -27,6 +28,7 @@ export type ToolId =
   | 'dirtroad'
   | 'highway'
   | 'ramp'
+  | 'interchange'
   | 'rail'
   | 'station'
   | 'truckstop'
@@ -37,6 +39,7 @@ export type ToolId =
   | 'signal'
   | 'light'
   | 'roundabout'
+  | 'biground'
   | 'yield'
   | 'stop'
   | 'bridge'
@@ -68,7 +71,9 @@ export const TOOLS: Record<ToolId, ToolDef> = {
   dirtroad: { id: 'dirtroad', label: 'Földút', cost: ROAD_PRICE.dirt, builds: CellType.Road },
   // Motorway (see highway.ts): two one-way cell rows; per cell. A ramp: the way on / off.
   highway: { id: 'highway', label: 'Autópálya', cost: HIGHWAY_PRICE, builds: CellType.Road },
-  ramp: { id: 'ramp', label: 'Felhajtó', cost: RAMP_PRICE, builds: null },
+  ramp: { id: 'ramp', label: 'Felhajtó', cost: 2 * RAMP_PRICE, builds: null },
+  // A whole motorway junction (interchange.ts); its price depends on the place, this is about the least.
+  interchange: { id: 'interchange', label: 'Csomópont', cost: 1600, builds: null },
   rail: { id: 'rail', label: 'Sín', cost: RAIL_PRICE, builds: CellType.Rail },
   // Rail station on an industry's side (flat price per station).
   station: { id: 'station', label: 'Vasútállomás', cost: 500, builds: null },
@@ -86,6 +91,7 @@ export const TOOLS: Record<ToolId, ToolDef> = {
   // Traffic controls (see traffic.ts): on a junction / just before one.
   light: { id: 'light', label: 'Lámpa', cost: 800, builds: null },
   roundabout: { id: 'roundabout', label: 'Körforgalom', cost: 1200, builds: null },
+  biground: { id: 'biground', label: 'Nagy körforgalom', cost: ROUND_PRICE, builds: null },
   yield: { id: 'yield', label: 'Elsőbbségadás', cost: 60, builds: null },
   stop: { id: 'stop', label: 'STOP tábla', cost: 60, builds: null },
   // Bridge / tunnel (see structures.ts): per spanned cell; a road or rail goes on it after.
@@ -98,9 +104,12 @@ export function controlOfTool(id: ToolId): ControlKind | null {
   return id === 'light' || id === 'roundabout' || id === 'yield' || id === 'stop' ? id : null;
 }
 
+/** Slip roads / a junction on a motorway (interchange.ts)? */
+export const isInterchangeTool = (id: ToolId): boolean => id === 'ramp' || id === 'interchange';
+
 /** Terraforming tab tools. */
 export const TERRAFORM_TOOLS: ToolId[] = ['select', 'raise', 'lower', 'bulldoze'];
 /** Infrastructure tab tools. */
 export const TRANSPORT_TOOLS: ToolId[] = ['select', 'dirtroad', 'road', 'rail', 'station', 'truckstop'];
 /** Traffic tools (in the Infrastructure tab, own group). */
-export const TRAFFIC_TOOLS: ToolId[] = ['yield', 'stop', 'light', 'roundabout'];
+export const TRAFFIC_TOOLS: ToolId[] = ['yield', 'stop', 'light', 'roundabout', 'biground'];

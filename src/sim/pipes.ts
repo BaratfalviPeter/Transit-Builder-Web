@@ -17,7 +17,7 @@ import { isOilDepot, oilCells } from './oilDepot';
 /** Price per pipe cell: on land / under water. */
 export const PIPE_PRICE = { land: 40, water: 80 } as const;
 
-const OK = new Set<CellType>([CellType.Empty, CellType.Forest, CellType.Water, CellType.Road, CellType.Rail, CellType.Hill]);
+const OK = new Set<CellType>([CellType.Empty, CellType.Forest, CellType.Water, CellType.Road, CellType.Verge, CellType.Rail, CellType.Hill]);
 
 /** May a pipe go on (x, z)? */
 export function pipeCellOk(map: TerrainMap, x: number, z: number): boolean {

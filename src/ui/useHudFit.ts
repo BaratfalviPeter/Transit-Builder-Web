@@ -19,7 +19,7 @@ import { useLayoutEffect, type RefObject } from 'react';
 const TOOL_MAX = 74;
 const TOOL_MIN = 56;
 /** Two rows of tools: buttons a row, the gaps and padding beside them. */
-const ROW = 11;
+const ROW = 12;
 const ROW_REST = 90;
 const LOW = 720;
 

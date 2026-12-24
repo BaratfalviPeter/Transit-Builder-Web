@@ -6,7 +6,9 @@
  */
 
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { clearSave, mapOf, readSave, writeSave } from './save';
+import { clearSave, keepBrokenSave, mapOf, readSave, writeSave } from './save';
+import { alertCenter } from './alerts';
+import { useContracts } from './useContracts';
 import { useCity } from './useCityDevelopment';
 import { useGame } from './useGameState';
 import { selection } from './selection';
@@ -34,6 +36,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
   const transport = useTransport();
   const city = useCity();
   const interiors = useInteriorStore();
+  const contracts = useContracts();
   const [lastSaved, setLastSaved] = useState<number | null>(null);
 
   const saveNow = useCallback(() => {
@@ -43,21 +46,25 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       game: game.exportState(),
       city: city.exportState(),
       production: interiors.production.exportState(),
+      contracts: contracts.exportState(),
     });
     if (ok) setLastSaved(Date.now());
     return ok;
-  }, [terrain, transport, game, city, interiors]);
+  }, [terrain, transport, game, city, interiors, contracts]);
 
   const newGame = useCallback(() => {
     clearSave();
+    interiors.close();
     terrain.regenerate({ size: terrain.getMap().size });
     city.reset(terrain.getMap());
     transport.reset([]);
     game.importState(null);
     interiors.production.importState(null);
+    contracts.importState(null);
+    alertCenter.reset();
     selection.set(null);
     setLastSaved(null);
-  }, [terrain, transport, game, city, interiors]);
+  }, [terrain, transport, game, city, interiors, contracts]);
 
   // Continue the stored game (once, on start).
   useEffect(() => {
@@ -69,13 +76,15 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       transport.reset(s.lines);
       game.importState(s.game);
       interiors.production.importState(s.production);
+      contracts.importState(s.contracts);
       setLastSaved(s.savedAt);
     } catch (e) {
       // A broken save: drop it and start fresh rather than not starting at all.
       console.error('Hibás mentés, új játék indul', e);
+      keepBrokenSave();
       newGame();
     }
-  }, [terrain, transport, game, city, interiors, newGame]);
+  }, [terrain, transport, game, city, interiors, contracts, newGame]);
 
   // Autosave: on a timer, and when the tab goes away.
   useEffect(() => {

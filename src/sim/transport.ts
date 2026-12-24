@@ -48,7 +48,7 @@
  * runtime state, read by the 3D view every frame. Pure TypeScript.
  */
 
-import { deckBoxes, groundStepOk, inBoxes, interiorAt, roadLinkFrom } from './structures';
+import { deckBoxes, groundStepOk, inBoxes, interiorAt, otherLevel, roadLinkFrom } from './structures';
 import {
   CellType,
   getSlopeKind,
@@ -64,9 +64,11 @@ import {
   bayPath,
   bayUsable,
   DEPOT_BAYS,
+  DEPOT_CAPACITY,
   depotCenter,
   depotEntrance,
   depotExit,
+  depotLimit,
   driveCells,
   driveDir,
   inBayZone,
@@ -84,12 +86,17 @@ export type Earn = (amount: number, lineId: number) => void;
 export interface MarketSink {
   deliver(item: Item, n: number): number;
 }
-import { brakeCapOn, laneAt, nearestS, polyLane, type Lane } from './lane';
+import { brakeCapOn, laneAt, nearestS, polyLane, type Lane, type LaneRing } from './lane';
 import { DIRT_SPEED, DIRT_STEP, HIGHWAY_STEP, MAIN_STEP, isDirt } from './roads';
+import type { RailNet } from './railNet';
 import { HIGHWAY_SPEED, HW_VEC, hwAt, isRamp, roadJumpOk, roadLinked, roadStep } from './highway';
 
 export { laneAt, nearestS, polyLane, type Lane };
-import { activeControl, lightState } from './traffic';
+import { activeControl, lightAxis, lightState } from './traffic';
+import { diagLinked, DIR8, junctionCell, roadCell, roundArm, type Round } from './roadDiag';
+import { hwReach } from './hwShape';
+import { armCell, ROUND_R, ROUND_TURN } from './rounds';
+import { bendReach, mapNet } from './roadShape';
 import {
   CAR_GAP,
   CAR_LEN,
@@ -103,6 +110,8 @@ import {
   pathCells,
   pathValid,
   railRoute,
+  againstSignal,
+  signalRoute,
   stopTargets,
   trackBehind,
   type RailPath,
@@ -123,6 +132,8 @@ export interface Line {
   readonly wagons?: number;
   /** Full load: at a stop that has cargo for it, a vehicle waits until it is full. */
   readonly fullLoad?: boolean;
+  /** Kinds of cargo its vehicles don't load. */
+  readonly skip?: readonly Item[];
 }
 
 /** Truck lines run on the roads, rail lines (trains) on the tracks. */
@@ -132,6 +143,8 @@ export interface TransportSnapshot {
   lines: readonly Line[];
   /** The network (lines) view is open. */
   view: boolean;
+  /** …showing the traffic (green – red roads) instead of the lines. */
+  traffic: boolean;
   /** Stops picked so far for a new line, or null when not drafting. */
   draft: readonly number[] | null;
   /** What kind of line the draft is. */
@@ -171,6 +184,8 @@ const LANE = 0.2;
 /** Front of the tractor → its fifth wheel (hitch), and hitch → trailer axles (cells). */
 export const TRUCK_HITCH = 0.22;
 export const TRAILER_AXLE = 0.5;
+/** A junction stays reserved until the truck's front is this far past it (its trailer is out). */
+const JUNCTION_TAIL = TRUCK_HITCH + TRAILER_AXLE + 0.2;
 /** Clear road wanted ahead of the tractor's front (cells). */
 const LOOK_AHEAD = 0.55;
 /** Two body points closer than this collide (lanes are 2·LANE apart). */
@@ -187,6 +202,21 @@ const STOP_HOLD = 1;
 const YIELD_LOOK = 1.8;
 /** Radius (cells) trucks drive round a roundabout's island. */
 export const ROUNDABOUT_R = 0.3;
+/**
+ * Large roundabouts: a truck about to join waits (this far before the lot's
+ * edge) while one on the ring is due at its place within RING_GAP cells, or
+ * has just gone by (RING_PAST: its trailer), and while RING_MAX are on it.
+ */
+const RING_LINE = 0.1;
+const RING_GAP = 2.1;
+const RING_PAST = 1.05;
+const RING_MAX = 6;
+/** Routing cost of a quarter of the ring. */
+const RING_STEP = 4 * MAIN_STEP;
+/** Rounding of the way off / onto a motorway by a slip road. */
+export const SLIP_REACH = 0.9;
+/** Longest rounding of a hairpin at a slanted junction (cells along both roads). */
+const HAIRPIN = 0.85;
 /** Seconds stopped at a stop (un)loading. */
 const STOP_TIME = 2;
 /** Delivery pay grows with the distance carried (cells). */
@@ -214,11 +244,30 @@ export interface LineFigures {
   /** Vehicle-seconds on the line / of them held up (traffic, signals, full yards). */
   time: number;
   held: number;
-  /** Cells driven (trucks), of them on a dirt road (roads.ts: wear → running cost). */
+  /** Cells driven, of them on a dirt road (roads.ts: wear → running cost). */
   dist: number;
   dirt: number;
+  /** How the vehicles are used: cells driven with cargo, Σ cells × how full (0–1), seconds standing for a full load. */
+  loadedDist: number;
+  loadW: number;
+  wait: number;
 }
-const noFigures = (): LineFigures => ({ units: 0, paidW: 0, time: 0, held: 0, dist: 0, dirt: 0 });
+const noFigures = (): LineFigures => ({ units: 0, paidW: 0, time: 0, held: 0, dist: 0, dirt: 0, loadedDist: 0, loadW: 0, wait: 0 });
+
+/** How well a line's vehicles are used (from its figures). */
+export interface LineUse {
+  /** Mean load of the vehicles when they carry something (0–1), and the share of the way they carry something. */
+  load: number;
+  loaded: number;
+  /** Share of the time standing for a full load / held up. */
+  wait: number;
+  held: number;
+}
+/** Null: too little driven to tell. */
+export function lineUse(f: LineFigures): LineUse | null {
+  if (f.dist < 20 || f.time <= 0) return null;
+  return { load: f.loadedDist > 0 ? f.loadW / f.loadedDist : 0, loaded: f.loadedDist / f.dist, wait: f.wait / f.time, held: f.held / f.time };
+}
 /** Held-up seconds per cell this month above which it shows as a jam (network view). */
 export const HOTSPOT_MIN = 20;
 
@@ -263,6 +312,11 @@ export interface Truck {
   waitFor: number | null;
   /** Seconds left of a deadlock pass (ignores the traffic). */
   pass: number;
+  /** When it last got one (`clock`): they take turns. */
+  passed?: number;
+  /** The road ahead was pulled up: how far along its lane it still goes, and how long it has waited there. */
+  cut?: number;
+  lost?: number;
   /** Junction cell it already halted for at a STOP sign (-1 = none). */
   stopDone: number;
   cargo: Partial<Record<Item, number>>;
@@ -270,6 +324,10 @@ export interface Truck {
   origin: Partial<Record<Item, [number, number]>>;
   /** When each kind of cargo was loaded (`clock`, weighted mean; for the time pay). */
   since: Partial<Record<Item, number>>;
+  /** Standing at a stop until it is full. */
+  filling?: boolean;
+  /** What it couldn't get rid of (or didn't load, going empty), and at which stop: no room there. */
+  full?: FullMark;
 }
 
 /** A truck's visit to a depot: wait → in (past the bay) → back (in) → load → out. */
@@ -291,6 +349,9 @@ const GATE_HOLD = 1.0;
 /** Speed (cells/s) in a depot's yard, and backing in. */
 const YARD_SPEED = 2.2;
 const REVERSE_SPEED = 1.3;
+/** Along a bay's path (bayPath, from the dock): the front in the bay's mouth / on the drive, turned. */
+const BAY_MOUTH = 1.4;
+const BAY_TURN = 2.2;
 /**
  * Two trucks may manoeuvre in a yard at once when their bays are at least
  * this many apart and the one driving in goes to the bay nearer the
@@ -303,6 +364,8 @@ interface YardClaim {
   truck: number;
   kind: 'in' | 'out';
   bay: number;
+  /** Pulling out: already along the drive, on its way out (the next one may drive in behind it). */
+  gone?: boolean;
 }
 
 /** Prices: a locomotive and each wagon; half is refunded when sold. */
@@ -333,9 +396,12 @@ const TRAIN_STOP_TIME = 4;
 const OIL_WAGON_TIME = 2.5;
 const CAR_PITCH = CAR_LEN + CAR_GAP;
 /** A level crossing closes for trucks when a train's front is this close (cells). */
+const ON_CROSSING = 0.56; // a truck this near a crossing's centre is on it (halted at its line, 0.65 away, it isn't)
 const CROSSING_CLOSE = 8;
 /** Seconds a train may wait for the track before its line shows a warning. */
 const STALL_WARN = 20;
+/** Seconds a truck waits at the end of a road pulled up before it starts over from its last stop. */
+const LOST_TIME = 12;
 
 export interface Train {
   readonly id: number;
@@ -358,18 +424,28 @@ export interface Train {
   cargo: Partial<Record<Item, number>>;
   origin: Partial<Record<Item, [number, number]>>;
   since: Partial<Record<Item, number>>;
+  /** Standing at a stop until it is full. */
+  filling?: boolean;
+  /** What it couldn't get rid of (or didn't load, going empty), and at which stop: no room there. */
+  full?: FullMark;
   /** Its wagons (the line's choice, taken on at a stop) and its length (cells). */
   wagons: number;
   len: number;
   /** Reserved track ('e' + edge id, 'c' + shared cell) → path distance the front leaves it at. */
   holds: Map<string, number>;
   /** Level crossings on its path: road cell → [enter, leave] path distances of the front. */
-  crossings: Map<number, [number, number]>;
+  crossings: Map<number, Array<[number, number]>>;
   /**
    * At an oil depot: the wagon (0 = first) under the gantry now. The train pulls
    * forward one car at a time to fill them all; unset elsewhere.
    */
   fill?: number;
+}
+
+/** A stop with no room for what a vehicle would bring it. */
+export interface FullMark {
+  stop: number;
+  item: Item;
 }
 
 /** A recent payment (shown as a floating "+$" over the stop). */
@@ -401,6 +477,26 @@ export function stopAccepts(map: TerrainMap, st: Station): readonly Item[] {
   return ACCEPTS[map.cells[st.anchor[0]][st.anchor[1]]] ?? [];
 }
 
+/** What a stop hands out: its industry's product (an oil depot's oil, a refinery's petrol). */
+export function stopMakes(map: TerrainMap, st: Station): Item | null {
+  if (isOilLot(st)) return lotProduct(st);
+  if (isDepot(st) || !stopGivesOut(st)) return null;
+  const p = FIXED_PRODUCTION[map.cells[st.anchor[0]][st.anchor[1]]];
+  return p?.makes ?? p?.turns?.to ?? null;
+}
+
+/** The kinds of cargo a line can carry: given out at one of its stops, taken in at another. */
+export function lineItems(map: TerrainMap, line: Pick<Line, 'stops'>): Item[] {
+  const stops = line.stops.map((id) => map.stations?.find((s) => s.id === id)).filter((s): s is Station => !!s);
+  return (Object.keys(ITEMS) as Item[]).filter((item) =>
+    stops.some((a) => {
+      const depot = isDepot(a);
+      if (!depot && stopMakes(map, a) !== item) return false;
+      return stops.some((b) => b.id !== a.id && (isDepot(b) ? !depot : stopTakesIn(b) && stopAccepts(map, b).includes(item)));
+    }),
+  );
+}
+
 /** The road row of a truck stop (where trucks stop); a depot's drive. */
 export function stopCells(st: Station): Cell[] {
   if (isOilLot(st)) return [oilStub(st)];
@@ -426,6 +522,29 @@ function leaveCells(st: Station): Cell[] {
  */
 function oneWayRoute(map: TerrainMap, from: Cell[], to: Cell[]): Cell[] | null {
   return roadRoute(map, from, to, true);
+}
+
+/**
+ * The first step of `path` from index `k` on that no longer exists (a road
+ * pulled up, a link gone): its index, or -1 while the way is whole.
+ */
+function brokenStep(map: TerrainMap, path: Cell[], k: number): number {
+  const road = ([x, z]: Cell) => map.cells[x]?.[z] === CellType.Road;
+  for (let i = k; i + 1 < path.length; i++) {
+    const [x, z] = path[i], [nx, nz] = path[i + 1];
+    if (!road(path[i]) || !road(path[i + 1])) return i;
+    const ax = Math.abs(nx - x), az = Math.abs(nz - z);
+    let ok: boolean;
+    if (ax === 1 && az === 1) ok = diagLinked(map, x, z, nx, nz) && roadStep(map, x, z, nx, nz);
+    else if (ax + az === 1) ok = groundStepOk(map, { x, z }, { x: nx, z: nz }) && roadStep(map, x, z, nx, nz);
+    else {
+      // Over a bridge / through a tunnel, or round a large roundabout.
+      const to = roadLinkFrom(map, x, z)?.to;
+      ok = (!!to && to[0] === nx && to[1] === nz) || (!!roundArm(map, x, z) && !!roundArm(map, nx, nz));
+    }
+    if (!ok) return i;
+  }
+  return -1;
 }
 
 /** Display name of a stop: the industry it serves, or the depot. */
@@ -490,8 +609,8 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
     dist[c] = 0;
     push(c, 0);
   }
-  const relax = (c: number, k: number) => {
-    const d = dist[c] + stepCost(k);
+  const relax = (c: number, k: number, len = 1) => {
+    const d = dist[c] + Math.round(stepCost(k) * len);
     if (d >= dist[k]) return;
     dist[k] = d;
     prev[k] = c;
@@ -526,6 +645,18 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
         if (hw && !roadStep(map, x, z, nx, nz)) continue; // motorway: one-way, on / off at ramps
         relax(c, k);
       }
+      // Round a large roundabout to its next arm (one-way).
+      const arm = map.rounds?.length ? roundArm(map, x, z) : null;
+      if (arm) {
+        const [ax, az] = armCell(arm.r, (arm.d + 3) % 4);
+        if (isRoad(ax, az) && prev[ax * n + az] !== -1) relax(c, ax * n + az, RING_STEP / stepCost(ax * n + az));
+      }
+      // Diagonal roads: corner to corner.
+      if (map.roadDiag?.size)
+        for (let d = 4; d < 8; d++) {
+          const nx = x + DIR8[d][0], nz = z + DIR8[d][1];
+          if (isRoad(nx, nz) && prev[nx * n + nz] !== -1 && diagLinked(map, x, z, nx, nz) && (!hw || roadStep(map, x, z, nx, nz))) relax(c, nx * n + nz, Math.SQRT2);
+        }
     }
   }
   return null;
@@ -537,9 +668,19 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
  * The right lane along a cell route: offset by LANE to the right, corners
  * rounded with a quadratic curve (from the cell edge before to the cell edge
  * after; its control point is where the two offset lanes meet — so a right
- * turn is tight and a left turn wide). A U-turn swings round the cell.
+ * turn is tight and a left turn wide). A U-turn swings round the cell. Bends
+ * with a diagonal arm are arcs, `reach` cells long on both sides (roadShape.ts).
+ * Between two arms of a large roundabout (`round`) it runs round the ring.
  */
-export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => boolean): Lane {
+export function buildLane(
+  path: Cell[],
+  roundabout?: (x: number, z: number) => boolean,
+  reach?: (x: number, z: number) => number,
+  round?: (x: number, z: number) => { r: Round; d: number } | null,
+  /** An old right-angled motorway corner there (an arc too)? */
+  hwBend?: (x: number, z: number) => boolean,
+): Lane {
+  const rings: Array<{ x: number; z: number; i0: number; on: number; off: number; i1: number; a0: number }> = [];
   const xs: number[] = [];
   const zs: number[] = [];
   const push = (x: number, z: number) => {
@@ -549,7 +690,10 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
     zs.push(z);
   };
   // Unit steps (a route jumps over a bridge / tunnel: abutment → abutment).
-  const dir = (i: number): [number, number] => [Math.sign(path[i + 1][0] - path[i][0]), Math.sign(path[i + 1][1] - path[i][1])];
+  const dir = (i: number): [number, number] => {
+    const dx = Math.sign(path[i + 1][0] - path[i][0]), dz = Math.sign(path[i + 1][1] - path[i][1]);
+    return dx && dz ? [dx * Math.SQRT1_2, dz * Math.SQRT1_2] : [dx, dz];
+  };
   // Right of heading (dx, dz) is (−dz, dx).
   const right = ([dx, dz]: [number, number]): [number, number] => [-dz * LANE, dx * LANE];
   const quad = (ax: number, az: number, kx: number, kz: number, bx: number, bz: number) => {
@@ -558,12 +702,58 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
       push(u * u * ax + 2 * u * t * kx + t * t * bx, u * u * az + 2 * u * t * kz + t * t * bz);
     }
   };
+  /** Is the way straight on through cell `i`? (Then a curve may reach into it.) */
+  const straight = (i: number) => {
+    if (i <= 0 || i >= path.length - 1) return true;
+    const a = dir(i - 1), b = dir(i);
+    return a[0] === b[0] && a[1] === b[1];
+  };
+  const step = (i: number) => Math.hypot(path[i + 1][0] - path[i][0], path[i + 1][1] - path[i][1]);
+  /** Through a large roundabout: in at path[i] (side `a`), out at side `b`. */
+  const throughRing = (r: Round, a: number, b: number) => {
+    const at = (d: number, along: number, w: number): [number, number] => {
+      const [ux, uz] = DIR8[d];
+      return [r.x + ux * along - uz * w, r.z + uz * along + ux * w];
+    };
+    // The way in curves right, onto the circle: about a centre outside it (`side` −1: in, 1: out).
+    const reachR = ROUND_R + ROUND_TURN, w = LANE + ROUND_TURN, along = Math.sqrt(reachR * reachR - w * w);
+    const phi = Math.atan2(w, along); // from the arm's axis to where the curve meets the circle
+    const bend = (d: number, side: -1 | 1) => {
+      const N = 8;
+      for (let k = 0; k <= N; k++) {
+        // From the lane (square to the arm) to the circle, or back.
+        const f = ((side < 0 ? k : N - k) / N) * (Math.PI / 2 - phi);
+        push(...at(d, along - ROUND_TURN * Math.sin(f), side * (w - ROUND_TURN * Math.cos(f))));
+      }
+    };
+    const angle = (d: number) => Math.atan2(DIR8[d][1], DIR8[d][0]);
+    const i0 = xs.length;
+    bend(a, -1);
+    const on = xs.length - 1, a0 = angle(a) - phi;
+    let sweep = a0 - (angle(b) + phi);
+    while (sweep <= 0.05) sweep += Math.PI * 2;
+    const N = Math.ceil(sweep / 0.12);
+    for (let k = 1; k < N; k++) push(r.x + Math.cos(a0 - (sweep * k) / N) * ROUND_R, r.z + Math.sin(a0 - (sweep * k) / N) * ROUND_R);
+    const off = xs.length;
+    bend(b, 1);
+    rings.push({ x: r.x, z: r.z, i0, on, off, i1: xs.length - 1, a0 });
+  };
   if (path.length === 1) push(path[0][0], path[0][1]);
   else {
     const r0 = right(dir(0));
     push(path[0][0] + r0[0], path[0][1] + r0[1]);
     for (let i = 1; i < path.length - 1; i++) {
       const [cx, cz] = path[i];
+      const arm = round?.(cx, cz);
+      if (arm) {
+        let j = i;
+        while (j + 1 < path.length && round!(...path[j + 1])?.r === arm.r) j++;
+        if (j > i && j < path.length - 1) {
+          throughRing(arm.r, arm.d, round!(...path[j])!.d);
+          i = j;
+          continue;
+        }
+      }
       const din = dir(i - 1), dout = dir(i);
       const rin = right(din), rout = right(dout);
       if (roundabout?.(cx, cz)) {
@@ -586,7 +776,27 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
         continue;
       }
       if (din[0] === dout[0] && din[1] === dout[1]) continue; // straight on
-      if (din[0] === -dout[0] && din[1] === -dout[1]) {
+      const cos = din[0] * dout[0] + din[1] * dout[1];
+      const slant = (v: [number, number]) => v[0] !== 0 && v[1] !== 0;
+      if (cos > -0.99 && (slant(din) || slant(dout) || (hwBend?.(cx, cz) ?? false))) {
+        const turn = Math.acos(cos), left = din[0] * dout[1] - din[1] * dout[0] < 0;
+        // A hairpin (a slanted junction, the sharp way round) swings out as far as the roads go straight.
+        const room = Math.min(step(i - 1) - (straight(i - 1) ? 0 : 0.5), step(i) - (straight(i + 1) ? 0 : 0.5), HAIRPIN);
+        const T = cos > -0.1 ? reach?.(cx, cz) || 0.5 : room, R = T / Math.tan(turn / 2);
+        // The arc's centre is square off its start; the lane runs LANE inside / outside it.
+        const q = left ? -1 : 1;
+        const sx = cx - din[0] * T, sz = cz - din[1] * T;
+        const ox = sx - din[1] * R * q, oz = sz + din[0] * R * q;
+        const N = Math.max(4, Math.ceil(turn / 0.1));
+        for (let k = 0; k <= N; k++) {
+          const a = (q * turn * k) / N, c = Math.cos(a), s = Math.sin(a);
+          // From the centre back to the lane: the start's left (right) hand, turned by a.
+          const lx = din[1] * q, lz = -din[0] * q, r = R - LANE * q;
+          push(ox + (lx * c - lz * s) * r, oz + (lx * s + lz * c) * r);
+        }
+        continue;
+      }
+      if (cos < -0.99) {
         // U-turn (dead end): swing round the far side of the cell.
         quad(cx + rin[0], cz + rin[1], cx + din[0] * 0.45, cz + din[1] * 0.45, cx + rout[0], cz + rout[1]);
         continue;
@@ -604,7 +814,10 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
   const cum = [0];
   for (let i = 1; i < xs.length; i++) cum.push(cum[i - 1] + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]));
   const deck = deckBoxes(path);
-  return deck.length ? { xs, zs, cum, length: cum[cum.length - 1], deck } : { xs, zs, cum, length: cum[cum.length - 1] };
+  const lane: Lane = { xs, zs, cum, length: cum[cum.length - 1] };
+  if (deck.length) lane.deck = deck;
+  if (rings.length) lane.rings = rings.map((q): LaneRing => ({ x: q.x, z: q.z, a0: q.a0, s0: cum[q.i0], on: cum[q.on], off: cum[q.off], s1: cum[q.i1] }));
+  return lane;
 }
 
 /** The stretches of a lane on dirt road / motorway cells (sampled every 0.1): [s0, s1, speed factor]. */
@@ -616,7 +829,7 @@ function speedZones(lane: Lane, map: TerrainMap): Array<[number, number, number]
     const [x, z] = laneAt(lane, s);
     // Up on a motorway bridge / in its tunnel: motorway speed (its abutment says).
     const span = inBoxes(lane.deck, x, z) ? interiorAt(map, Math.round(x), Math.round(z)) : null;
-    const f = span ? (hwAt(map, span.a[0], span.a[1]) >= 0 ? HIGHWAY_SPEED : 1) : factor(Math.round(x), Math.round(z));
+    const f = span ? (hwAt(map, span.a[0], span.a[1]) >= 0 ? HIGHWAY_SPEED : 1) : factor(...roadCell(map, x, z));
     if (Math.abs(f - cur) < 1e-6) continue;
     if (open >= 0) out.push([open, s, cur]);
     open = Math.abs(f - 1) < 1e-6 ? -1 : s;
@@ -656,6 +869,8 @@ export interface TruckPose {
   rear: [number, number];
   /** Up on a bridge / down in a tunnel (another level than the ground roads). */
   deck?: boolean;
+  /** The structures its lane runs over / through (`Lane.deck`). */
+  boxes?: Lane['deck'];
 }
 
 /** A point `lat` to the right of lane `l` at `s` (lat 0: on it). */
@@ -682,7 +897,7 @@ function poseOnLane(l: Lane, s: number, lat = 0): TruckPose {
 // ---------------------------------------------------------------- sim
 
 export class TransportSim {
-  private snap: TransportSnapshot = { lines: [], view: false, draft: null, draftKind: 'truck', noRoute: [], stalled: [], fleet: 0 };
+  private snap: TransportSnapshot = { lines: [], view: false, traffic: false, draft: null, draftKind: 'truck', noRoute: [], stalled: [], fleet: 0 };
   private trucks: Truck[] = [];
   private trains: Train[] = [];
   private nextLine = 1;
@@ -690,6 +905,8 @@ export class TransportSim {
   private nextTrain = 1;
   /** Reserved track (see Train.holds) → the train holding it. */
   private railHeld = new Map<string, number>();
+  /** The track network of the last tick (see settleTrains). */
+  private railSeen: RailNet | null = null;
   private routeCache = new Map<string, Cell[] | null>();
   /** Yard zones claimed this tick by trucks driving to / backing into a bay. */
   private zones: Array<{ st: Station; bay: number; dir: DepotDir; owner: number }> = [];
@@ -699,6 +916,8 @@ export class TransportSim {
   private bays = new Map<number, Array<number | null>>();
   /** Game seconds since the start (drives the traffic lights). */
   clock = 0;
+  /** Trucks waiting at a yard's gate for a bay (this tick). */
+  private atGate = new Set<number>();
   /** Real time (ms) of the last tick and the usual gap between ticks (drawing in between). */
   private tickAt = 0;
   private tickGap = 50;
@@ -708,11 +927,15 @@ export class TransportSim {
   private junctions: Uint8Array | null = null;
   private junctionVersion = -1;
   private routeVersion = -1;
+  /** The map the trucks' ways were last checked on (see settleTrucks). */
+  private roadSeen = -1;
   readonly payments: Payment[] = [];
   /** Per line: this month's / last month's figures. */
   private stats = new Map<number, { month: LineFigures; last: LineFigures | null }>();
   /** Held-up vehicle-seconds per cell (x·n + z) this month (smoothed with the last). */
   private heldCells = new Map<number, number>();
+  /** Vehicle-seconds per cell, the same way (how busy it is). */
+  private busyCells = new Map<number, number>();
   private mapSize = 0;
   /** The city behind the market (set every tick). */
   private market: MarketSink | null = null;
@@ -750,6 +973,20 @@ export class TransportSim {
     return out.sort((a, b) => b.secs - a.secs).slice(0, 12);
   }
 
+  /**
+   * The traffic per cell for the traffic view: `secs` = vehicle-seconds a
+   * month spent there, `held` = the share of them standing (0–1).
+   */
+  trafficCells(): Array<{ x: number; z: number; secs: number; held: number }> {
+    const out: Array<{ x: number; z: number; secs: number; held: number }> = [];
+    const n = this.mapSize || 1;
+    for (const [k, secs] of this.busyCells) if (secs >= 0.4) out.push({ x: Math.floor(k / n), z: k % n, secs, held: Math.min(1, (this.heldCells.get(k) ?? 0) / secs) });
+    return out;
+  }
+
+  /** What was just delivered (units, to a stop of `to`; the contracts count it). */
+  onDeliver: ((item: Item, n: number, to: Station) => void) | null = null;
+
   /** A month is over: this month's figures become the last. */
   closeMonth(): void {
     for (const st of this.stats.values()) {
@@ -757,10 +994,11 @@ export class TransportSim {
       st.month = noFigures();
     }
     // Jams fade: half carries over.
-    for (const [k, v] of this.heldCells) {
-      if (v < 2) this.heldCells.delete(k);
-      else this.heldCells.set(k, v / 2);
-    }
+    for (const cells of [this.heldCells, this.busyCells])
+      for (const [k, v] of cells) {
+        if (v < 0.5) cells.delete(k);
+        else cells.set(k, v / 2);
+      }
   }
 
   private figures(lineId: number): LineFigures {
@@ -784,8 +1022,13 @@ export class TransportSim {
     this.set({ view: on, draft: on ? this.snap.draft : null });
   }
 
+  /** The network view shows the traffic / the lines. */
+  setTraffic(on: boolean): void {
+    if (this.snap.traffic !== on) this.set({ traffic: on, draft: on ? null : this.snap.draft });
+  }
+
   startDraft(kind: LineKind = 'truck'): void {
-    this.set({ draft: [], draftKind: kind });
+    this.set({ draft: [], draftKind: kind, traffic: false });
   }
 
   cancelDraft(): void {
@@ -810,6 +1053,7 @@ export class TransportSim {
     this.railHeld.clear();
     this.routeCache.clear();
     this.routeVersion = -1;
+    this.roadSeen = -1;
     this.zones = [];
     this.yard.clear();
     this.bays.clear();
@@ -819,6 +1063,7 @@ export class TransportSim {
     this.payments.length = 0;
     this.stats.clear();
     this.heldCells.clear();
+    this.busyCells.clear();
     this.nextLine = lines.reduce((m, l) => Math.max(m, l.id), 0) + 1;
     this.set({ lines: lines.slice(), view: false, draft: null, noRoute: [], stalled: [], fleet: this.snap.fleet + 1 });
   }
@@ -861,6 +1106,25 @@ export class TransportSim {
 
   setFullLoad(id: number, on: boolean): void {
     this.set({ lines: this.snap.lines.map((l) => (l.id === id ? { ...l, fullLoad: on } : l)) });
+  }
+
+  /** Whether a line's vehicles load `item`. */
+  setCarries(id: number, item: Item, on: boolean): void {
+    this.set({
+      lines: this.snap.lines.map((l) => {
+        if (l.id !== id) return l;
+        const skip = (l.skip ?? []).filter((i) => i !== item);
+        return { ...l, skip: on ? skip : [...skip, item] };
+      }),
+    });
+  }
+
+  /** The stops a line's vehicles found full (each once). */
+  fullMarks(lineId: number): FullMark[] {
+    const out: FullMark[] = [];
+    for (const t of [...this.trucks, ...this.trains])
+      if (t.lineId === lineId && t.full && !out.some((m) => m.stop === t.full!.stop && m.item === t.full!.item)) out.push(t.full);
+    return out;
   }
 
   setVehicles(id: number, n: number): void {
@@ -956,7 +1220,10 @@ export class TransportSim {
       if (p) poses.set(t.id, p);
       t.pass = Math.max(0, t.pass - dt);
     }
+    this.settleTrucks(byId, map);
+    for (const t of this.trucks) this.checkMark(t, byId, prod);
     this.zones = [];
+    this.atGate.clear();
     for (const t of this.trucks) {
       const v = t.depot;
       if (!v || (v.phase !== 'in' && v.phase !== 'back')) continue;
@@ -969,7 +1236,10 @@ export class TransportSim {
       if (!line) continue;
       const here = byId.get(line.stops[t.target]);
       if (!here || (stopKind(here) !== 'truck' && !isDepot(here) && !isOilLot(here))) {
+        // Its stop is gone: off the road (it would stand in everyone's way).
         if (t.depot) this.leaveDepot(t);
+        if (t.lane) this.setPath(t, null, map);
+        t.state = 'noroute';
         noRoute.add(line.id);
         continue;
       }
@@ -1015,10 +1285,28 @@ export class TransportSim {
         t.timer -= dt;
         if (t.timer > 0) continue;
         const prevStop = byId.get(line.stops[(t.target - 1 + line.stops.length) % line.stops.length]) ?? null;
-        this.setPath(t, this.route(map, prevStop, here), map);
-        t.state = t.path ? 'drive' : 'noroute';
+        const r = this.route(map, prevStop, here);
+        const lane = r?.length ? this.laneOf(r, map) : null;
         t.timer = 2;
+        if (!lane || this.startBlocked(t, lane, 0, poses)) continue;
+        this.setPath(t, r, map);
+        t.state = 'drive';
+        this.updatePose(t, poses); // (the next one sees it there)
       } else if (t.lane) {
+        if (t.cut !== undefined && t.s >= t.cut - 0.03) {
+          // The road ahead was pulled up: wait at its end for a new one; then
+          // start over from the last stop.
+          t.v = 0;
+          t.waitFor = null;
+          t.lost = (t.lost ?? 0) + dt;
+          noRoute.add(line.id);
+          if (t.lost > LOST_TIME) {
+            this.setPath(t, null, map);
+            t.state = 'noroute';
+            t.timer = 0;
+          }
+          continue;
+        }
         // Coming to a depot with no bay it can reach now: wait at its stop
         // line, out on the road — not in the yard. At the line it claims a
         // bay and its way in.
@@ -1027,9 +1315,13 @@ export class TransportSim {
         if (t.s >= gate) {
           const bay = this.pickBay(here, t);
           if (bay < 0) {
+            // (It may have reserved the junction ahead when there still was a
+            // bay: free it, or the one who got the bay can never drive in.)
+            if (t.holds.length && t.s < t.holdUntil - JUNCTION_TAIL) this.release(t);
             t.blocked += dt;
             t.v = 0;
             t.waitFor = this.yardList(here.id)[0]?.truck ?? null;
+            this.atGate.add(t.id);
             continue;
           }
           this.bayList(here.id)[bay] = t.id;
@@ -1042,6 +1334,20 @@ export class TransportSim {
           t.blocked += dt;
           const room = this.heldUp(t, poses) ? 0 : xing;
           t.waitFor = null;
+          if (room > 0.03) {
+            t.v = Math.min(t.v, Math.sqrt(2 * DECEL * 1.6 * room));
+            t.s += Math.min(t.v * dt, room);
+            this.updatePose(t, poses);
+          } else t.v = 0;
+          continue;
+        }
+        const ring = this.ringWait(t, 0.9);
+        if (ring >= 0) {
+          // Someone on the large roundabout goes first: halt at its edge.
+          t.blocked += dt;
+          const w = t.waitFor;
+          const room = this.heldUp(t, poses) ? 0 : ring;
+          t.waitFor = w;
           if (room > 0.03) {
             t.v = Math.min(t.v, Math.sqrt(2 * DECEL * 1.6 * room));
             t.s += Math.min(t.v * dt, room);
@@ -1070,7 +1376,7 @@ export class TransportSim {
         }
         t.blocked = 0;
         t.waitFor = null;
-        const stopAt = Math.min(t.lane.length, gate < Infinity && this.pickBay(here, t) < 0 ? gate : Infinity);
+        const stopAt = Math.min(t.lane.length, t.cut ?? Infinity, gate < Infinity && this.pickBay(here, t) < 0 ? gate : Infinity);
         this.steerLane(t, map, poses, dt);
         let cap = Math.min(brakeCap(t.lane, t.s, TRUCK_SPEED, stopAt), this.trafficCap(t, map, poses));
         if (stopAt - t.s > 0.02) cap = Math.max(cap, CREEP);
@@ -1102,36 +1408,35 @@ export class TransportSim {
     // Line figures: time on the line / held up, and where (the jams).
     const n = map.size;
     const dirtMap = map.dirt?.size ? map : null;
-    for (const t of this.trucks) {
+    const note = (t: Truck | Train, cap: number, at: readonly [number, number] | null) => {
       const f = this.figures(t.lineId);
+      const held = t.blocked > (blockedBefore.get(t) ?? 0);
       f.time += dt;
+      if (held) f.held += dt;
       if (t.v > 0) {
         const ds = t.v * dt;
+        t.filling = false;
         f.dist += ds;
-        const p = dirtMap && (poses.get(t.id) ?? this.pose(t));
-        if (p && isDirt(dirtMap, Math.round(p.x), Math.round(p.z))) f.dirt += ds;
-      }
-      if (t.blocked > (blockedBefore.get(t) ?? 0)) {
-        f.held += dt;
-        const p = poses.get(t.id) ?? this.pose(t);
-        if (p) {
-          const k = Math.round(p.x) * n + Math.round(p.z);
-          this.heldCells.set(k, (this.heldCells.get(k) ?? 0) + dt);
+        let load = 0;
+        for (const v of Object.values(t.cargo)) load += v ?? 0;
+        if (load > 0) {
+          f.loadedDist += ds;
+          f.loadW += ds * Math.min(1, load / cap);
         }
+        if (at && dirtMap && isDirt(dirtMap, ...roadCell(dirtMap, at[0], at[1]))) f.dirt += ds;
+      } else if (t.filling && !held) f.wait += dt;
+      if (at) {
+        const k = Math.round(at[0]) * n + Math.round(at[1]);
+        if (held) this.heldCells.set(k, (this.heldCells.get(k) ?? 0) + dt);
+        // (Standing at a stop, in a yard's bay is its job, not traffic.)
+        if (held || t.v > 0) this.busyCells.set(k, (this.busyCells.get(k) ?? 0) + dt);
       }
+    };
+    for (const t of this.trucks) {
+      const p = poses.get(t.id) ?? this.pose(t);
+      note(t, TRUCK_CAPACITY, p ? [p.x, p.z] : null);
     }
-    for (const t of this.trains) {
-      const f = this.figures(t.lineId);
-      f.time += dt;
-      if (t.blocked > (blockedBefore.get(t) ?? 0)) {
-        f.held += dt;
-        if (t.path) {
-          const [x, z] = laneAt(t.path, Math.min(t.s, t.path.length));
-          const k = Math.round(x) * n + Math.round(z);
-          this.heldCells.set(k, (this.heldCells.get(k) ?? 0) + dt);
-        }
-      }
-    }
+    for (const t of this.trains) note(t, t.wagons * WAGON_CAPACITY, t.path ? laneAt(t.path, Math.min(t.s, t.path.length)) : null);
   }
 
   /** Note that `t` waits for `o`; returns true (= wait). */
@@ -1143,7 +1448,7 @@ export class TransportSim {
   /**
    * Deadlock breaker: follow who-waits-for-whom from every truck that has
    * waited a while; a chain that comes back to itself is a circle (a queue
-   * just ends at someone moving). The lowest id of the circle gets a pass.
+   * just ends at someone moving). They take turns getting a pass.
    */
   private breakDeadlocks(): void {
     const byId = new Map(this.trucks.map((t) => [t.id, t]));
@@ -1156,8 +1461,13 @@ export class TransportSim {
         cur = byId.get(cur.waitFor);
       }
       if (cur !== t) continue;
-      const first = circle.reduce((a, b) => (b.id < a.id ? b : a));
+      // The one who got it longest ago (always the same one may not help). Only
+      // the traffic can be passed by: not one waiting for a free bay / door.
+      const able = circle.filter((c) => c.state === 'drive' ? !this.atGate.has(c.id) : c.depot?.phase === 'out' || c.depot?.phase === 'in');
+      if (!able.length) continue;
+      const first = able.reduce((a, b) => ((b.passed ?? 0) - (a.passed ?? 0) || b.id - a.id) < 0 ? b : a, able[0]);
       first.pass = DEADLOCK_PASS;
+      first.passed = this.clock;
     }
   }
 
@@ -1176,6 +1486,7 @@ export class TransportSim {
         if (!road(x, z) || hwAt(map, x, z) >= 0) continue;
         let k = 0;
         for (let d = 0; d < 4; d++) if (road(x + DX[d], z + DZ[d]) && roadLinked(map, x, z, x + DX[d], z + DZ[d])) k++;
+        for (let d = 4; d < 8; d++) if (diagLinked(map, x, z, x + DIR8[d][0], z + DIR8[d][1])) k++;
         if (roadLinkFrom(map, x, z)) k++; // the road over a bridge / through a tunnel
         if (k >= 3) j[x * n + z] = 1;
       }
@@ -1203,7 +1514,7 @@ export class TransportSim {
     const cellAt = (d: number) => {
       const [x, z] = laneAt(lane, d);
       if (inBoxes(lane.deck, x, z)) return -1; // up on a bridge: no junction below counts
-      const cx = Math.round(x), cz = Math.round(z);
+      const [cx, cz] = junctionCell(map, x, z);
       return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
     };
     const isJ = (c: number) => c >= 0 && jm[c] === 1;
@@ -1237,22 +1548,58 @@ export class TransportSim {
         this.reserved.delete(c); // stale
       }
     }
+    // A large roundabout right behind it: not to stand in the junction waiting for that.
+    if (this.ringWait(t, sOut - t.s + 1.2) >= 0) return true;
     // Room past the junction for the whole truck (or up to the stop).
     const end = Math.min(lane.length, sOut + TRUCK_HITCH + TRAILER_AXLE + 0.4);
+    // Behind one standing there it has to stop with its trailer out of the junction too.
+    const endStill = Math.min(lane.length, sOut + TRUCK_HITCH + TRAILER_AXLE + 0.25 + LOOK_AHEAD);
     for (const o of this.trucks) {
       const op = o !== t && poses.get(o.id);
       if (!op) continue;
       const body: Array<[number, number]> = [op.front, [op.x, op.z], op.rear, [(op.x + op.rear[0]) / 2, (op.z + op.rear[1]) / 2]];
-      for (let d = sIn; d <= end + 1e-6; d += 0.1) {
+      for (let d = sIn; d <= (o.v === 0 ? endStill : end) + 1e-6; d += 0.1) {
         const [px, pz] = laneAt(lane, d);
-        if (inBoxes(lane.deck, px, pz) !== !!op.deck) continue;
-        for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP) return this.waitOn(t, o);
+        for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP && !otherLevel(lane.deck, px, pz, op.boxes, bx, bz)) return this.waitOn(t, o);
       }
     }
     t.holds = [...run];
     for (const c of run) this.reserved.set(c, t.id);
-    t.holdUntil = sOut + TRUCK_HITCH + TRAILER_AXLE + 0.2;
+    t.holdUntil = sOut + JUNCTION_TAIL;
     return false;
+  }
+
+  /**
+   * About to join a large roundabout within `range` cells: how far it is to
+   * the line at its edge if it has to wait there for the traffic on the ring
+   * (noted as who it waits for), else −1.
+   */
+  private ringWait(t: Truck, range: number): number {
+    if (!t.lane?.rings || t.pass > 0) return -1;
+    const r = t.lane.rings.find((q) => q.s0 - RING_LINE >= t.s - 0.02);
+    if (!r || r.s0 - RING_LINE - t.s > range) return -1;
+    let on = 0, first: Truck | null = null;
+    for (const o of this.trucks) {
+      if (o === t || o.state !== 'drive' || !o.lane?.rings) continue;
+      for (const q of o.lane.rings) {
+        if (q.x !== r.x || q.z !== r.z || o.s <= q.s0 - RING_LINE + 0.05 || o.s > q.off + TRUCK_HITCH + TRAILER_AXLE) continue;
+        on++;
+        first ??= o;
+        // Where (on its lane) it passes the place I join — unless it leaves before, or came in just here.
+        const sweep = (((q.a0 - r.a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        if (sweep < 0.01 || sweep > 2 * Math.PI - 0.01) continue;
+        const there = q.on + sweep * ROUND_R;
+        if (there > q.off + 0.05) continue;
+        const gap = there - o.s;
+        if (gap < RING_GAP && gap > -RING_PAST) {
+          this.waitOn(t, o);
+          return Math.max(0, r.s0 - RING_LINE - t.s);
+        }
+      }
+    }
+    if (on < RING_MAX || !first) return -1;
+    this.waitOn(t, first);
+    return Math.max(0, r.s0 - RING_LINE - t.s);
   }
 
   /**
@@ -1269,8 +1616,14 @@ export class TransportSim {
         const sp = interiorAt(map, Math.round(x), Math.round(z));
         return !!sp && hwAt(map, sp.a[0], sp.a[1]) >= 0;
       }
-      return hwAt(map, Math.round(x), Math.round(z)) >= 0;
+      return hwAt(map, ...roadCell(map, x, z)) >= 0;
     };
+    // Is it straight there? (In a curve nobody changes lanes.)
+    const heading = (d: number) => {
+      const [ax, az] = laneAt(lane, t.s + d), [bx, bz] = laneAt(lane, t.s + d + 0.1);
+      return Math.atan2(bz - az, bx - ax);
+    };
+    const straight = (a: number, b: number) => Math.cos(heading(a) - heading(b)) > 0.999 && Math.cos(heading(a) - heading((a + b) / 2)) > 0.999;
     let to = t.latTo ?? 0;
     // The motorway (on its straight lanes) for the next stretch?
     let ahead = true;
@@ -1296,7 +1649,7 @@ export class TransportSim {
     };
     if (!ahead || !onHw(0)) to = 0;
     // Which lane it is (heading for): left of the middle between the two = the overtaking lane.
-    else if (to > LEFT_LANE / 2 && lat > LEFT_LANE / 2) {
+    else if (to > LEFT_LANE / 2 && lat > LEFT_LANE / 2 && straight(-0.5, OVERTAKE_AHEAD)) {
       // A slower truck close ahead in my lane?
       let slow = false;
       for (const o of this.trucks) {
@@ -1306,7 +1659,7 @@ export class TransportSim {
         if (Math.abs(side) < 0.2 && along > 0 && along < 2.2 && o.v < Math.max(t.v, TRUCK_SPEED) - 0.4) slow = true;
       }
       if (slow && laneFree(LEFT_LANE, 3, 2.5)) to = LEFT_LANE;
-    } else if (to < LEFT_LANE / 2 && laneFree(0, 1.6, 2.2)) to = 0;
+    } else if (to < LEFT_LANE / 2 && straight(-1, 2) && laneFree(0, 1.6, 2.2)) to = 0;
     t.latTo = to;
     const step = LANE_CHANGE * dt;
     t.lat = Math.abs(to - lat) <= step ? to : lat + Math.sign(to - lat) * step;
@@ -1319,13 +1672,13 @@ export class TransportSim {
    */
   private mergeWait(t: Truck, map: TerrainMap, poses: Map<number, TruckPose>): boolean {
     const lane = t.lane;
-    if (!lane || !map.ramps?.size) return false;
+    if (!lane || !map.highway?.size) return false;
     const cell = (s: number) => {
       const [x, z] = laneAt(lane, s);
-      return [Math.round(x), Math.round(z)] as const;
+      return roadCell(map, x, z);
     };
     const [cx, cz] = cell(t.s);
-    if (!isRamp(map, cx, cz)) return false;
+    if (hwAt(map, cx, cz) >= 0) return false;
     let next: readonly [number, number] | null = null;
     for (let d = t.s + 0.1; d <= Math.min(lane.length, t.s + 0.8); d += 0.1) {
       const c = cell(d);
@@ -1336,7 +1689,7 @@ export class TransportSim {
     }
     if (!next) return false;
     const h = hwAt(map, next[0], next[1]);
-    if (h < 0) return false;
+    if (h < 0 || h > 3 || (!isRamp(map, cx, cz) && !diagLinked(map, cx, cz, next[0], next[1]))) return false;
     const [vx, vz] = HW_VEC[h];
     for (const o of this.trucks) {
       const op = o !== t && poses.get(o.id);
@@ -1374,7 +1727,7 @@ export class TransportSim {
       return 'wait';
     };
     // Traffic lights: red / amber → wait at the line.
-    if (activeControl(map, jx, jz) === 'light' && lightState(this.clock, ax !== jx ? 'x' : 'z') !== 'green') {
+    if (activeControl(map, jx, jz) === 'light' && lightState(this.clock, lightAxis(jx - ax, jz - az)) !== 'green') {
       return atLine ? hold() : 'approach';
     }
     const sign = activeControl(map, ax, az);
@@ -1392,7 +1745,7 @@ export class TransportSim {
       const oc = (d: number) => {
         const [x, z] = laneAt(ol, d);
         if (inBoxes(ol.deck, x, z)) return -1;
-        const cx = Math.round(x), cz = Math.round(z);
+        const [cx, cz] = junctionCell(map, x, z);
         return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
       };
       if (run.has(oc(o.s))) continue; // already in it: the reservation handles it
@@ -1423,20 +1776,19 @@ export class TransportSim {
     const range = (top * top) / (2 * DECEL) + LOOK_AHEAD;
     let cap = top;
     // The nearest truck body on the lane ahead.
-    const near: Array<[number, number, boolean]> = [];
+    const near: Array<[number, number, Lane['deck']]> = [];
     for (const o of this.trucks) {
       const op = o !== t && poses.get(o.id);
       if (!op || Math.hypot(op.x - me.x, op.z - me.z) > range + 1.5) continue;
       if (Math.hypot(op.x - me.x, op.z - me.z) < 0.1) continue; // same spot (see heldUp)
-      const dk = !!op.deck;
+      const dk = op.boxes;
       near.push([op.front[0], op.front[1], dk], [op.x, op.z, dk], [op.rear[0], op.rear[1], dk], [(op.x + op.rear[0]) / 2, (op.z + op.rear[1]) / 2, dk]);
     }
     if (near.length)
       for (let d = 0.12; d <= range; d += 0.1) {
         if (t.s + d > lane.length + 0.05) break;
         const [px, pz] = laneAtLat(lane, t.s + d, t.lat ?? 0);
-        const up = inBoxes(lane.deck, px, pz);
-        if (near.some(([bx, bz, dk]) => dk === up && Math.hypot(bx - px, bz - pz) < BODY_GAP)) {
+        if (near.some(([bx, bz, dk]) => Math.hypot(bx - px, bz - pz) < BODY_GAP && !otherLevel(lane.deck, px, pz, dk, bx, bz))) {
           cap = Math.sqrt(2 * DECEL * Math.max(0, d - LOOK_AHEAD));
           break;
         }
@@ -1444,6 +1796,12 @@ export class TransportSim {
     // A level crossing closed ahead.
     const xing = this.crossingAhead(t, map, range);
     if (xing >= 0) cap = Math.min(cap, Math.sqrt(2 * DECEL * xing));
+    // A large roundabout ahead, with traffic on it.
+    if (lane.rings) {
+      const w = t.waitFor, ring = this.ringWait(t, range);
+      t.waitFor = w;
+      if (ring >= 0) cap = Math.min(cap, Math.sqrt(2 * DECEL * ring));
+    }
     // The next junction ahead (one this truck hasn't reserved yet).
     if (!t.holds.length) {
       const n = map.size;
@@ -1451,7 +1809,7 @@ export class TransportSim {
       const cellAt = (d: number) => {
         const [x, z] = laneAt(lane, d);
         if (inBoxes(lane.deck, x, z)) return -1;
-        const cx = Math.round(x), cz = Math.round(z);
+        const [cx, cz] = junctionCell(map, x, z);
         return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
       };
       const here = cellAt(t.s);
@@ -1468,7 +1826,7 @@ export class TransportSim {
             (h !== undefined && h !== t.id) ||
             sign === 'stop' ||
             sign === 'yield' ||
-            (activeControl(map, jx, jz) === 'light' && lightState(this.clock, ax !== jx ? 'x' : 'z') !== 'green');
+            (activeControl(map, jx, jz) === 'light' && lightState(this.clock, lightAxis(jx - ax, jz - az)) !== 'green');
           const toLine = Math.max(0, d - STOP_LINE - 0.05);
           cap = Math.min(cap, Math.sqrt((wait ? 0 : JUNCTION_SPEED ** 2) + 2 * DECEL * toLine));
           break;
@@ -1486,7 +1844,7 @@ export class TransportSim {
     for (let d = 0.05; d <= 0.8 && t.s + d <= lane.length; d += 0.05) {
       const [x, z] = laneAt(lane, t.s + d);
       if (inBoxes(lane.deck, x, z)) continue;
-      const cx = Math.round(x), cz = Math.round(z);
+      const [cx, cz] = junctionCell(map, x, z);
       if (cx >= 0 && cz >= 0 && cx < n && cz < n && jm[cx * n + cz] === 1) return Math.max(0, d - STOP_LINE);
     }
     return 0;
@@ -1501,7 +1859,8 @@ export class TransportSim {
 
   /** The lane along a route (round any roundabouts on it). */
   private laneOf(path: Cell[], map: TerrainMap): Lane {
-    const lane = buildLane(path, (x, z) => activeControl(map, x, z) === 'roundabout');
+    const net = map.roadDiag?.size || map.highway?.size ? mapNet(map) : null;
+    const lane = buildLane(path, (x, z) => activeControl(map, x, z) === 'roundabout', net ? (x, z) => (hwAt(map, x, z) >= 0 ? hwReach(map.highway!, map.size, x * map.size + z) || SLIP_REACH : bendReach(net, x, z)) : undefined, map.rounds?.length ? (x, z) => roundArm(map, x, z) : undefined, map.highway?.size ? (x, z) => map.highway!.has(x * map.size + z) && hwReach(map.highway!, map.size, x * map.size + z) > 0 : undefined);
     if (map.dirt?.size || map.highway?.size) {
       const zones = speedZones(lane, map);
       if (zones.length) {
@@ -1512,11 +1871,72 @@ export class TransportSim {
     return lane;
   }
 
+  /**
+   * The roads changed: trucks whose way was cut take another one from where
+   * they are; with none they drive up to the gap and wait there (`cut`).
+   */
+  private settleTrucks(byId: Map<number, Station>, map: TerrainMap): void {
+    if (this.roadSeen === map.cellsVersion) return;
+    const first = this.roadSeen < 0;
+    this.roadSeen = map.cellsVersion;
+    if (first) return;
+    for (const t of this.trucks) {
+      if (t.state !== 'drive' || !t.path || !t.lane) continue;
+      const path = t.path;
+      const [fx, fz] = laneAt(t.lane, t.s);
+      // The cell of its way it is at (on a bridge: the abutment behind).
+      let k = 0, bd = Infinity;
+      for (let i = 0; i + 1 < path.length; i++) {
+        const [ax, az] = path[i], dx = path[i + 1][0] - ax, dz = path[i + 1][1] - az;
+        const f = Math.min(1, Math.max(0, ((fx - ax) * dx + (fz - az) * dz) / (dx * dx + dz * dz)));
+        const d = Math.hypot(ax + dx * f - fx, az + dz * f - fz);
+        if (d < bd - 1e-6) {
+          bd = d;
+          k = f > 0.5 && Math.hypot(dx, dz) < 1.5 ? i + 1 : i;
+        }
+      }
+      const at = brokenStep(map, path, k);
+      if (at < 0) {
+        t.cut = t.lost = undefined;
+        continue;
+      }
+      // Another way on from here (not turning round on the spot).
+      const line = this.snap.lines.find((l) => l.id === t.lineId);
+      const to = line && byId.get(line.stops[t.target]);
+      const p = at > k ? k + 1 : k;
+      const r = to && map.cells[path[p][0]][path[p][1]] === CellType.Road ? oneWayRoute(map, [path[p]], arriveCells(to)) : null;
+      const back = path[p - 1];
+      if (r && r.length > 1 && !(back && r[1][0] === back[0] && r[1][1] === back[1])) {
+        const np = [...path.slice(Math.max(0, p - 4), p), ...r];
+        const lane = this.laneOf(np, map);
+        const s = nearestS(lane, [fx, fz], 8);
+        const [x, z] = laneAt(lane, s);
+        if (Math.hypot(x - fx, z - fz) < 0.3) {
+          const { v, lat, latTo, prevLat } = t;
+          this.setPath(t, np, map);
+          Object.assign(t, { s, v, lat, latTo, prevLat });
+          continue;
+        }
+      }
+      let cut = t.s, cd = Infinity;
+      for (let s = t.s; s <= t.lane.length; s += 0.1) {
+        const [x, z] = laneAt(t.lane, s);
+        const d = Math.hypot(x - path[at][0], z - path[at][1]);
+        if (d < cd - 1e-6) {
+          cd = d;
+          cut = s;
+        }
+      }
+      t.cut = map.cells[path[k][0]][path[k][1]] === CellType.Road ? cut : t.s;
+    }
+  }
+
   private setPath(t: Truck, path: Cell[] | null, map: TerrainMap): void {
     this.release(t);
     t.path = path;
     t.lane = path && path.length ? this.laneOf(path, map) : null;
     t.lat = t.latTo = t.prevLat = 0;
+    t.cut = t.lost = undefined;
     t.stopDone = -1;
     t.s = 0;
     t.blocked = 0;
@@ -1591,8 +2011,7 @@ export class TransportSim {
       const body: Array<[number, number]> = [op.front, [op.x, op.z], op.rear];
       for (let d = -TRUCK_HITCH - TRAILER_AXLE - (fresh ? 0.2 : 0.6); d <= LOOK_AHEAD; d += 0.11) {
         const [px, pz] = laneAt(lane, s0 + d);
-        if (inBoxes(lane.deck, px, pz) !== !!op.deck) continue;
-        for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP + 0.05) return this.waitOn(t, o);
+        for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP + 0.05 && !otherLevel(lane.deck, px, pz, op.boxes, bx, bz)) return this.waitOn(t, o);
       }
     }
     return false;
@@ -1606,8 +2025,7 @@ export class TransportSim {
     for (let d = 0.12; d <= LOOK_AHEAD + 1e-6; d += 0.11) {
       if (t.s + d > lane.length + 0.05) break;
       const [px, pz] = laneAtLat(lane, t.s + d, t.lat ?? 0);
-      if (inBoxes(lane.deck, px, pz) !== !!o.deck) continue; // other level (bridge / tunnel)
-      for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP) return true;
+      for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP && !otherLevel(lane.deck, px, pz, o.boxes, bx, bz)) return true;
     }
     return false;
   }
@@ -1637,14 +2055,15 @@ export class TransportSim {
 
   /**
    * May truck `t` (null: any) start manoeuvring `kind` at bay `bay` beside
-   * the others in the yard? One driving in must stay clear of everyone (its
-   * bay BAY_APART nearer the entrance than theirs); one pulling out must not
-   * pass anyone backing in (they are BAY_APART nearer the entrance).
+   * the others in the yard? Driving in: only to a bay BAY_APART nearer the
+   * entrance than another one's, and not past a door someone is pulling out of.
+   * Pulling out: not in front of one going to a bay farther in, and one after
+   * the other. (On the drive they watch each other as on the road, see heldUp.)
    */
   private yardFits(id: number, kind: 'in' | 'out', bay: number, t: Truck | null): boolean {
     for (const c of this.yardList(id)) {
-      if (c.truck === t?.id) continue;
-      if (kind === 'in' ? c.bay - bay < BAY_APART : c.kind === 'out' || bay - c.bay < BAY_APART) return false;
+      if (c.truck === t?.id || c.gone) continue;
+      if (kind === 'in' ? (c.kind === 'in' ? c.bay - bay < BAY_APART : c.bay <= bay) : c.kind === 'out' || bay <= c.bay) return false;
     }
     return true;
   }
@@ -1783,13 +2202,15 @@ export class TransportSim {
       const cap = Math.max(Math.min(REVERSE_SPEED, Math.sqrt(2 * DECEL * 0.5 * Math.max(0, t.s - v.sDock))), CREEP * 0.6);
       t.v = Math.min(t.v + ACCEL * 0.6 * dt, cap);
       t.s -= dt * t.v;
+      // Its front is in the bay's mouth, the drive clear: the next one may manoeuvre.
+      if (t.s <= BAY_MOUTH) this.freeYard(t);
       if (t.s <= v.sDock) {
         t.s = v.sDock;
         t.v = 0;
         this.serveStop(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn);
         t.timer = STOP_TIME;
         v.phase = 'load';
-        this.freeYard(t); // docked: the next truck may manoeuvre
+        this.freeYard(t);
       }
     } else if (v.phase === 'load') {
       t.timer -= dt;
@@ -1813,6 +2234,7 @@ export class TransportSim {
       }
     } else if (v.phase === 'out' && t.lane) {
       if (!this.yardDrive(t, dt, map, poses)) return;
+      if (t.s > BAY_TURN) for (const c of this.yardList(here.id)) if (c.truck === t.id) c.gone = true;
       if (t.s < t.lane.length) {
         this.updatePose(t, poses);
         return;
@@ -1962,14 +2384,14 @@ export class TransportSim {
       }
       // Full load: top up until full (while a later stop takes the oil) —
       // unless a truck with oil for the refinery can't get in.
-      if (!this.makesRoom(t, here) && this.oilWaits(t, TRUCK_CAPACITY, line, here, byId, map)) {
+      if (!this.makesRoom(t, here) && this.oilWaits(t, TRUCK_CAPACITY, line, here, byId, map, prod)) {
         this.serveStop(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn);
         t.timer = 1;
         this.updatePose(t, poses);
         return;
       }
       const busy = this.oilOut.get(here.id);
-      if (busy !== undefined && busy !== t.id && this.trucks.some((q) => q.id === busy)) {
+      if (busy !== undefined && busy !== t.id && this.trucks.some((q) => q.id === busy && q.depot?.oil && q.depot.phase === 'out')) {
         t.blocked += dt;
         t.waitFor = busy;
         this.updatePose(t, poses);
@@ -1994,13 +2416,31 @@ export class TransportSim {
     this.updatePose(t, poses);
   }
 
+  /**
+   * A factory / refinery with nothing left to work with, its input being this
+   * line's to bring, and none of the line's vehicles bringing any: waiting here
+   * for a full load of its product would last for ever.
+   */
+  private starved(line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap, prod: ProductionSim): boolean {
+    const input = isRefinery(here) ? lotAccepts(here)[0] : FIXED_PRODUCTION[map.cells[here.anchor[0]][here.anchor[1]]]?.turns?.from;
+    if (!input || line.skip?.includes(input)) return false;
+    const brings = line.stops.some((id) => {
+      const s = byId.get(id);
+      return !!s && id !== here.id && (isDepot(s) || stopMakes(map, s) === input);
+    });
+    if (!brings) return false;
+    for (const s of byId.values())
+      if (s.anchor[0] === here.anchor[0] && s.anchor[1] === here.anchor[1] && (prod.inboundStock(s.id)[input] ?? 0) >= 1) return false;
+    return ![...this.trucks, ...this.trains].some((q) => q.lineId === line.id && (q.cargo[input] ?? 0) > 0);
+  }
+
   /** Full load at an oil depot / refinery: not full yet (up to `cap`), and a later stop takes its product. */
-  private oilWaits(t: Pick<Truck, 'cargo'>, cap: number, line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap): boolean {
-    if (!line.fullLoad) return false;
+  private oilWaits(t: Pick<Truck, 'cargo' | 'filling'>, cap: number, line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap, prod: ProductionSim): boolean {
+    if (!line.fullLoad || this.starved(line, here, byId, map, prod)) return false;
     let load = 0;
     for (const n of Object.values(t.cargo)) load += n ?? 0;
     if (load >= cap) return false;
-    return this.lotGives(line, here, byId, map);
+    return (t.filling = this.lotGives(line, here, byId, map));
   }
 
   /** Does this vehicle carry something refinery `here` takes in? */
@@ -2041,6 +2481,7 @@ export class TransportSim {
   /** Does a later stop of the line take what this oil depot / refinery gives out? */
   private lotGives(line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap): boolean {
     const item = lotProduct(here);
+    if (line.skip?.includes(item)) return false;
     return line.stops.some((id) => {
       if (id === here.id) return false;
       const st = byId.get(id);
@@ -2051,11 +2492,12 @@ export class TransportSim {
   /**
    * Full load (`line.fullLoad`): serve the stop now, and say whether to wait
    * for more — not full yet, and this stop's industry makes something a later
-   * stop takes (a depot or a pure drop-off never holds it). Cargo loaded here
+   * stop takes (a depot or a pure drop-off never holds it; nor does a depot
+   * further on that is full: it would stand in the others' way). Cargo loaded here
    * counts its time from leaving (waiting to fill up doesn't cut the pay).
    */
   private waitForLoad(
-    t: Pick<Truck, 'cargo' | 'origin' | 'since'>,
+    t: Pick<Truck, 'cargo' | 'origin' | 'since' | 'full' | 'filling'>,
     cap: number,
     line: Line,
     here: Station,
@@ -2064,29 +2506,43 @@ export class TransportSim {
     prod: ProductionSim,
     earn: Earn,
   ): boolean {
-    if (!line.fullLoad || isDepot(here) || !stopGivesOut(here)) return false;
-    const p = FIXED_PRODUCTION[map.cells[here.anchor[0]][here.anchor[1]]];
-    const makes = p?.makes ?? p?.turns?.to;
-    if (!makes) return false;
+    // (Oil depots / refineries: oilWaits.)
+    if (!line.fullLoad || isDepot(here) || isOilLot(here) || !stopGivesOut(here)) return false;
+    const makes = stopMakes(map, here);
+    if (!makes || line.skip?.includes(makes)) return false;
     let later = false;
     for (const id of line.stops) {
       if (id === here.id) continue;
       const st = byId.get(id);
-      if (st && (isDepot(st) || (stopTakesIn(st) && stopAccepts(map, st).includes(makes)))) later = true;
+      if (st && (isDepot(st) ? prod.depotRoom(st.id, makes, depotLimit(st, makes)) > 0 : stopTakesIn(st) && stopAccepts(map, st).includes(makes))) later = true;
     }
-    if (!later) return false;
+    if (!later || this.starved(line, here, byId, map, prod)) return false;
     this.serveStop(t, cap, line, here, byId, map, prod, earn);
     const [hx, hz] = stopCenter(here);
     const o = t.origin[makes];
     if (o && o[0] === hx && o[1] === hz) t.since[makes] = this.clock;
     let load = 0;
     for (const v of Object.values(t.cargo)) load += v ?? 0;
-    return load < cap;
+    return (t.filling = load < cap);
   }
 
-  /** Unload what this stop takes (and get paid), then load (up to `cap`) for later stops. */
+  /** Drop a vehicle's "no room" mark once there is room for what it has (empty: for a truckload). */
+  private checkMark(t: Pick<Truck, 'cargo' | 'full'>, byId: Map<number, Station>, prod: ProductionSim): void {
+    if (!t.full) return;
+    const { stop, item } = t.full;
+    const s = byId.get(stop);
+    const room = !s ? Infinity : isDepot(s) ? prod.depotRoom(s.id, item, depotLimit(s, item)) : prod.inboundRoom(s.id);
+    if (room >= (t.cargo[item] || TRUCK_CAPACITY)) t.full = undefined;
+  }
+
+  /**
+   * Unload what this stop takes (and get paid), then load (up to `cap`) for
+   * later stops. What finds no room stays on the vehicle, which drives on (it
+   * never stands in the way); coming back to where it was loaded, with still no
+   * room for it, it is put back. A depot that is full isn't loaded for.
+   */
   private serveStop(
-    t: Pick<Truck, 'cargo' | 'origin' | 'since'>,
+    t: Pick<Truck, 'cargo' | 'origin' | 'since' | 'full'>,
     cap: number,
     line: Line,
     here: Station,
@@ -2099,15 +2555,20 @@ export class TransportSim {
     // What the line's OTHER stops take: industries their ACCEPTS, a depot
     // anything (it's a transfer point).
     const laterTakes = new Set<Item>();
-    let laterDepot = false;
+    const depots: Station[] = [];
     for (const id of line.stops) {
       if (id === here.id) continue;
       const s = byId.get(id);
       if (!s) continue;
-      if (isDepot(s)) laterDepot = true;
+      if (isDepot(s)) depots.push(s);
       else if (stopTakesIn(s)) for (const it of stopAccepts(map, s)) laterTakes.add(it);
     }
     const depot = isDepot(here);
+    const roomIn = (s: Station, item: Item) => prod.depotRoom(s.id, item, depotLimit(s, item));
+    const depotTakes = (item: Item) => depots.some((s) => roomIn(s, item) > 0);
+    // Room since at the stop that was full?
+    this.checkMark(t, byId, prod);
+    const made = stopMakes(map, here);
     // A city stop: the city takes all it accepts and pays by its demand.
     const city = !depot && map.cells[here.anchor[0]][here.anchor[1]] === CellType.CityCenter ? this.market : null;
 
@@ -2124,12 +2585,24 @@ export class TransportSim {
       const since = Math.min(this.clock, t.since[item] ?? this.clock);
       if (depot) {
         if (laterTakes.has(item)) continue;
-        const k = prod.store(here.id, item, n, origin, since);
+        const k = prod.store(here.id, item, n, origin, since, depotLimit(here, item));
         t.cargo[item] = n - k;
+        if (k < n) t.full = { stop: here.id, item };
       } else {
-        if (!takes!.includes(item)) continue;
+        if (item === made && depots.length > 0 && !laterTakes.has(item) && !depotTakes(item)) {
+          prod.giveBack(here.id, item, n);
+          t.cargo[item] = 0;
+        }
+        if (!takes!.includes(item)) {
+          if (!t.cargo[item]) {
+            delete t.origin[item];
+            delete t.since[item];
+          }
+          continue;
+        }
         const k = city ? n : prod.deliver(here.id, item, n);
         t.cargo[item] = n - k;
+        if (k < n) t.full = { stop: here.id, item };
         // Paid for the whole way from where the cargo came from (the city:
         // only what it still wants this month in full), less if it was slow.
         const units = city ? city.deliver(item, k) : k;
@@ -2138,6 +2611,7 @@ export class TransportSim {
         pay += Math.round(units * ITEMS[item].value * (1 + dist / DISTANCE_SCALE) * f);
         const fig = this.figures(line.id);
         fig.units += k;
+        if (k > 0) this.onDeliver?.(item, k, here);
         fig.paidW += k * f;
       }
       if (!t.cargo[item]) {
@@ -2152,7 +2626,8 @@ export class TransportSim {
 
     // Load what a later stop takes (any cargo when a depot comes later).
     const wanted = new Set<Item>(laterTakes);
-    if (laterDepot && !depot) for (const it of Object.keys(ITEMS) as Item[]) wanted.add(it);
+    if (!depot) for (const it of Object.keys(ITEMS) as Item[]) if (depotTakes(it)) wanted.add(it);
+    for (const it of line.skip ?? []) wanted.delete(it);
     let load = 0;
     for (const v of Object.values(t.cargo)) load += v ?? 0;
     for (const item of wanted) {
@@ -2171,6 +2646,12 @@ export class TransportSim {
       t.cargo[item] = had + k;
       load += k;
     }
+    // Going empty for a full depot: marked too — unless the player's own limit
+    // for the kind is what's reached (then that's how it should be).
+    if (load === 0 && made && !wanted.has(made) && !line.skip?.includes(made)) {
+      const s = depots.find((d) => prod.stationTotal(d.id) >= DEPOT_CAPACITY);
+      if (s) t.full = { stop: s.id, item: made };
+    } else if (load > 0 && t.full && !t.cargo[t.full.item]) t.full = undefined;
   }
 
   // ------------------------------------------------------------ trains
@@ -2186,18 +2667,11 @@ export class TransportSim {
     stalled: Set<number>,
     poses: Map<number, TruckPose>,
   ): void {
-    const net = netOf(map);
+    this.settleTrains(byId, map);
     for (const t of this.trains) {
+      this.checkMark(t, byId, prod);
       const line = this.snap.lines.find((l) => l.id === t.lineId);
       if (!line) continue;
-      // Its track changed (a switch built into it, a piece pulled up): find
-      // it on the new network and carry on — or, if it's gone, start over.
-      if (t.path && !pathValid(net, t.path) && !this.refindTrain(t, line, byId, map)) {
-        this.releaseTrack(t);
-        t.path = null;
-        t.state = 'stop';
-        t.v = 0;
-      }
       if (!t.path) {
         t.timer -= dt;
         if (t.timer > 0) continue;
@@ -2273,8 +2747,59 @@ export class TransportSim {
   }
 
   /**
+   * The track changed (a switch built into it, a piece pulled up): find the
+   * trains on the new network and let them carry on — or, if theirs is gone,
+   * start over. First each gets the track it stands on, then the way ahead
+   * (moving ones first), so none is let onto another's.
+   */
+  private settleTrains(byId: Map<number, Station>, map: TerrainMap): void {
+    const net = netOf(map);
+    if (this.railSeen === net) return;
+    this.railSeen = net;
+    const moved: Train[] = [];
+    for (const t of this.trains) {
+      if (!t.path) continue;
+      if (pathValid(net, t.path)) {
+        // (New switches / crossings on its way are its too.)
+        this.reserve(t, this.stretchNeeds(map, t.path, t.s - t.len, Math.min(t.limit, t.path.length)));
+        t.crossings = pathCells(map, t.path, 0, t.path.length).roads;
+        continue;
+      }
+      const line = this.snap.lines.find((l) => l.id === t.lineId);
+      if (line && this.refindTrain(t, line, byId, map)) moved.push(t);
+      else {
+        this.releaseTrack(t);
+        t.path = null;
+        t.state = 'stop';
+        t.v = 0;
+      }
+    }
+    for (const t of moved.sort((a, b) => b.v - a.v)) {
+      if (t.limit >= t.path!.length) continue;
+      const block = this.nextBlock(map, t.path!, t.s, t.len);
+      if (!this.canReserve(t, block.need)) continue;
+      this.reserve(t, block.need);
+      t.limit = block.limit;
+    }
+  }
+
+  /** The track between path distances `from` and `to`: edges and shared cells, until when each. */
+  private stretchNeeds(map: TerrainMap, p: RailPath, from: number, to: number): Map<string, number> {
+    const need = new Map<string, number>();
+    for (const sg of p.segs) {
+      const end = sg.s0 + Math.abs(sg.b - sg.a);
+      if (end < from - 0.2 || sg.s0 > to + 0.05) continue;
+      const k = 'e' + sg.edge;
+      need.set(k, Math.max(need.get(k) ?? -Infinity, end));
+    }
+    for (const [c, [, s]] of pathCells(map, p, from, to).shared) need.set('c' + c, s + 0.3);
+    return need;
+  }
+
+  /**
    * After the track under a train changed: rebuild its path from its tail
-   * (on the new edges) to where it was heading. False if it can't be found.
+   * (on the new edges) to where it was heading; it holds the stretch it is on.
+   * False if it can't be found.
    */
   private refindTrain(t: Train, line: Line, byId: Map<number, Station>, map: TerrainMap): boolean {
     const net = netOf(map);
@@ -2285,9 +2810,9 @@ export class TransportSim {
     const tail = locate(net, tx, tz, hx - tx, hz - tz);
     const st = byId.get(line.stops[t.target]);
     if (!tail || !st) return false;
-    const going = t.state === 'drive' && t.s < old.length - 1e-6;
+    const going = t.state === 'drive' && t.fill === undefined && t.s < old.length - 1e-6;
     let pieces: Array<[number, number, number]> | null = null;
-    if (going) pieces = railRoute(net, tail, stopTargets(net, st))?.segs ?? null;
+    if (going) pieces = signalRoute(map, tail, stopTargets(net, st))?.segs ?? null;
     else {
       // Standing: just the stretch it stands on.
       const [fx, fz] = laneAt(old, t.s);
@@ -2299,8 +2824,8 @@ export class TransportSim {
     this.releaseTrack(t);
     t.path = np;
     t.s = Math.min(back, np.length);
-    t.limit = Infinity;
-    this.reserve(t, this.trainNeeds(map, np, t.s, t.len)); // it is there already: no waiting
+    t.limit = going ? t.s : Infinity;
+    this.reserve(t, this.stretchNeeds(map, np, t.s - t.len, t.s));
     t.crossings = pathCells(map, np, 0, np.length).roads;
     return true;
   }
@@ -2313,9 +2838,11 @@ export class TransportSim {
     const next = byId.get(line.stops[(t.target + 1) % line.stops.length]);
     const targets = stopTargets(net, st);
     if (!targets.length) return 'noroute';
-    // Facing a way that leads on to the next stop, if there is one.
-    const onward = (tg: (typeof targets)[number]) => (next ? !!railRoute(net, tg, stopTargets(net, next)) : false);
-    const order = [...targets.filter(onward), ...targets.filter((tg) => !onward(tg))];
+    // Facing a way that leads on to the next stop, if there is one; best the way the signals run.
+    const wrong = new Map(targets.map((tg) => [tg, (next && signalRoute(map, tg, stopTargets(net, next))?.wrong) ?? Infinity]));
+    // (Never the other way while that one is taken: it would face the others head-on.)
+    const least = Math.min(...wrong.values());
+    const order = targets.filter((tg) => wrong.get(tg) === least);
     for (const tg of order) {
       // The platform from its tail end to the stopping point.
       // Its whole length on the track behind the stopping point.
@@ -2362,7 +2889,7 @@ export class TransportSim {
     if (oil) {
       const cap = (k + 1) * WAGON_CAPACITY;
       this.serveStop(t, cap, line, here, byId, map, prod, earn);
-      if (!this.trackNeeded(t, here) && this.oilWaits(t, cap, line, here, byId, map)) return 'load';
+      if (!this.trackNeeded(t, here) && this.oilWaits(t, cap, line, here, byId, map, prod)) return 'load';
     }
     // (Only where it loads: just unloading, it's done at once.)
     const creep = oil && k < t.wagons - 1 && this.lotGives(line, here, byId, map);
@@ -2389,10 +2916,13 @@ export class TransportSim {
     };
     const routesTo = (avoid?: (e: number) => boolean) =>
       targets
-        .map((tg) => railRoute(net, from, [tg], avoid))
-        .filter((r): r is NonNullable<typeof r> => !!r)
-        .map((r) => ({ r, len: r.segs.reduce((a, [, x, y]) => a + Math.abs(y - x), 0) }))
+        .map((tg) => signalRoute(map, from, [tg], avoid))
+        .filter((r): r is NonNullable<typeof r> => !!r && r.wrong <= least)
+        .map((r) => ({ r, len: r.len }))
         .sort((x, y) => x.len - y.len);
+    // Past the back of a signal only if every way there does.
+    let least = Infinity;
+    for (const { r } of routesTo()) least = Math.min(least, r.wrong);
     const any = routesTo();
     if (!any.length) return 'noroute';
     // Keep the bit of the old path the train stands on.
@@ -2569,10 +3099,12 @@ export class TransportSim {
     const s0 = t.s - cut;
     // Round all of them, or round each one (the others may be further on).
     const sets = [avoid, ...[...avoid].map((e) => new Set([e]))];
+    const against = againstSignal(map);
+    const least = path.segs.filter((sg) => sg.s0 > t.s - 1e-6 && against(sg.edge, sg.b >= sg.a)).length;
     for (const set of avoid.size > 1 ? sets : [avoid])
     for (const tg of stopTargets(net, to)) {
-      const r = railRoute(net, from, [tg], (e) => set.has(e));
-      if (!r) continue;
+      const r = signalRoute(map, from, [tg], (e) => set.has(e));
+      if (!r || r.wrong > least) continue;
       const np = makePath(net, [...keep, ...r.segs]);
       const block = this.nextBlock(map, np, s0, t.len);
       if (!this.canReserve(t, block.need)) continue;
@@ -2649,9 +3181,13 @@ export class TransportSim {
   crossingClosed(c: number): boolean {
     for (const t of this.trains) {
       const r = t.path && t.crossings.get(c);
-      if (r && t.s >= r[0] - CROSSING_CLOSE && t.s - t.len <= r[1] + 0.4) return true;
+      if (r?.some(([a, b]) => t.s >= a - CROSSING_CLOSE && t.s - t.len <= b + 0.4)) return true;
     }
     return false;
+  }
+  /** Is a train on the crossing at `c`, or about to be? */
+  private crossingTaken(c: number): boolean {
+    return this.trains.some((t) => t.path && t.crossings.get(c)?.some(([a, b]) => t.s >= a - 1.5 && t.s - t.len <= b + 0.3));
   }
 
   /**
@@ -2665,17 +3201,41 @@ export class TransportSim {
     const cellAt = (d: number) => {
       const [x, z] = laneAt(lane, d);
       if (inBoxes(lane.deck, x, z)) return -1; // over / under the tracks
-      const cx = Math.round(x), cz = Math.round(z);
+      const [cx, cz] = roadCell(map, x, z);
       return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
     };
+    const tracks = (c: number) => c >= 0 && map.cells[Math.floor(c / n)][c % n] === CellType.Road && railAt(map, Math.floor(c / n), c % n);
     const here = cellAt(t.s);
+    let first = -1;
     for (let d = 0.1; d <= range && t.s + d <= lane.length; d += 0.1) {
       const c = cellAt(t.s + d);
-      if (c < 0 || c === here) continue;
-      const x = Math.floor(c / n), z = c % n;
-      if (map.cells[x][z] !== CellType.Road || !railAt(map, x, z)) continue;
-      return this.crossingClosed(c) ? Math.max(0, d - 0.15) : -1;
+      if (c === here || !tracks(c)) continue;
+      first = d - 0.1; // (up to 0.1 short of it: its halting place is always clear of the train)
+      break;
     }
+    if (first < 0) return -1;
+    const hold = Math.max(0, first - 0.15);
+    // Still on the one before: on over this one too, unless a train is right there.
+    const LEN = TRUCK_HITCH + TRAILER_AXLE + 0.35;
+    for (let d = 0; d <= LEN; d += 0.1) if (tracks(cellAt(Math.max(0, t.s - d)))) return this.crossingTaken(cellAt(t.s + first + 0.1)) ? hold : -1;
+    // Crossings a truck can't stop between count as one: all open, and room for it beyond the last.
+    let last = first, used = false;
+    for (let d = first; d <= last + LEN && t.s + d <= lane.length; d += 0.1) {
+      const c = cellAt(t.s + d);
+      if (!tracks(c)) continue;
+      last = d;
+      if (this.crossingClosed(c)) return hold;
+      used ||= this.trains.some((q) => q.crossings.has(c));
+    }
+    if (used)
+      for (const o of this.trucks) {
+        const op = o !== t && o.v < 0.05 ? this.pose(o) : null;
+        if (!op) continue;
+        for (let d = last; d <= last + LEN + 0.1 && t.s + d <= lane.length; d += 0.15) {
+          const [x, z] = laneAt(lane, t.s + d);
+          if ([op.rear, [op.x, op.z]].some(([a, b]) => Math.hypot(a - x, b - z) < BODY_GAP && !otherLevel(lane.deck, x, z, op.boxes, a, b))) return hold;
+        }
+      }
     return -1;
   }
 
@@ -2684,14 +3244,15 @@ export class TransportSim {
     if (!t.crossings.size || !this.trucks.length) return Infinity;
     const range = (TRAIN_SPEED * TRAIN_SPEED) / (2 * TRAIN_DECEL) + 1;
     let cap = Infinity;
-    for (const [c, [a]] of t.crossings) {
-      const ahead = a - t.s;
-      if (ahead < 0.2 || ahead > range) continue;
+    for (const [c, all] of t.crossings) {
+      const at = all.find(([a]) => a - t.s >= 0.2);
+      const ahead = at ? at[0] - t.s : Infinity;
+      if (ahead > range) continue;
       const n = map.size;
       const cx = Math.floor(c / n), cz = c % n;
       for (const p of poses.values()) {
         const pts = [p.front, [p.x, p.z], p.rear];
-        if (pts.some(([x, z]) => Math.abs(x - cx) < 0.7 && Math.abs(z - cz) < 0.7)) {
+        if (pts.some(([x, z]) => Math.abs(x - cx) < ON_CROSSING && Math.abs(z - cz) < ON_CROSSING && !inBoxes(p.boxes, x, z))) {
           cap = Math.min(cap, Math.sqrt(2 * TRAIN_DECEL * Math.max(0, ahead - 0.9)));
           break;
         }
@@ -2808,7 +3369,10 @@ export class TransportSim {
   pose(t: Truck): TruckPose | null {
     if (!t.lane) return null;
     const p = poseOnLane(t.lane, t.s, t.lat ?? 0);
-    if (t.lane.deck && inBoxes(t.lane.deck, p.x, p.z)) p.deck = true;
+    if (t.lane.deck) {
+      p.boxes = t.lane.deck;
+      if (inBoxes(t.lane.deck, p.x, p.z)) p.deck = true;
+    }
     return p;
   }
 

@@ -1,0 +1,189 @@
+/* Alerts, contracts, toasts (EventsPanel.tsx). */
+.ev__empty {
+  display: grid;
+  gap: 8px;
+  padding: 6px 2px;
+}
+.ev__alert,
+.ev__contract {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--ui-bg-2);
+  border-left: 3px solid #f5b84b;
+}
+.ev__alert.is-bad,
+.ev__contract.is-urgent {
+  border-left-color: var(--ui-minus);
+}
+.ev__contract {
+  border-left-color: var(--ui-accent);
+}
+.ev__alert-head {
+  display: flex;
+  gap: 7px;
+  line-height: 1.35;
+}
+.ev__hint {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #c3c8d2;
+}
+.ev__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ev__row button {
+  padding: 4px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  font-size: 12px;
+}
+.ev__row button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+.ev__row button.is-main {
+  background: var(--ui-accent-bg);
+  border-color: rgba(90, 162, 255, 0.6);
+}
+.ev__row button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ev__dim {
+  color: var(--ui-dim);
+  font-size: 11px;
+}
+.ev__contract-head,
+.ev__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.ev__facts {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ev__facts i {
+  font-style: normal;
+  color: var(--ui-dim);
+}
+.ev__facts .is-plus {
+  color: var(--ui-plus);
+}
+.ev__facts .is-minus {
+  color: var(--ui-minus);
+}
+.ev__tag {
+  padding: 1px 7px;
+  border-radius: 8px;
+  background: rgba(245, 184, 75, 0.22);
+  color: #ffd58a;
+  font-size: 11px;
+}
+.ev__bar {
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.ev__bar div {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--ui-accent);
+}
+.ev__rep {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.ev__stars {
+  color: #ffd25e;
+  letter-spacing: 1px;
+}
+.ev__stars i {
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.18);
+}
+.ev__chip {
+  padding: 3px 9px;
+  border: 1px solid rgba(90, 162, 255, 0.5);
+  border-radius: 9px;
+  background: var(--ui-accent-bg);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.ev__chip.is-urgent {
+  border-color: var(--ui-minus);
+  background: rgba(248, 113, 113, 0.18);
+}
+.ev__toasts {
+  position: absolute;
+  top: calc(var(--hud-top, 56px) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: min(440px, calc(100% - 28px));
+}
+.ev__toast {
+  pointer-events: auto;
+  padding: 8px 14px;
+  border: 1px solid var(--ui-line);
+  border-left: 3px solid #f5b84b;
+  border-radius: 11px;
+  background: rgba(17, 19, 26, 0.92);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  text-align: left;
+  line-height: 1.35;
+  animation: ev-in 0.25s ease-out;
+}
+.ev__toast.is-bad {
+  border-left-color: var(--ui-minus);
+}
+.ev__toast.is-good {
+  border-left-color: var(--ui-plus);
+}
+.ev__toast i {
+  font-style: normal;
+  opacity: 0.7;
+  margin-left: 6px;
+}
+@keyframes ev-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+/* A number on a menu button. */
+.ui-menu__btn {
+  position: relative;
+}
+.ui-menu__badge {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  min-width: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: #e5484d;
+  color: #fff;
+  font: 700 10px/16px system-ui, sans-serif;
+  text-align: center;
+}
+.ui-menu__badge.is-info {
+  background: var(--ui-accent);
+  color: #0b1220;
+}

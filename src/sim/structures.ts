@@ -28,6 +28,7 @@
  */
 
 import { hasRailAt } from './railNet';
+import { hasDiagAt, roadCutAt } from './roadDiag';
 import { yardFront } from './stations';
 import { CellType, cornerHeightAt, HILL_STEP, type TerrainMap } from './terrain';
 
@@ -122,7 +123,7 @@ const maxCorner = (map: TerrainMap, x: number, z: number) =>
   Math.max(cornerHeightAt(map, x, z), cornerHeightAt(map, x + 1, z), cornerHeightAt(map, x, z + 1), cornerHeightAt(map, x + 1, z + 1));
 
 const ABUTMENT_OK = new Set<CellType>([CellType.Empty, CellType.Hill, CellType.Forest, CellType.Road, CellType.Rail]);
-const UNDER_BRIDGE_OK = new Set<CellType>([CellType.Water, CellType.Empty, CellType.Hill, CellType.Road, CellType.Rail]);
+const UNDER_BRIDGE_OK = new Set<CellType>([CellType.Water, CellType.Empty, CellType.Hill, CellType.Verge, CellType.Road, CellType.Rail]);
 const OVER_TUNNEL_OK = new Set<CellType>([CellType.Empty, CellType.Hill, CellType.Forest, CellType.Road, CellType.Rail]);
 
 /** Why a `kind` can't span from `a` to `b` — Hungarian, for the UI — or null. */
@@ -139,6 +140,7 @@ export function structureProblem(map: TerrainMap, kind: StructureKind, a: readon
   let level: number | null = null;
   for (const [x, z] of [a, b]) {
     if (structureAt(map, x, z)) return 'Itt már van híd / alagút';
+    if (hasDiagAt(map, x, z)) return 'A vége nem kerülhet átlós útra';
     if (!ABUTMENT_OK.has(map.cells[x][z])) return kind === 'bridge' ? 'A hídfő csak szabad, sík talajra kerülhet' : 'Az alagút szája csak szabad, sík talajra kerülhet';
     const h = flatAt(map, x, z);
     if (h === null) return kind === 'bridge' ? 'A hídfő nem lehet lejtőn' : 'Az alagút szája nem lehet lejtőn';
@@ -195,7 +197,7 @@ export function structureProblem(map: TerrainMap, kind: StructureKind, a: readon
       if (inner.length > UNDERPASS_MAX) return `Az aluljáró legfeljebb ${UNDERPASS_MAX} cella hosszú lehet`;
       // Its ramps start a cell before each end: those cells must be free and flat too.
       for (const [x, z] of approachOf({ a, b })) {
-        if (!inside([x, z]) || structureAt(map, x, z) || !ABUTMENT_OK.has(map.cells[x][z]) || flatAt(map, x, z) === null || Math.abs(flatAt(map, x, z)! - L) > EPS)
+        if (!inside([x, z]) || structureAt(map, x, z) || hasDiagAt(map, x, z) || !ABUTMENT_OK.has(map.cells[x][z]) || flatAt(map, x, z) === null || Math.abs(flatAt(map, x, z)! - L) > EPS)
           return 'Az aluljáró rámpájához mindkét vége előtt kell még egy szabad, sík cella';
       }
     }
@@ -399,7 +401,7 @@ export function structureStep(map: TerrainMap, p: { x: number; z: number }, q: {
 
 /** May a ground road / rail step from cell p to the neighbouring cell q? (Not along under / over a span, nor in at the front of a truck stop.) */
 export function groundStepOk(map: TerrainMap, p: { x: number; z: number }, q: { x: number; z: number }): boolean {
-  if (yardFront(map, p.x, p.z, q.x, q.z)) return false;
+  if (yardFront(map, p.x, p.z, q.x, q.z) || roadCutAt(map, p.x, p.z, q.x, q.z)) return false;
   // Not over a tunnel's cutting either.
   if (tunnelPart(map, p.x, p.z) === 'cut' || tunnelPart(map, q.x, q.z) === 'cut') return false;
   const rp = structureAt(map, p.x, p.z), rq = structureAt(map, q.x, q.z);
@@ -418,7 +420,7 @@ export function deckBoxes(path: ReadonlyArray<readonly [number, number]>): Array
   const out: Array<[number, number, number, number]> = [];
   for (let i = 1; i < path.length; i++) {
     const [ax, az] = path[i - 1], [bx, bz] = path[i];
-    if (Math.abs(bx - ax) + Math.abs(bz - az) < 2) continue;
+    if ((ax !== bx && az !== bz) || Math.abs(bx - ax) + Math.abs(bz - az) < 2) continue; // (a diagonal step / round a roundabout isn't a jump)
     out.push([Math.min(ax, bx) + 0.5, Math.max(ax, bx) - 0.5, Math.min(az, bz) + 0.5, Math.max(az, bz) - 0.5]);
   }
   return out;
@@ -433,6 +435,20 @@ export function inBoxes(boxes: ReadonlyArray<[number, number, number, number]> |
     if (alongX ? x > x0 && x < x1 && Math.abs(z - (z0 + z1) / 2) < 0.6 : z > z0 && z < z1 && Math.abs(x - (x0 + x1) / 2) < 0.6) return true;
   }
   return false;
+}
+
+type Boxes = ReadonlyArray<[number, number, number, number]> | undefined;
+/**
+ * Are point `a` of one lane and point `b` of another on different levels (one
+ * on / in a structure, the other over / under it)? Not if both lanes run
+ * through that structure: then one is just past its end.
+ */
+export function otherLevel(aBoxes: Boxes, ax: number, az: number, bBoxes: Boxes, bx: number, bz: number): boolean {
+  if (!aBoxes && !bBoxes) return false;
+  const only = (own: Boxes, x: number, z: number, other: Boxes) =>
+    !!own?.some((b) => inBoxes([b], x, z) && !other?.some((o) => o.every((v, i) => v === b[i])));
+  const a = inBoxes(aBoxes, ax, az), b = inBoxes(bBoxes, bx, bz);
+  return a !== b && (a ? only(aBoxes, ax, az, bBoxes) : only(bBoxes, bx, bz, aBoxes));
 }
 
 /** The structure a vehicle at (x, z) heading (hx, hz) is on / in, or null (on the ground). */

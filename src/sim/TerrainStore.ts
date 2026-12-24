@@ -9,10 +9,15 @@
  * Grid indexing matches `generateTerrain`: cells[x][z], x,z in [0, size).
  */
 
+import { slipOf, type InterchangePlan } from './interchange';
 import { rampProblem, type HighwayPlan } from './highway';
 import type { RoadKind } from './roads';
-import { DEPOT_SIZE, depotCells, depotProblem, depotTracks, type DepotRot } from './depot';
+import { DEPOT_CAPACITY, DEPOT_SIZE, depotCells, depotProblem, depotTracks, isDepot, type DepotRot } from './depot';
+import type { Item } from './interior';
 import { MAX_REFINERY_UNITS, OIL_START_BAYS, OIL_START_TRACKS, isOilLot, oilCells, oilDepotProblem, oilGrown, oilStub, oilTrackColumn, oilTracks, oilUpgradeProblem } from './oilDepot';
+import { diagCells, roundAt } from './roadDiag';
+import { armCell, roundCells, roundProblem } from './rounds';
+import { diagOk, newDiags, routeCuts, tidyDiag } from './roadShape';
 import { pipeCellOk } from './pipes';
 import { cellIndex, controlProblem, type ControlKind } from './traffic';
 import { nextSignalMode, signalIndexNear, signalSpot } from './signals';
@@ -122,6 +127,9 @@ export class TerrainStore {
     const dirtBefore = dirt.size;
     const touched = new Set<number>();
     let placed = 0;
+    // Where it joins / crosses a road at a slant.
+    const slant = routeCuts(this.map, path);
+    const roadCut = slant.cuts.length ? new Set([...(this.map.roadCut ?? []), ...slant.cuts]) : this.map.roadCut;
     // Bridges / tunnels the route runs along: their span isn't road cells —
     // the road is laid ON them (once the route reaches both abutments).
     const spans = new Set<Structure>();
@@ -143,7 +151,7 @@ export class TerrainStore {
       }
       // Rules see the cells placed so far (slope-connectivity checks).
       const view = cells ? { ...this.map, cells } : this.map;
-      const ok = cur === CellType.Rail ? roadCrossingAxis(view, x, z) !== null : canBuildRoadAt(view, x, z, true);
+      const ok = cur === CellType.Rail ? roadCrossingAxis(view, x, z) !== null : slant.verge.has(k) || canBuildRoadAt(view, x, z, true);
       if (!ok) continue;
       if (!cells) cells = this.map.cells.slice();
       if (!touched.has(x)) {
@@ -158,7 +166,17 @@ export class TerrainStore {
     const dirtChanged = dirt.size !== dirtBefore;
     if ((cells && placed > 0) || dirtChanged) {
       if (cells) this.roadCount += placed;
-      this.commit({ ...(cells && placed > 0 ? { cells } : {}), ...(dirtChanged ? { dirt } : {}) }, true);
+      this.commit({ ...(cells && placed > 0 ? { cells } : {}), ...(dirtChanged ? { dirt } : {}), ...(roadCut ? { roadCut } : {}) }, true);
+      this.emit();
+    }
+    // Its diagonal steps: links between the cells, now that they are road.
+    const cutMap = roadCut ? { ...this.map, roadCut } : this.map;
+    const diag = newDiags(this.map, path).filter((k) => {
+      const [a, b] = diagCells(this.map.size, k);
+      return this.map.cells[a[0]][a[1]] === CellType.Road && this.map.cells[b[0]][b[1]] === CellType.Road && diagOk(cutMap, ...a, ...b);
+    });
+    if (diag.length) {
+      this.commit({ roadDiag: new Set([...(this.map.roadDiag ?? []), ...diag]), ...(roadCut ? { roadCut } : {}) }, true);
       this.emit();
     }
     // The spans the route crossed end to end: the road goes on them.
@@ -219,10 +237,71 @@ export class TerrainStore {
       placed++;
     }
     this.roadCount += placed;
-    this.commit({ cells, highway, dirt, ramps }, true);
+    this.commit({ cells, highway, dirt, ramps, ...(plan.links.length ? { roadDiag: new Set([...(this.map.roadDiag ?? []), ...plan.links]) } : {}) }, true);
     this.emit();
     for (const id of spanIds) this.layOnStructure(id, 'road');
     return placed;
+  }
+
+  /** A large roundabout with its centre at (x, z) (rounds.ts): the roads on its lot give way to it. */
+  buildRound(x: number, z: number): boolean {
+    if (roundProblem(this.map, x, z)) return false;
+    const n = this.map.size, r = { x, z };
+    const cells = this.map.cells.map((c) => c.slice());
+    const dirt = new Set(this.map.dirt ?? []), controls = new Map(this.map.controls ?? []), cleared = new Set(this.map.cleared ?? []);
+    for (const [a, b] of roundCells(r)) {
+      cells[a][b] = CellType.Verge;
+      dirt.delete(a * n + b);
+      controls.delete(a * n + b);
+      cleared.add(cellKey(n, a, b));
+    }
+    for (let d = 0; d < 4; d++) {
+      const [a, b] = armCell(r, d);
+      cells[a][b] = CellType.Road;
+    }
+    this.map = { ...this.map, controls };
+    this.commit({ cells, dirt, cleared, rounds: [...(this.map.rounds ?? []), r] }, true);
+    this.roadCount = this.countType(CellType.Road);
+    this.emit();
+    return true;
+  }
+
+  /** Take a large roundabout away: bare ground. */
+  private removeRound(x: number, z: number): boolean {
+    const r = roundAt(this.map, x, z);
+    if (!r) return false;
+    const cells = this.map.cells.map((c) => c.slice());
+    for (let d = 0; d < 4; d++) {
+      const [a, b] = armCell(r, d);
+      cells[a][b] = this.map.heights[a][b] > 0 ? CellType.Hill : CellType.Empty;
+    }
+    this.commit({ cells, rounds: this.map.rounds!.filter((o) => o !== r) }, true);
+    this.roadCount = this.countType(CellType.Road);
+    this.emit();
+    return true;
+  }
+
+  /** Slip roads / a whole motorway junction (interchange.ts). */
+  buildInterchange(plan: InterchangePlan): boolean {
+    if (plan.problem || !plan.cells.length) return false;
+    const before = this.map;
+    if (plan.span && !this.buildStructure(plan.span.kind, plan.span.a, plan.span.b)) {
+      this.map = before;
+      return false;
+    }
+    const n = this.map.size, cells = this.map.cells.map((c) => c.slice()), dirt = new Set(this.map.dirt ?? []);
+    for (const { x, z } of plan.cells) {
+      cells[x][z] = CellType.Road;
+      dirt.delete(x * n + z);
+    }
+    this.commit({ cells, dirt, roadDiag: new Set([...(this.map.roadDiag ?? []), ...plan.links]) }, true);
+    this.roadCount = this.countType(CellType.Road);
+    if (plan.span) {
+      const all = this.map.structures!;
+      this.layOnStructure(all[all.length - 1].id, 'road');
+    }
+    this.emit();
+    return true;
   }
 
   /** A motorway ramp at (x, z) (highway.ts `rampProblem`). */
@@ -338,6 +417,18 @@ export class TerrainStore {
     const list = this.map.stations ?? [];
     if (!list.some((s) => s.id === id)) return;
     this.commit({ stations: list.map((s) => (s.id === id ? { ...s, ...patch } : s)) }, false);
+    this.emit();
+  }
+
+  /** The most of one kind a depot takes (DEPOT_CAPACITY or more: no limit of its own). */
+  setDepotLimit(id: number, item: Item, n: number): void {
+    const list = this.map.stations ?? [];
+    const st = list.find((s) => s.id === id);
+    if (!st || !isDepot(st)) return;
+    const limits = { ...st.limits };
+    if (n >= DEPOT_CAPACITY) delete limits[item];
+    else limits[item] = Math.max(0, n);
+    this.commit({ stations: list.map((s) => (s.id === id ? { ...s, limits } : s)) }, false);
     this.emit();
   }
 
@@ -694,6 +785,7 @@ export class TerrainStore {
     const key = cellKey(this.map.size, x, z);
     const cleared = this.map.cleared ?? new Set<number>();
 
+    if (this.removeRound(x, z)) return true;
     // A traffic control goes first (the road under it stays).
     if (this.map.controls?.has(cellIndex(this.map, x, z))) return this.setControl(x, z, null);
     // So does a rail signal (the track stays).
@@ -736,6 +828,20 @@ export class TerrainStore {
       next.add(key);
       this.map = { ...this.map, cleared: next };
       this.applyCell(x, z, this.map.heights[x][z] > 0 ? CellType.Hill : CellType.Empty);
+      this.emit();
+      return true;
+    }
+    // A slip road goes as a whole (a piece of it is no use).
+    const slip = current === CellType.Road ? slipOf(this.map, x, z) : [];
+    if (slip.length) {
+      const cells = this.map.cells.map((c) => c.slice()), next = new Set(cleared), dirt = new Set(this.map.dirt ?? []);
+      for (const [a, b] of slip) {
+        cells[a][b] = this.map.heights[a][b] > 0 ? CellType.Hill : CellType.Empty;
+        next.add(cellKey(this.map.size, a, b));
+        dirt.delete(cellKey(this.map.size, a, b));
+      }
+      this.commit({ cells, cleared: next, dirt }, true);
+      this.roadCount = this.countType(CellType.Road);
       this.emit();
       return true;
     }
@@ -807,6 +913,7 @@ export class TerrainStore {
       t !== CellType.IndustryLot && // big-industry (6×6) footprint
       t !== CellType.Station &&
       t !== CellType.Road &&
+      t !== CellType.Verge && // beside a diagonal road
       t !== CellType.Rail
     );
   }
@@ -963,18 +1070,22 @@ export class TerrainStore {
       dirt?: ReadonlySet<number>;
       highway?: TerrainMap['highway'];
       ramps?: ReadonlySet<number>;
+      roadDiag?: ReadonlySet<number>;
+      roadCut?: ReadonlySet<number>;
+      rounds?: TerrainMap['rounds'];
       railNet?: RailNet;
       stations?: TerrainMap['stations'];
       structures?: TerrainMap['structures'];
     },
     typeChanged: boolean,
   ): void {
-    this.map = {
+    const next: TerrainMap = {
       ...this.map,
       ...partial,
       version: this.map.version + 1,
       cellsVersion: this.map.cellsVersion + (typeChanged ? 1 : 0),
     };
+    this.map = typeChanged ? tidyDiag(next) : next;
   }
 
   private countType(type: CellType): number {

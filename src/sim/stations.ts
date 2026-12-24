@@ -20,6 +20,7 @@
 
 import { structureAt, trenchAt } from './structures';
 import {
+  canBuildRoadAt,
   CellType,
   cityBounds,
   cornerHeightAt,
@@ -28,7 +29,8 @@ import {
   LARGE_INDUSTRY,
   type TerrainMap,
 } from './terrain';
-import { depotAt, type DepotRot } from './depot';
+import { depotAt, driveCells, isDepot, type DepotRot } from './depot';
+import type { Item } from './interior';
 import { oilDepotAt } from './oilDepot';
 
 /** Which side of the lot: N = −Z, S = +Z, W = −X, E = +X. */
@@ -61,6 +63,8 @@ export interface Station {
   readonly role?: StopRole;
   /** Its share of the industry's output among the stops that take output (0…100; missing = 50). */
   readonly share?: number;
+  /** A depot: at most this much of each kind (missing = as much as fits). */
+  readonly limits?: Partial<Record<Item, number>>;
 }
 
 /** A stop's job at its industry. */
@@ -149,6 +153,22 @@ export function yardFront(map: TerrainMap, ax: number, az: number, bx: number, b
   if (!m.size) return false;
   const a = m.get(`${ax},${az}`), b = m.get(`${bx},${bz}`);
   return (!!a && bx - ax === a[0] && bz - az === a[1]) || (!!b && ax - bx === b[0] && az - bz === b[1]);
+}
+
+/** The road cells inside lots worked one-way (truck stops' yards, depots' drives) → the lot, per station list. */
+const lotRoads = new WeakMap<readonly Station[], Map<number, number>>();
+/** Would the step run along a yard's / a depot's own drive? (New roads go round it, or its far end stays unconnected.) */
+export function alongYard(map: TerrainMap, ax: number, az: number, bx: number, bz: number): boolean {
+  const list = map.stations;
+  if (!list?.length) return false;
+  let m = lotRoads.get(list);
+  if (!m) {
+    m = new Map();
+    for (const s of list) for (const [x, z] of isDepot(s) ? driveCells(s) : s.kind === 'truck' && s.yard ? geomOf(s).track : []) m.set(x * map.size + z, s.id);
+    lotRoads.set(list, m);
+  }
+  const a = m.get(ax * map.size + az);
+  return a !== undefined && a === m.get(bx * map.size + bz);
 }
 
 /** The station (if any) on that side of that industry. */
@@ -269,5 +289,11 @@ export function stationProblem(map: TerrainMap, anchor: readonly [number, number
     ])
       if (cornerHeightAt(map, cx, cz) !== level) return 'A terep nem sík (vagy nem a telek szintjén van)';
   }
+  // A yard is joined at its two ends: a road must be able to get to both.
+  if (withYard)
+    for (const [i, k] of [[0, 1], [g.track.length - 1, g.track.length - 2]]) {
+      const x = 2 * g.track[i][0] - g.track[k][0], z = 2 * g.track[i][1] - g.track[k][1];
+      if (map.cells[x]?.[z] !== CellType.Road && !canBuildRoadAt(map, x, z, true)) return 'A rakodó egyik végéhez nem férne oda út (mindkettőhöz kell)';
+    }
   return null;
 }

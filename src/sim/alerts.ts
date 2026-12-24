@@ -1,0 +1,278 @@
+/**
+ * alerts — what stands still or goes wrong in the player's network, said out
+ * loud: a factory without planks, a line without a road, trains blocking each
+ * other, a depot with no room, a city that stopped growing …
+ *
+ * `findProblems` looks at the simulation (pure, no memory); `AlertCenter`
+ * remembers them from day to day: a problem is only reported once it has
+ * lasted its `after` days (a factory between two trucks is no news), and it
+ * goes away by itself CLEAR_DAYS after it was solved. It also holds the short
+ * notices (toasts) — of new problems and of good news. Not saved.
+ */
+
+import { useSyncExternalStore } from 'react';
+import type { CitySnapshot } from './CityDevelopment';
+import type { MonthRecord } from './GameState';
+import { ACCEPTS, INDUSTRY_ICON, INDUSTRY_NAME, ITEMS } from './interior';
+import { isRefinery } from './oilDepot';
+import { FIXED_PRODUCTION, STATION_CAPACITY, type ProductionSim } from './production';
+import { stopGivesOut, stopTakesIn, type Station } from './stations';
+import { cityBounds, type TerrainMap } from './terrain';
+import { stopCenter, stopLabel, type TransportSim } from './transport';
+
+export interface Problem {
+  /** The same problem keeps its key. */
+  key: string;
+  icon: string;
+  text: string;
+  /** What to do about it. */
+  hint: string;
+  /** Where (grid coords; the camera goes there), the industry's anchor, the line. */
+  at?: readonly [number, number];
+  anchor?: readonly [number, number];
+  line?: number;
+  /** bad: something stands; warn: could be better. */
+  tone: 'bad' | 'warn';
+  /** Reported once it has lasted this many days. */
+  after: number;
+}
+
+export interface AlertInput {
+  map: TerrainMap;
+  transport: TransportSim;
+  production: ProductionSim;
+  city: CitySnapshot;
+  history: readonly MonthRecord[];
+}
+
+/** An extractor that loses a level soon: less than this share of its output is taken away (production.ts LEVEL_DOWN). */
+const NEGLECTED = 0.3;
+/** Months in a row a line must lose money. */
+const LOSING_MONTHS = 3;
+/** Held-up seconds per cell a month that make a jam worth reporting (a truck standing there all the time: 60). */
+const JAM = 48;
+
+/** "gyár" → "A gyár", "erőmű" → "Az erőmű". */
+const the = (name: string) => `${/^[aáeéiíoóöőuúüű]/i.test(name) ? 'Az' : 'A'} ${name.toLowerCase()}`;
+
+/** Everything wrong right now. */
+export function findProblems({ map, transport, production, city, history }: AlertInput): Problem[] {
+  const out: Problem[] = [];
+  const { lines, noRoute, stalled } = transport.getSnapshot();
+  const stations = map.stations ?? [];
+  const byId = new Map(stations.map((s) => [s.id, s]));
+  const served = new Set(lines.filter((l) => l.vehicles > 0).flatMap((l) => l.stops));
+
+  // The industries with stops, and the refineries.
+  const industries = new Map<string, Station[]>();
+  for (const s of stations) {
+    const key = `${s.anchor[0]},${s.anchor[1]}`;
+    industries.set(key, [...(industries.get(key) ?? []), s]);
+  }
+  for (const [key, stops] of industries) {
+    const [ax, az] = stops[0].anchor;
+    if (isRefinery(stops[0])) {
+      const { idle } = production.refinery(stops[0].id);
+      const at = stopCenter(stops[0]);
+      if (idle && served.has(stops[0].id))
+        out.push(
+          idle === 'full'
+            ? { key: `full ${key}`, icon: '🏭', text: 'A finomító leállt: nem fér több benzin', hint: 'Vidd a benzint a városba (több kamion / vonat).', at, anchor: stops[0].anchor, tone: 'bad', after: 15 }
+            : { key: `input ${key}`, icon: '🏭', text: 'A finomító áll: nincs olaj', hint: 'Hozz bele olajat az olajdepóból (több jármű).', at, anchor: stops[0].anchor, tone: 'bad', after: 60 },
+        );
+      continue;
+    }
+    const type = map.cells[ax][az];
+    const p = FIXED_PRODUCTION[type];
+    if (!p) continue;
+    const base = { icon: INDUSTRY_ICON[type] ?? '🏭', at: [ax + 2.5, az + 2.5] as const, anchor: [ax, az] as const };
+    const name = the(INDUSTRY_NAME[type] ?? 'épület');
+    const takes = ACCEPTS[type] ?? [];
+    if (takes.length) {
+      const brought = stops.some((s) => stopTakesIn(s) && served.has(s.id));
+      const stock = stops.reduce((a, s) => a + takes.reduce((b, i) => b + (production.inboundStock(s.id)[i] ?? 0), 0), 0);
+      if (brought && stock < 1)
+        out.push({
+          ...base,
+          key: `input ${key}`,
+          text: p.burns ? `${name} áll: nincs szén` : `${name} áll: nincs ${ITEMS[takes[0]].label.toLowerCase()}`,
+          hint: p.burns ? 'Kevés szén érkezik: több jármű kell a bányától, vagy egy második bánya.' : 'Kevés alapanyag érkezik: több jármű vagy még egy fatelep kell.',
+          tone: 'bad',
+          after: 60,
+        });
+    }
+    const makes = p.makes ?? p.turns?.to;
+    if (!makes) continue;
+    const outs = stops.filter(stopGivesOut);
+    const st = production.industry([ax, az]);
+    if (outs.length && outs.every((s) => production.stationTotal(s.id) >= STATION_CAPACITY - 0.5)) {
+      if (!outs.some((s) => served.has(s.id)))
+        out.push({ ...base, key: `full ${key}`, text: `${name} leállt: senki nem viszi el, amit termel`, hint: `Indíts járatot, ami elviszi: ${ITEMS[makes].icon} ${ITEMS[makes].label}.`, tone: 'bad', after: 45 });
+      else if (st.served !== null && st.served < NEGLECTED && st.level > 1)
+        out.push({ ...base, key: `weak ${key}`, text: `${name} visszafejlődik: a termék ${Math.round(st.served * 100)}%-át viszed el`, hint: 'Adj több járművet a járathoz, ami innen szállít (70% fölött nő a szintje).', tone: 'warn', after: 20 });
+    }
+  }
+
+  for (const l of lines) {
+    const base = { line: l.id, icon: l.kind === 'rail' ? '🚆' : '🚚' };
+    const first = l.stops.map((id) => byId.get(id)).find((s) => !!s);
+    const at = first && stopCenter(first);
+    if (l.vehicles <= 0) continue;
+    if (noRoute.includes(l.id))
+      out.push({
+        ...base,
+        key: `route ${l.id}`,
+        text: l.stops.some((id) => !byId.has(id)) ? `${l.name}: elbontott megálló van benne` : `${l.name}: nincs ${l.kind === 'rail' ? 'sín' : 'út'} a megállók között`,
+        hint: l.kind === 'rail' ? 'Kösd össze a vágányokat; a végállomáson hurok kell.' : 'A rakodó és a raktár behajtójához ÉS kihajtójához is kell út.',
+        at,
+        tone: 'bad',
+        after: 8,
+      });
+    if (stalled.includes(l.id))
+      out.push({ ...base, key: `stall ${l.id}`, text: `${l.name}: a vonatok egymásra várnak`, hint: 'Építs kitérőt, második vágányt vagy jelzőket.', at, tone: 'bad', after: 15 });
+    for (const m of transport.fullMarks(l.id)) {
+      const s = byId.get(m.stop);
+      if (s)
+        out.push({
+          ...base,
+          key: `room ${m.stop} ${m.item}`,
+          text: `Nincs hely: ${ITEMS[m.item].label.toLowerCase()} — ${stopLabel(map, s)}`,
+          hint: 'Többet hoznak ide, mint amennyi elfogy vagy amennyit elvisznek innen.',
+          at: stopCenter(s),
+          tone: 'warn',
+          after: 20,
+        });
+    }
+    // (Its first month doesn't count: the first load takes a while.)
+    const [older, ...months] = history.slice(-LOSING_MONTHS - 1).map((h) => h.lines[l.id]);
+    if (older && months.length === LOSING_MONTHS && months.every((m) => m && m.cost > 0 && m.income < m.cost)) {
+      const loss = months.reduce((a, m) => a + m.cost - m.income, 0) / LOSING_MONTHS;
+      out.push({ ...base, key: `loss ${l.id}`, text: `${l.name}: ${LOSING_MONTHS} hónapja veszteséges (havi\u00a0−\u2060$${Math.round(loss).toLocaleString('hu-HU')})`, hint: 'Kevesebb jármű, vagy olyan áru kell, amiből több van.', at, tone: 'warn', after: 0 });
+    }
+  }
+
+  if (city.growth === 'stalled' || city.growth === 'nopower') {
+    const b = cityBounds(map);
+    out.push({
+      key: `city ${city.growth}`,
+      icon: city.growth === 'nopower' ? '⚡' : '🏙️',
+      text: city.growth === 'nopower' ? 'A város nem nő: kevés az áram' : 'A város nem nő: kevés az áru és a deszka',
+      hint: city.growth === 'nopower' ? 'Vigyél több szenet az erőműbe.' : 'Vigyél több árut és deszkát a város kapuihoz.',
+      at: b ? [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2] : undefined,
+      tone: 'bad',
+      after: 10,
+    });
+  }
+
+  const jam = transport.hotspots()[0];
+  if (jam && jam.secs >= JAM)
+    out.push({ key: 'jam', icon: '🚦', text: 'Dugó van az utakon', hint: 'Járatok → Forgalom: a piros utakon állnak a járművek. Másik út, jobb kereszteződés vagy kevesebb kamion segít.', at: [jam.x, jam.z], tone: 'warn', after: 10 });
+  return out;
+}
+
+export interface Alert extends Problem {
+  /** The day it began / was last seen (game days). */
+  since: number;
+  seen: number;
+}
+
+export interface Toast {
+  id: number;
+  icon: string;
+  text: string;
+  tone: 'bad' | 'warn' | 'good';
+  at?: readonly [number, number];
+}
+
+export interface AlertSnapshot {
+  /** Reported problems, the bad ones first. */
+  alerts: readonly Alert[];
+  toasts: readonly Toast[];
+}
+
+/** A solved problem's report goes away after this many days. */
+export const CLEAR_DAYS = 4;
+/** The same problem pops up again only after this many days. */
+const QUIET_DAYS = 120;
+/** At most this many toasts at once. */
+const MAX_TOASTS = 3;
+
+export class AlertCenter {
+  private known = new Map<string, Alert>();
+  private muted = new Set<string>();
+  private told = new Map<string, number>();
+  private toasts: Toast[] = [];
+  private nextToast = 1;
+  private snap: AlertSnapshot = { alerts: [], toasts: [] };
+  private listeners = new Set<() => void>();
+
+  getSnapshot = (): AlertSnapshot => this.snap;
+  subscribe = (l: () => void): (() => void) => {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  };
+
+  /** Today's problems. */
+  update(day: number, found: readonly Problem[]): void {
+    for (const p of found) {
+      const k = this.known.get(p.key);
+      this.known.set(p.key, { ...p, since: k?.since ?? day, seen: day });
+    }
+    for (const [key, a] of this.known)
+      if (day - a.seen > CLEAR_DAYS) {
+        this.known.delete(key);
+        this.muted.delete(key);
+      }
+    for (const a of this.known.values()) {
+      if (a.seen !== day || day - a.since < a.after || this.muted.has(a.key)) continue;
+      const told = this.told.get(a.key);
+      if (told === undefined || day - told > QUIET_DAYS) this.toast({ icon: a.icon, text: a.text, tone: a.tone, at: a.at });
+      this.told.set(a.key, day);
+    }
+    this.publish();
+  }
+
+  toast(t: Omit<Toast, 'id'>): void {
+    this.toasts = [...this.toasts, { ...t, id: this.nextToast++ }].slice(-MAX_TOASTS);
+    this.publish();
+  }
+
+  dropToast(id: number): void {
+    if (!this.toasts.some((t) => t.id === id)) return;
+    this.toasts = this.toasts.filter((t) => t.id !== id);
+    this.publish();
+  }
+
+  /** Not to be told of this one until it is solved (and comes up again). */
+  mute(key: string): void {
+    this.muted.add(key);
+    this.publish();
+  }
+
+  /** Another game. */
+  reset(): void {
+    this.known.clear();
+    this.muted.clear();
+    this.told.clear();
+    this.toasts = [];
+    this.publish();
+  }
+
+  private publish(): void {
+    const alerts = [...this.known.values()]
+      .filter((a) => a.seen - a.since >= a.after && !this.muted.has(a.key))
+      .sort((a, b) => (a.tone === b.tone ? a.since - b.since : a.tone === 'bad' ? -1 : 1));
+    const was = this.snap;
+    // (Same reports, same toasts: no re-render every day.)
+    if (was.toasts === this.toasts && was.alerts.length === alerts.length && was.alerts.every((a, i) => a.key === alerts[i].key && a.text === alerts[i].text)) return;
+    this.snap = { alerts, toasts: this.toasts };
+    for (const l of this.listeners) l();
+  }
+}
+
+/** The game's one alert center. */
+export const alertCenter = new AlertCenter();
+
+export function useAlerts(): AlertSnapshot {
+  return useSyncExternalStore(alertCenter.subscribe, alertCenter.getSnapshot);
+}

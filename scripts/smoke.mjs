@@ -1,0 +1,87 @@
+// Smoke test: opens the built game (dist/) in a real browser — does it start,
+// do the panels open, does a saved game load, are there errors on the console?
+//   npm run build && npm run smoke        (screenshots: renders/smoke/)
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+const save = gunzipSync(readFileSync(new URL('../tests/fixtures/save-v1.json.gz', import.meta.url))).toString();
+const out = new URL('../renders/smoke/', import.meta.url).pathname;
+mkdirSync(out, { recursive: true });
+
+const server = await preview({ preview: { port: 4179, strictPort: true }, logLevel: 'error' });
+const url = server.resolvedUrls.local[0];
+// (A cloud machine's own Chromium, if there is one; else Playwright's.)
+const own = '/opt/pw-browsers/chromium';
+const browser = await chromium.launch({ ...(existsSync(own) ? { executablePath: own } : {}), args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const problems = [];
+const check = (ok, what) => {
+  console.log(ok ? '  ok  ' : '  HIBA', what);
+  if (!ok) problems.push(what);
+};
+
+/** Into a factory: its icon floats above it, so clicks go in a line under that. */
+async function factory(page) {
+  const enter = page.getByText('Belépés a gyárba');
+  await page.keyboard.press('v');
+  const icon = await page.locator('.bicon__glyph[aria-label="Factory"]').first().boundingBox();
+  if (!icon) return check(false, 'a gyár ikonja');
+  for (const down of [27, 34, 41, 48, 55, 62, 69, 76, 83, 90]) {
+    await page.mouse.click(icon.x + icon.width / 2, icon.y + down);
+    await page.waitForTimeout(300);
+    if (await enter.isVisible()) break;
+  }
+  if (!(await enter.isVisible())) return check(false, 'a gyár panelje');
+  await enter.click();
+  const view = page.locator('.fv');
+  check(await view.locator('canvas').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'a gyár belseje megnyílik');
+  await view.getByText('Kész kis sor').click({ timeout: 90_000 });
+  check(await view.getByText('Hogy megy a sor?').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'a kész gyártósor lerakható');
+  await page.waitForTimeout(8000);
+  await page.screenshot({ path: `${out}factory.png` });
+  await view.getByText('Vissza a térképre').click();
+  check(await view.waitFor({ state: 'detached', timeout: 20_000 }).then(() => true, () => false), 'vissza a térképre');
+}
+
+async function play(name, stored) {
+  console.log(name);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+  page.on('pageerror', (e) => check(false, `kivétel: ${e.message}`));
+  // (Files from other sites, e.g. fonts, may be out of reach: not the game's fault.)
+  page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && check(false, `konzol: ${m.text().slice(0, 300)}`));
+  // (No graphics card here: the lightest graphics.)
+  await page.addInitScript(() => localStorage.setItem('tb.quality', 'eco'));
+  if (stored) await page.addInitScript((s) => localStorage.setItem('transit-builder:save', s), stored);
+  await page.goto(url);
+  await page.locator('canvas').first().waitFor({ timeout: 60_000 });
+  await page.getByText('Kihagyás').first().click({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  const clock = () => page.evaluate(() => document.querySelector('.ui')?.textContent?.match(/19\d\d\. \d\d\. \d\d\./)?.[0]);
+  await page.keyboard.press('t'); // fast
+  const before = await clock();
+  await page.waitForFunction((d) => !document.querySelector('.ui')?.textContent?.includes(d), before, { timeout: 60_000 }).catch(() => {});
+  check(before && (await clock()) !== before, `telik az idő (${before} → ${await clock()})`);
+  for (const [key, title] of [['j', 'Járatok'], ['p', 'Pénzügyek'], ['i', 'Szerződések'], ['m', 'Játék']]) {
+    await page.keyboard.press(key);
+    const panel = page.locator('.ui-panel');
+    check(await panel.first().waitFor({ timeout: 20_000 }).then(() => true, () => false), `panel: ${title}`);
+    if (key === 'j' && stored) check((await page.locator('.lines__item').count()) > 0, 'a mentett járatok megvannak');
+    await page.keyboard.press(key);
+  }
+  if (stored) await factory(page);
+  await page.screenshot({ path: `${out}${stored ? 'save' : 'new'}.png` });
+  await page.close();
+}
+
+try {
+  await play('Új játék');
+  await play('Mentett játék', save);
+} catch (e) {
+  check(false, String(e));
+} finally {
+  await browser.close();
+  server.httpServer.close();
+}
+console.log(problems.length ? `${problems.length} hiba` : 'Rendben');
+process.exit(problems.length ? 1 : 0);

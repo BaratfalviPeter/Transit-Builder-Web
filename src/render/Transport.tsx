@@ -15,12 +15,14 @@ import {
   INDUSTRY_MODEL_SCALE,
   CellType,
   isDepot,
+  LOCO_LEN,
   isOilLot,
   oilCells,
   stopLabel,
   stopCenter,
   stopKind,
   laneAt,
+  roundArm,
   signalsOf,
   spanUnder,
   floorOf,
@@ -41,6 +43,7 @@ import { CELL_STYLE } from './terrainStyle';
 import { TANK_COLORS, Tractor, Trailer, truckColors, type TrailerKind, type TruckColors } from './TruckModel';
 import { lineCargo } from './lineCargo';
 import { OIL_DRIVE_TOP } from './OilDepotModel';
+import { JamGlow, TrafficLines } from './TrafficLines';
 import './transport.css';
 
 /** Height (world) of the grey veil over the map. */
@@ -203,6 +206,74 @@ export function Trucks({ map, cellSize }: { map: TerrainMap; cellSize: number })
         />
       ))}
       <Payments map={map} cellSize={cellSize} />
+      <FullMarks map={map} cellSize={cellSize} />
+    </group>
+  );
+}
+
+/** A red disc with a "!" (drawn once, shared by all the marks). */
+let markMat: THREE.SpriteMaterial | null = null;
+function markMaterial(): THREE.SpriteMaterial {
+  if (markMat) return markMat;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.beginPath();
+  g.arc(32, 32, 28, 0, Math.PI * 2);
+  g.fillStyle = '#e5383b';
+  g.fill();
+  g.lineWidth = 5;
+  g.strokeStyle = '#fff';
+  g.stroke();
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.roundRect(28, 14, 8, 22, 4);
+  g.arc(32, 45, 4.6, 0, Math.PI * 2);
+  g.fill();
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  markMat = new THREE.SpriteMaterial({ map, depthTest: false, depthWrite: false, toneMapped: false });
+  return markMat;
+}
+
+/** At most this many marks at once. */
+const MARKS = 40;
+
+/** A "!" over every truck / train whose cargo finds no room (a full depot or industry). */
+function FullMarks({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
+  const sim = useTransport();
+  const half = (map.size - 1) / 2;
+  // (Larger on the network view: seen from high up.)
+  const size = (useTransportSnapshot().view ? 1.3 : 0.5) * cellSize;
+  const sprites = useRef<Array<THREE.Sprite | null>>([]);
+  useFrame(({ clock }) => {
+    let n = 0;
+    const bob = Math.sin(clock.elapsedTime * 4) * 0.05;
+    const put = (x: number, z: number, up: number) => {
+      const s = sprites.current[n++];
+      if (!s) return;
+      s.visible = true;
+      s.position.set((x - half) * cellSize, (groundAtGrid(map, x, z) + up + bob) * cellSize, (z - half) * cellSize);
+    };
+    for (const t of sim.allTrucks()) {
+      const p = t.full && n < MARKS ? sim.drawPose(t) : null;
+      if (p) put(p.x, p.z, 0.75);
+    }
+    for (const t of sim.allTrains()) {
+      if (!t.full || !t.path || n >= MARKS) continue;
+      const [x, z] = laneAt(t.path, sim.trainDrawS(t) - LOCO_LEN / 2);
+      put(x, z, 1.05);
+    }
+    for (; n < MARKS; n++) {
+      const s = sprites.current[n];
+      if (s) s.visible = false;
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: MARKS }).map((_, i) => (
+        <sprite key={i} ref={(s) => (sprites.current[i] = s)} material={markMaterial()} scale={size} visible={false} renderOrder={30} />
+      ))}
     </group>
   );
 }
@@ -249,6 +320,22 @@ function Payments({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
  * Polylines of all lines with metro-style offsets: every road segment used by
  * several lines gets them side by side, in line-id order.
  */
+/** A route with the ring of the large roundabouts it goes through drawn in (it jumps from arm to arm). */
+function roundTheRings(map: TerrainMap, leg: Cell[]): Cell[] {
+  if (!map.rounds?.length) return leg;
+  const out: Cell[] = [];
+  leg.forEach((c, i) => {
+    const p = leg[i - 1], a = p && roundArm(map, ...p), b = a && roundArm(map, ...c);
+    if (a && b && a.r === b.r)
+      for (const f of [1, 2]) {
+        const t = Math.atan2(p[1] - a.r.z, p[0] - a.r.x) - (f * Math.PI) / 6;
+        out.push([a.r.x + Math.cos(t) * 2, a.r.z + Math.sin(t) * 2]);
+      }
+    out.push(c);
+  });
+  return out;
+}
+
 function metroLines(lines: readonly Line[], paths: Map<number, Cell[]>): Map<number, Array<[number, number]>> {
   const key = (a: Cell, b: Cell) => (a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]) ? `${a[0]},${a[1]}|${b[0]},${b[1]}` : `${b[0]},${b[1]}|${a[0]},${a[1]}`);
   const users = new Map<string, number[]>();
@@ -320,7 +407,7 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
       if (l.kind === 'rail') continue;
       const legs = sim.linePaths(map, l);
       const all: Cell[] = [];
-      for (const leg of legs) if (leg) all.push(...leg);
+      for (const leg of legs) if (leg) all.push(...roundTheRings(map, leg));
       m.set(l.id, all);
     }
     return m;
@@ -335,6 +422,9 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
     return out;
   }, [snap.lines, paths, sim, map]);
 
+  /** Every line's way, unshifted (the traffic is drawn once per road). */
+  const routes = useMemo(() => snap.lines.map((l) => (l.kind === 'rail' ? drawn.get(l.id) : paths.get(l.id)) ?? []), [snap.lines, drawn, paths]);
+
   const draftPts = useMemo(() => {
     const d = snap.draft;
     if (!d || d.length < 2) return null;
@@ -342,7 +432,7 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
     const pts: Array<[number, number]> = [];
     for (let i = 0; i + 1 < d.length; i++) {
       const r = sim.route(map, stops.find((s) => s.id === d[i]) ?? null, stops.find((s) => s.id === d[i + 1]) ?? null);
-      if (r) pts.push(...r);
+      if (r) pts.push(...roundTheRings(map, r));
     }
     return pts.length > 1 ? pts : null;
   }, [snap.draft, snap.draftKind, map, sim, stops]);
@@ -357,16 +447,16 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
       <TopDownCamera />
       {/* Grey veil over the whole map */}
       <mesh position={[0, y, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={5}>
-        <planeGeometry args={[map.size * cellSize * 1.3, map.size * cellSize * 1.3]} />
+        <planeGeometry args={[map.size * cellSize * 6, map.size * cellSize * 6]} />
         <meshBasicMaterial color="#2b2f36" transparent opacity={0.66} depthWrite={false} />
       </mesh>
-      {/* Lines */}
+      {/* Lines (`transparent`: drawn after the veil, else they'd be dimmed by it) */}
       {snap.lines.map((l) => {
         const pts = drawn.get(l.id);
-        if (!pts || pts.length < 2) return null;
-        return <DreiLine key={l.id} points={toV(pts)} color={l.color} lineWidth={LINE_WIDTH * cellSize} worldUnits depthTest={false} renderOrder={10} />;
+        if (snap.traffic || !pts || pts.length < 2) return null;
+        return <DreiLine key={l.id} points={toV(pts)} color={l.color} lineWidth={LINE_WIDTH * cellSize} worldUnits transparent depthTest={false} renderOrder={10} />;
       })}
-      {draftPts && <DreiLine points={toV(draftPts, 0.02)} color="#ffffff" lineWidth={LINE_WIDTH * 0.7 * cellSize} worldUnits dashed dashSize={0.8} gapSize={0.5} depthTest={false} renderOrder={11} />}
+      {draftPts && <DreiLine points={toV(draftPts, 0.02)} color="#ffffff" lineWidth={LINE_WIDTH * 0.7 * cellSize} worldUnits dashed dashSize={0.8} gapSize={0.5} transparent depthTest={false} renderOrder={11} />}
       {/* Stops */}
       {stops.map((s) => {
         const depot = isDepot(s);
@@ -399,39 +489,10 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
           </group>
         );
       })}
-      <NetJams map={map} cellSize={cellSize} />
+      {snap.traffic ? <TrafficLines map={map} cellSize={cellSize} routes={routes} /> : <JamGlow map={map} cellSize={cellSize} routes={routes} />}
       <NetTrucks map={map} cellSize={cellSize} />
       <NetTrains map={map} cellSize={cellSize} />
       <NetSignals map={map} cellSize={cellSize} />
-    </group>
-  );
-}
-
-/** Where the traffic stands most (TransportSim.hotspots): pulsing red rings, bigger for longer jams. */
-function NetJams({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
-  const sim = useTransport();
-  const half = (map.size - 1) / 2;
-  const [spots, setSpots] = useState(() => sim.hotspots());
-  const mat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ff3b30', transparent: true, depthTest: false }), []);
-  const since = useRef(0);
-  useFrame((state, dt) => {
-    since.current += dt;
-    if (since.current > 1) {
-      since.current = 0;
-      setSpots(sim.hotspots());
-    }
-    mat.opacity = 0.45 + 0.3 * Math.sin(state.clock.elapsedTime * 4);
-  });
-  return (
-    <group>
-      {spots.map(({ x, z, secs }) => {
-        const r = Math.min(2.4, 0.8 + secs / 60);
-        return (
-          <mesh key={`${x},${z}`} material={mat} position={[(x - half) * cellSize, (groundAtGrid(map, x, z) + NET_LIFT + 0.03) * cellSize, (z - half) * cellSize]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={9}>
-            <ringGeometry args={[r * 0.6 * cellSize, r * cellSize, 28]} />
-          </mesh>
-        );
-      })}
     </group>
   );
 }

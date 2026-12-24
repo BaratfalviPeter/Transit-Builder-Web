@@ -19,6 +19,7 @@ import {
   cornerHeightAt,
   FIXED_PRODUCTION,
   MAX_INDUSTRY_LEVEL,
+  useAlerts,
   useInteriorStore,
   useProductionVersion,
   INDUSTRY_CENTER_OFFSET,
@@ -60,6 +61,9 @@ export function BuildingIcons({ map, cellSize }: BuildingIconsProps) {
   useProductionVersion();
   const stopAt = useMemo(() => new Set((map.stations ?? []).map((s) => `${s.anchor[0]},${s.anchor[1]}`)), [map]);
 
+  const { alerts } = useAlerts();
+  const troubles = new Map(alerts.filter((a) => a.anchor).map((a) => [String(a.anchor), a]));
+
   const items = useMemo(() => {
     const out: Array<{ x: number; z: number; type: CellType }> = [];
     for (let x = 0; x < map.size; x++) {
@@ -93,6 +97,7 @@ export function BuildingIcons({ map, cellSize }: BuildingIconsProps) {
             <span className="bicon__glyph" role="img" aria-label={type}>
               {ICON[type]}
             </span>
+            {troubles.has(`${x},${z}`) && <span className={`bicon__alert is-${troubles.get(`${x},${z}`)!.tone}`}>!</span>}
             {(FIXED_PRODUCTION[type]?.makes || FIXED_PRODUCTION[type]?.turns) && stopAt.has(`${x},${z}`) && <Level st={prod.industry([x, z])} />}
             {FIXED_PRODUCTION[type]?.burns && stopAt.has(`${x},${z}`) && (
               <span className="bicon__lvl" title="Az erőmű teljesítménye (a leszállított szénből); a várost automatikusan ellátja">

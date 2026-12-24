@@ -15,6 +15,7 @@ export * from './railNet';
 export * from './railRoute';
 export * from './stations';
 export * from './interior';
+export * from './factory';
 export * from './production';
 export * from './InteriorStore';
 export * from './useInterior';
@@ -26,6 +27,9 @@ export * from './rail';
 export * from './signals';
 export * from './useTransport';
 export * from './useFinance';
+export * from './alerts';
+export * from './contracts';
+export * from './useContracts';
 export * from './useSave';
 export * from './structures';
 export * from './save';
@@ -33,7 +37,12 @@ export * from './economy';
 export * from './selection';
 export * from './pipes';
 export * from './roads';
+export * from './roadDiag';
+export * from './rounds';
+export * from './roadShape';
 export * from './highway';
+export * from './hwShape';
+export * from './interchange';
 export {
   OIL_DEPOT_PRICE,
   REFINERY_PRICE,

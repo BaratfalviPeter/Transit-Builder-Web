@@ -15,7 +15,12 @@ import {
   allControls,
   CellType,
   CONTROL_LABEL,
+  diagLinked,
+  DIR8,
+  lightAxis,
   lightState,
+  ROUND_IN,
+  ROUND_OUT,
   signJunction,
   useTransport,
   type ControlKind,
@@ -30,9 +35,6 @@ const POLE_H = 0.38;
 /** Where a pole stands: back from the junction edge, out at the roadside. */
 const BACK = 0.62;
 const SIDE = 0.45;
-
-const DX = [1, -1, 0, 0];
-const DZ = [0, 0, 1, -1];
 
 const POLE = new THREE.MeshStandardMaterial({ color: '#8d939a', roughness: 0.6, metalness: 0.3 });
 const HOUSING = new THREE.MeshStandardMaterial({ color: '#25272b', roughness: 0.7 });
@@ -79,9 +81,11 @@ const OFF = new THREE.Color('#2a2a2a');
 /** World position of a pole on the approach from arm cell (ax, az) into junction (jx, jz). */
 function polePlace(map: TerrainMap, cellSize: number, jx: number, jz: number, ax: number, az: number) {
   const half = (map.size - 1) / 2;
-  const hx = jx - ax, hz = jz - az; // heading into the junction
-  const gx = jx - hx * BACK + -hz * SIDE;
-  const gz = jz - hz * BACK + hx * SIDE;
+  const len = Math.hypot(jx - ax, jz - az);
+  const hx = (jx - ax) / len, hz = (jz - az) / len; // heading into the junction
+  const back = BACK + (len - 1) / 2;
+  const gx = jx - hx * back + -hz * SIDE;
+  const gz = jz - hz * back + hx * SIDE;
   const y = (groundAtGrid(map, gx, gz) + ROAD_TOP) * cellSize;
   // The face (+Z of the group) looks back at the oncoming traffic.
   const rotY = Math.atan2(-hx, -hz);
@@ -129,11 +133,11 @@ export function TrafficControls({ map, cellSize }: { map: TerrainMap; cellSize: 
     const road = (x: number, z: number) => x >= 0 && z >= 0 && x < map.size && z < map.size && map.cells[x][z] === CellType.Road;
     for (const [x, z, kind] of allControls(map)) {
       if (kind === 'light') {
-        for (let d = 0; d < 4; d++) {
-          const ax = x + DX[d], az = z + DZ[d];
-          if (!road(ax, az)) continue;
+        for (let d = 0; d < 8; d++) {
+          const ax = x + DIR8[d][0], az = z + DIR8[d][1];
+          if (!road(ax, az) || (d >= 4 && !diagLinked(map, x, z, ax, az))) continue;
           const p = polePlace(map, cellSize, x, z, ax, az);
-          out.push({ key: `l${x},${z},${d}`, ...p, node: 'signal', axis: d < 2 ? 'x' : 'z' });
+          out.push({ key: `l${x},${z},${d}`, ...p, node: 'signal', axis: lightAxis(DIR8[d][0], DIR8[d][1]) });
         }
       } else if (kind === 'roundabout') {
         const y = (groundAtGrid(map, x, z) + ROAD_TOP) * cellSize;
@@ -200,7 +204,7 @@ export function TrafficPreview({
   cellSize: number;
   x: number;
   z: number;
-  kind: ControlKind | 'ramp';
+  kind: ControlKind | 'ramp' | 'biground';
   problem: string | null;
   cost: number;
   canAfford: boolean;
@@ -211,12 +215,32 @@ export function TrafficPreview({
   const y = (groundAtGrid(map, x, z) + ROAD_TOP) * cellSize;
   return (
     <group position={[(x - half) * cellSize, y, (z - half) * cellSize]}>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, 0]}>
-        <planeGeometry args={[cellSize * 0.94, cellSize * 0.94]} />
-        <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.45} depthWrite={false} />
-      </mesh>
+      {kind === 'biground' ? (
+        <group scale={cellSize}>
+          {/* The lot, the ring, the four mouths. */}
+          <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, 0]}>
+            <planeGeometry args={[5, 5]} />
+            <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.16} depthWrite={false} />
+          </mesh>
+          <mesh rotation-x={-Math.PI / 2} position={[0, 0.03, 0]}>
+            <ringGeometry args={[ROUND_IN, ROUND_OUT, 48]} />
+            <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.55} depthWrite={false} />
+          </mesh>
+          {[0, 1, 2, 3].map((d) => (
+            <mesh key={d} rotation={[-Math.PI / 2, 0, (d * Math.PI) / 2]} position={[DIR8[d][0] * 2.55, 0.03, DIR8[d][1] * 2.55]}>
+              <planeGeometry args={[0.5, 0.8]} />
+              <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.55} depthWrite={false} />
+            </mesh>
+          ))}
+        </group>
+      ) : (
+        <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, 0]}>
+          <planeGeometry args={[cellSize * 0.94, cellSize * 0.94]} />
+          <meshBasicMaterial color={ok ? '#4ade80' : '#f87171'} transparent opacity={0.45} depthWrite={false} />
+        </mesh>
+      )}
       <Html zIndexRange={[10, 0]} position={[0, cellSize * 0.9, 0]} center style={{ pointerEvents: 'none' }}>
-        <div className={'station-tip' + (ok ? '' : ' is-bad')}>{ok ? `${kind === 'ramp' ? 'Felhajtó' : CONTROL_LABEL[kind]} · $${cost}` : reason}</div>
+        <div className={'station-tip' + (ok ? '' : ' is-bad')}>{ok ? `${kind === 'ramp' ? 'Felhajtó' : kind === 'biground' ? 'Nagy körforgalom' : CONTROL_LABEL[kind]} · $${cost}` : reason}</div>
       </Html>
     </group>
   );

@@ -9,6 +9,7 @@
  * Pure TypeScript; the React side (useSave.ts) decides when to save / load.
  */
 
+import type { ContractSave } from './contracts';
 import type { HwDir } from './highway';
 import type { CitySave } from './CityDevelopment';
 import type { GameSave } from './GameState';
@@ -18,13 +19,15 @@ import type { ControlKind } from './traffic';
 import type { Line } from './transport';
 
 export const SAVE_KEY = 'transit-builder:save';
-/** Bump when the format changes incompatibly: an older save is then ignored. */
+/** Bump when the format changes incompatibly, with a step in MIGRATIONS (below). */
 export const SAVE_VERSION = 1;
 
 /** The map as plain JSON (its Set / Map fields as arrays). */
-type MapSave = Omit<TerrainMap, 'cleared' | 'controls' | 'dirt' | 'highway' | 'ramps'> & {
+type MapSave = Omit<TerrainMap, 'cleared' | 'controls' | 'dirt' | 'highway' | 'ramps' | 'roadDiag' | 'roadCut'> & {
   cleared?: number[];
   dirt?: number[];
+  roadDiag?: number[];
+  roadCut?: number[];
   highway?: Array<[number, HwDir]>;
   ramps?: number[];
   controls?: Array<[number, ControlKind]>;
@@ -39,6 +42,8 @@ export interface SaveData {
   game: GameSave;
   city: CitySave;
   production: ProductionSave;
+  /** (Not in saves from before the contracts.) */
+  contracts?: ContractSave;
 }
 
 export interface SaveParts {
@@ -47,10 +52,12 @@ export interface SaveParts {
   game: GameSave;
   city: CitySave;
   production: ProductionSave;
+  /** (Not in saves from before the contracts.) */
+  contracts?: ContractSave;
 }
 
 export function toSave(p: SaveParts): SaveData {
-  const { cleared, controls, dirt, highway, ramps, ...rest } = p.map;
+  const { cleared, controls, dirt, highway, ramps, roadDiag, roadCut, ...rest } = p.map;
   return {
     version: SAVE_VERSION,
     savedAt: Date.now(),
@@ -60,24 +67,29 @@ export function toSave(p: SaveParts): SaveData {
       ...(controls ? { controls: [...controls] } : {}),
       ...(dirt?.size ? { dirt: [...dirt] } : {}),
       ...(highway?.size ? { highway: [...highway] } : {}),
+      ...(roadDiag?.size ? { roadDiag: [...roadDiag] } : {}),
+      ...(roadCut?.size ? { roadCut: [...roadCut] } : {}),
       ...(ramps?.size ? { ramps: [...ramps] } : {}),
     },
     lines: p.lines.slice(),
     game: p.game,
     city: p.city,
     production: p.production,
+    ...(p.contracts ? { contracts: p.contracts } : {}),
   };
 }
 
 /** The map of a save, with its Set / Map fields rebuilt. */
 export function mapOf(s: SaveData): TerrainMap {
-  const { cleared, controls, dirt, highway, ramps, ...rest } = s.map;
+  const { cleared, controls, dirt, highway, ramps, roadDiag, roadCut, ...rest } = s.map;
   return {
     ...rest,
     ...(cleared ? { cleared: new Set(cleared) } : {}),
     ...(controls ? { controls: new Map(controls) } : {}),
     ...(dirt ? { dirt: new Set(dirt) } : {}),
     ...(highway ? { highway: new Map(highway) } : {}),
+    ...(roadDiag ? { roadDiag: new Set(roadDiag) } : {}),
+    ...(roadCut ? { roadCut: new Set(roadCut) } : {}),
     ...(ramps ? { ramps: new Set(ramps) } : {}),
   };
 }
@@ -92,15 +104,47 @@ export function writeSave(p: SaveParts): boolean {
   }
 }
 
-/** The stored save, or null (none, unreadable, or an older format). */
+/**
+ * How to turn a save of version `n` into one of version `n + 1`. When the
+ * format changes: raise SAVE_VERSION, add the step here, and add a save of the
+ * old version to tests/fixtures (tests/save.test.ts loads them all).
+ */
+export const MIGRATIONS: Readonly<Record<number, (old: SaveData) => SaveData>> = {};
+
+/** A parsed save brought up to version `to`; null if it isn't a save, or there is no way to (e.g. it's newer). */
+export function migrate(raw: unknown, to = SAVE_VERSION, steps = MIGRATIONS): SaveData | null {
+  let s = raw as SaveData | null;
+  if (!s || typeof s !== 'object' || typeof s.version !== 'number') return null;
+  while (s.version < to) {
+    const step: ((old: SaveData) => SaveData) | undefined = steps[s.version];
+    if (!step) return null;
+    s = { ...step(s), version: s.version + 1 };
+  }
+  return s.version === to && s.map?.cells ? s : null;
+}
+
+/** The stored save (an older one brought up to date), or null (none, or unreadable: then a copy is put aside). */
 export function readSave(): SaveData | null {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const s = migrate(JSON.parse(raw));
+    if (s) return s;
+  } catch {
+    /* unreadable, or no storage at all */
+  }
+  if (raw) keepBrokenSave();
+  return null;
+}
+
+/** Put a save that couldn't be loaded aside (one: the last), so a new game doesn't overwrite it for good. */
+export function keepBrokenSave(): void {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    const s = JSON.parse(raw) as SaveData;
-    return s && s.version === SAVE_VERSION && s.map?.cells ? s : null;
+    if (raw) localStorage.setItem(`${SAVE_KEY}:broken`, raw);
   } catch {
-    return null;
+    /* no room for a copy */
   }
 }
 

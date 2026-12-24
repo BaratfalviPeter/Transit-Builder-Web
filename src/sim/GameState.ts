@@ -25,6 +25,8 @@ export interface MonthBooks {
   /** Per line id: delivery income / running cost. */
   lineIncome: Record<number, number>;
   lineCost: Record<number, number>;
+  /** Of the income: contracts' rewards less penalties (contracts.ts). */
+  contracts?: number;
 }
 
 const emptyBooks = (): MonthBooks => ({
@@ -122,6 +124,8 @@ export class GameState {
   // Clock
   private dateMs = START_DATE_MS;
   private speed: GameSpeed = 1;
+  /** Game seconds the clock has run since the page was opened (the vehicles keep up with it: pace.ts). */
+  elapsed = 0;
   private dayAccumulator = 0; // real seconds accumulated toward the next day
 
   private readonly listeners = new Set<Listener>();
@@ -192,6 +196,15 @@ export class GameState {
     this.publish();
   }
 
+  /** A contract's reward (+) or penalty (−; it may take the balance below zero). */
+  settleContract(amount: number): void {
+    this.money += amount;
+    this.totalIncome += amount;
+    this.month.cat.income += amount;
+    this.month.contracts = (this.month.contracts ?? 0) + amount;
+    this.publish();
+  }
+
   /**
    * Month over: charge its running costs (these may take the balance below
    * zero — then nothing can be bought until it's back), the loan interest,
@@ -256,7 +269,7 @@ export class GameState {
     this.totalSpent = s?.totalSpent ?? 0;
     this.dateMs = s?.dateMs ?? START_DATE_MS;
     this.dayAccumulator = 0;
-    this.month = s ? { cat: { ...emptyBooks().cat, ...s.month.cat }, lineIncome: { ...s.month.lineIncome }, lineCost: { ...s.month.lineCost } } : emptyBooks();
+    this.month = s ? { cat: { ...emptyBooks().cat, ...s.month.cat }, lineIncome: { ...s.month.lineIncome }, lineCost: { ...s.month.lineCost }, contracts: s.month.contracts } : emptyBooks();
     this.lastMonth = s?.lastMonth ?? null;
     this.loan = s?.loan ?? 0;
     this.negMonths = s?.negMonths ?? 0;
@@ -312,7 +325,9 @@ export class GameState {
     if (this.speed === 0) return;
     // At most MAX_FRAME_S per call: the first frame after loading, or after
     // the tab was in the background, must not jump days (and month costs).
-    this.dayAccumulator += (Math.min(deltaSeconds, MAX_FRAME_S) * this.speed) / SECONDS_PER_DAY;
+    const s = Math.min(deltaSeconds, MAX_FRAME_S) * this.speed;
+    this.elapsed += s;
+    this.dayAccumulator += s / SECONDS_PER_DAY;
     if (this.dayAccumulator < 1) return;
     const wholeDays = Math.floor(this.dayAccumulator);
     this.dayAccumulator -= wholeDays;
@@ -334,7 +349,7 @@ export class GameState {
       dateMs: this.dateMs,
       speed: this.speed,
       // Copies: the books keep changing in place.
-      month: { cat: { ...this.month.cat }, lineIncome: { ...this.month.lineIncome }, lineCost: { ...this.month.lineCost } },
+      month: { cat: { ...this.month.cat }, lineIncome: { ...this.month.lineIncome }, lineCost: { ...this.month.lineCost }, contracts: this.month.contracts },
       lastMonth: this.lastMonth,
       loan: this.loan,
       negMonths: this.negMonths,

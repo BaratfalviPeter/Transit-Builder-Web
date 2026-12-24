@@ -15,6 +15,7 @@
  * Pure TypeScript; immutable (copy-on-write) like the rest of TerrainMap.
  */
 
+import { hasDiagAt } from './roadDiag';
 import { interiorOf } from './structures';
 import {
   CellType,
@@ -200,6 +201,7 @@ function isFlat(map: TerrainMap, x: number, z: number): boolean {
  * neighbours, 'bend' if it turns or branches (no level crossing there).
  */
 export function roadAxisAt(map: TerrainMap, x: number, z: number): 'x' | 'z' | 'bend' | null {
+  if (hasDiagAt(map, x, z)) return 'bend';
   const ax = isRoad(map, x - 1, z) || isRoad(map, x + 1, z);
   const az = isRoad(map, x, z - 1) || isRoad(map, x, z + 1);
   if (ax && az) return 'bend';

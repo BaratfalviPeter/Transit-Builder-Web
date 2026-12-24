@@ -17,12 +17,18 @@ import {
   useTerrainMap,
   useTransport,
   useTransportSnapshot,
+  type Item,
   type Line,
   type LineKind,
   WAGON_CAPACITY,
   WAGON_PRICE,
   MIN_PAY_FACTOR,
   type LineFigures,
+  lineUse,
+  isDepot,
+  ITEMS,
+  lineItems,
+  useProductionVersion,
 } from '../sim';
 import './linesPanel.css';
 
@@ -36,8 +42,17 @@ export function LinesPanel() {
   const sim = useTransport();
   const snap = useTransportSnapshot();
   const game = useGame();
-  const { money, month, lastMonth } = useGameSnapshot();
+  const { money, month, lastMonth, history } = useGameSnapshot();
+  /** The line's figures; after loading a game last month's come from the (saved) statistics. */
+  const figuresOf = (id: number) => {
+    const fig = sim.lineStats(id);
+    const h = fig.last ? undefined : history[history.length - 1]?.lines[id];
+    if (!h) return fig;
+    const last: LineFigures = { ...fig.month, units: h.units, paidW: h.units * (h.speed ?? 1), time: h.held === null ? 0 : 1, held: h.held ?? 0 };
+    return { ...fig, last };
+  };
   const map = useTerrainMap();
+  useProductionVersion(); // (the vehicles' "no room" marks)
 
   const stopName = (id: number) => {
     const st = map.stations?.find((s) => s.id === id);
@@ -96,6 +111,21 @@ export function LinesPanel() {
 
   return (
     <div className="lines">
+      {!draft && snap.lines.length > 0 && (
+        <div className="lines__view" role="group" aria-label="Térkép">
+          <button type="button" className={snap.traffic ? '' : 'is-on'} onClick={() => sim.setTraffic(false)}>
+            🗺️ Vonalak
+          </button>
+          <button type="button" className={snap.traffic ? 'is-on' : ''} onClick={() => sim.setTraffic(true)} title="Hol állnak a járművek: zöld = folyamatos, sárga = lassul, piros = dugó">
+            🚦 Forgalom
+          </button>
+        </div>
+      )}
+      {!draft && snap.traffic && (
+        <div className="lines__legend">
+          halad <i /> dugó
+        </div>
+      )}
       {!draft && (
         <>
           {newButton('truck', truckStops >= 2, 'Előbb építs legalább két kamionrakodót vagy raktárt')}
@@ -150,13 +180,30 @@ export function LinesPanel() {
               </span>
             )}
           </div>
+          {sim.fullMarks(l.id).map((m) => {
+            const depot = map.stations?.some((s) => s.id === m.stop && isDepot(s));
+            return (
+              <div
+                key={`${m.stop} ${m.item}`}
+                className="lines__full"
+                title={
+                  depot
+                    ? 'A jármű nem áll meg, továbbmegy. Vigyen el több árut onnan egy járat, vagy a raktárra kattintva állítsd be, miből mennyi legyen.'
+                    : 'A jármű nem áll meg, továbbmegy a maradékkal. Ide több érkezik, mint amennyit fel tud dolgozni.'
+                }
+              >
+                ❗ Nincs hely: {ITEMS[m.item].icon} {ITEMS[m.item].label} — {stopName(m.stop)}
+              </div>
+            );
+          })}
           <div className="lines__route">{l.stops.map(stopName).join(' → ')} ↺</div>
           <LineStatsRow
-            fig={sim.lineStats(l.id)}
+            fig={figuresOf(l.id)}
             income={(lastMonth ?? month).lineIncome[l.id] ?? 0}
             cost={lastMonth ? (lastMonth.lineCost[l.id] ?? 0) : null}
             last={!!lastMonth}
           />
+          <LineUseRow line={l} fig={figuresOf(l.id)} />
           <div className="lines__row">
             <span>
               {ICON[l.kind]} {l.vehicles}
@@ -178,6 +225,7 @@ export function LinesPanel() {
             <input type="checkbox" checked={!!l.fullLoad} onChange={(e) => sim.setFullLoad(l.id, e.target.checked)} />
             ⏳ Csak tele induljon
           </label>
+          <LineCargo line={l} items={lineItems(map, l)} onSet={(item, on) => sim.setCarries(l.id, item, on)} />
           {l.kind === 'rail' && (
             <div className="lines__row" title="Vonathossz: kocsik száma vonatonként (a vonatok a következő megállójukban veszik fel / adják le)">
               <span>
@@ -205,6 +253,57 @@ export function LinesPanel() {
         járatonként állítható ({MIN_WAGONS}–{MAX_WAGONS} kocsi). A peronnál hosszabb vonat hátul kilóg.
       </div>
     </div>
+  );
+}
+
+/** Which kinds of cargo the line's vehicles load (nothing to choose with only one). */
+function LineCargo({ line, items, onSet }: { line: Line; items: Item[]; onSet: (item: Item, on: boolean) => void }) {
+  if (items.length < 2 && !line.skip?.length) return null;
+  return (
+    <div className="lines__cargo" title="Amit kikapcsolsz, azt ez a járat nem rakja fel (oda és vissza sem)">
+      <span>Viszi:</span>
+      {items.map((i) => {
+        const on = !line.skip?.includes(i);
+        return (
+          <button key={i} type="button" aria-pressed={on} className={on ? 'is-on' : ''} onClick={() => onSet(i, !on)}>
+            {ITEMS[i].icon} {ITEMS[i].label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** How well its vehicles are used, and what to do about it. */
+function LineUseRow({ line, fig }: { line: Line; fig: { month: LineFigures; last: LineFigures | null } }) {
+  // (After loading a game last month's figures lack these: this month's so far.)
+  const use = (fig.last && lineUse(fig.last)) ?? lineUse(fig.month);
+  if (!use) return null;
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const v = VEHICLE[line.kind];
+  const tip =
+    use.held > 0.25
+      ? `Sokat állnak a forgalomban: nézd meg a Forgalom nézetet; új ${v} csak rontana rajta.`
+      : use.wait > 0.35 && line.vehicles > 1
+        ? `Sokat várnak rakományra: kevesebb ${v} is elvinné.`
+        : use.load < 0.5
+          ? line.fullLoad
+            ? null
+            : `Félig üresen járnak: „Csak tele induljon”, vagy kevesebb ${v}.`
+          : null;
+  return (
+    <>
+      <div className="lines__stats-grid lines__use" title="A járművek kihasználtsága">
+        <span title="Átlagosan mennyire vannak megrakva, amikor visznek valamit">🧱 rakomány {pct(use.load)}</span>
+        <span title="A megtett út mekkora részén vannak üresen (oda-vissza járatnál 50% a természetes)">↩ üresen {pct(1 - use.loaded)}</span>
+        {use.wait >= 0.01 && (
+          <span title="Az idő mekkora részében várnak arra, hogy megteljenek" className={use.wait > 0.35 ? 'is-minus' : ''}>
+            ⏳ vár {pct(use.wait)}
+          </span>
+        )}
+      </div>
+      {tip && <div className="lines__tip">💡 {tip}</div>}
+    </>
   );
 }
 
@@ -246,7 +345,7 @@ function LineStatsRow({
         )}
         {held !== null && (
           <span
-            title="Az idő hány százalékában álltak a járművek (forgalom, jelző, sorompó, teli raktárudvar). A hálózati nézetben piros kör jelzi, hol."
+            title="Az idő hány százalékában álltak a járművek (forgalom, jelző, sorompó, teli raktárudvar). A hálózati nézetben piros derengés jelzi, hol."
             className={held > 25 ? 'is-minus' : ''}
           >
             🚦 állt {held}%

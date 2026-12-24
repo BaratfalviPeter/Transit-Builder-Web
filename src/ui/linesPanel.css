@@ -130,3 +130,66 @@
   margin: 0;
   accent-color: #60a5fa;
 }
+
+.lines__full {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(229, 56, 59, 0.2);
+  color: #ffd1d1;
+  line-height: 1.35;
+}
+
+.lines__cargo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.lines__cargo button {
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  opacity: 0.55;
+  text-decoration: line-through;
+  cursor: pointer;
+}
+.lines__cargo button.is-on {
+  background: rgba(96, 165, 250, 0.3);
+  border-color: rgba(96, 165, 250, 0.8);
+  opacity: 1;
+  text-decoration: none;
+}
+
+/* Lines | traffic on the map. */
+.lines__view {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.lines .lines__view button.is-on {
+  background: rgba(90, 162, 255, 0.24);
+  border-color: rgba(90, 162, 255, 0.7);
+}
+.lines__legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #c3c8d2;
+}
+.lines__legend i {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #35c46a, #ffd23f 50%, #ff3b30);
+}
+.lines__use {
+  color: #c3c8d2;
+}
+.lines__tip {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #ffd58a;
+}

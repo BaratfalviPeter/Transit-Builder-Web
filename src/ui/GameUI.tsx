@@ -1,13 +1,14 @@
 /**
  * GameUI — the game's overlay UI (replaces the old side panel + HUD):
  *
- *   - top-left bar:   money, date, game speed, counters;
+ *   - top-left bar:   money, date, game speed, the goal, the most urgent contract;
  *   - top-right:      buttons for the side panels (Járatok, Pénzügyek, Dev)
  *                     and the help;
  *   - bottom dock:    the build tools in groups (Terep / Építés / Forgalom),
  *                     each with its price and keyboard shortcut, and a hint
  *                     line for the active tool above it;
- *   - side panel:     Járatok (opens the network view), Pénzügyek, Dev;
+ *   - side panel:     Járatok (opens the network view), Pénzügyek,
+ *                     Szerződések, Jelzések, Játék, Dev;
  *   - help:           all keyboard shortcuts (H / ?).
  *
  * Keyboard shortcuts live here too (see KEYS / PANEL_KEYS). They are ignored
@@ -18,7 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BANKRUPT_MONTHS,
   GOAL_POPULATION,
-  TOOLS,
+  isInterchangeTool, TOOLS,
   DIRT_SPEED,
   useCitySnapshot,
   useGame,
@@ -26,15 +27,17 @@ import {
   selection,
   useSelection,
   useGameSnapshot,
-  useRoadCount,
   useTransport,
   useTransportSnapshot,
+  useAlerts,
+  useContractSnapshot,
   type GameSpeed,
   type ToolId,
 } from '../sim';
 import { getDev } from '../dev/modelEditorStore';
 import { DevTab } from './DevTab';
 import { LinesPanel } from './LinesPanel';
+import { AlertsPanel, ContractChip, ContractsPanel, Toasts } from './EventsPanel';
 import { FinancePanel } from './FinancePanel';
 import { Feedback, GamePanel } from './GamePanel';
 import { Checklist, Intro, resetTutorial, useTutorial } from './Tutorial';
@@ -45,7 +48,7 @@ import { useHudFit } from './useHudFit';
 import './financePanel.css';
 import './gameUI.css';
 
-type Panel = 'lines' | 'economy' | 'game' | 'dev';
+type Panel = 'lines' | 'economy' | 'contracts' | 'alerts' | 'game' | 'dev';
 
 const ICON: Record<ToolId, string> = {
   select: '🖱️',
@@ -56,6 +59,7 @@ const ICON: Record<ToolId, string> = {
   dirtroad: '🟫',
   highway: '🛣️',
   ramp: '↪️',
+  interchange: '🔀',
   rail: '🚆',
   station: '🚉',
   truckstop: '🚚',
@@ -68,6 +72,7 @@ const ICON: Record<ToolId, string> = {
   stop: '🛑',
   light: '🚦',
   roundabout: '🔄',
+  biground: '🎡',
   bridge: '🌉',
   tunnel: '🚇',
 };
@@ -82,6 +87,7 @@ const KEYS: Array<{ code: string; label: string; tool: ToolId }> = [
   { code: 'Digit1', label: '1', tool: 'road' },
   { code: 'KeyX', label: 'X', tool: 'highway' },
   { code: 'KeyC', label: 'C', tool: 'ramp' },
+  { code: 'KeyL', label: 'L', tool: 'interchange' },
   { code: 'Digit2', label: '2', tool: 'rail' },
   { code: 'Digit3', label: '3', tool: 'station' },
   { code: 'Digit4', label: '4', tool: 'truckstop' },
@@ -89,6 +95,7 @@ const KEYS: Array<{ code: string; label: string; tool: ToolId }> = [
   { code: 'Digit6', label: '6', tool: 'stop' },
   { code: 'Digit7', label: '7', tool: 'light' },
   { code: 'Digit8', label: '8', tool: 'roundabout' },
+  { code: 'KeyO', label: 'O', tool: 'biground' },
   { code: 'Digit9', label: '9', tool: 'depot' },
   { code: 'KeyG', label: 'G', tool: 'signal' },
   { code: 'KeyN', label: 'N', tool: 'bridge' },
@@ -101,6 +108,7 @@ const SHORT: Partial<Record<ToolId, string>> = {
   truckstop: 'Rakodó',
   yield: 'Elsőbbség',
   stop: 'STOP',
+  biground: 'Nagy körf.',
   lower: 'Süllyesztés',
 };
 
@@ -113,6 +121,7 @@ const KEY_OF = Object.fromEntries(KEYS.map((k) => [k.tool, k.label])) as Record<
 const PANEL_KEYS: Array<{ code: string; key?: string; label: string; panel: Panel; title: string; icon: string }> = [
   { code: 'KeyJ', label: 'J', panel: 'lines', title: 'Járatok', icon: '🗺️' },
   { code: 'KeyP', label: 'P', panel: 'economy', title: 'Pénzügyek', icon: '💰' },
+  { code: 'KeyI', label: 'I', panel: 'contracts', title: 'Szerződések', icon: '📜' },
   { code: 'KeyM', label: 'M', panel: 'game', title: 'Játék', icon: '⚙️' },
   { code: 'Digit0', key: '0', label: '0', panel: 'dev', title: 'Dev', icon: '🛠️' },
 ];
@@ -120,9 +129,9 @@ const PANEL_KEYS: Array<{ code: string; key?: string; label: string; panel: Pane
 const GROUPS: Array<{ title: string; tools: ToolId[] }> = [
   { title: '', tools: ['select'] },
   { title: 'Terep', tools: ['raise', 'lower', 'bulldoze'] },
-  { title: 'Építés', tools: ['dirtroad', 'road', 'highway', 'ramp', 'rail', 'bridge', 'tunnel', 'signal', 'station', 'truckstop', 'depot'] },
+  { title: 'Építés', tools: ['dirtroad', 'road', 'highway', 'ramp', 'interchange', 'rail', 'bridge', 'tunnel', 'signal', 'station', 'truckstop', 'depot'] },
   { title: 'Olaj', tools: ['pipe', 'oildepot', 'refinery'] },
-  { title: 'Forgalom', tools: ['yield', 'stop', 'light', 'roundabout'] },
+  { title: 'Forgalom', tools: ['yield', 'stop', 'light', 'roundabout', 'biground'] },
 ];
 
 /** What to do with the active tool (the hint line above the dock). */
@@ -131,10 +140,11 @@ const HINT: Record<ToolId, string> = {
   raise: 'Emelés — húzd végig a cellákon (piros), majd Építés',
   lower: 'Süllyesztés — húzd végig a cellákon (piros), majd Építés',
   bulldoze: 'Bontás — út, sín, megálló, tábla, fa; húzva is',
-  road: 'Főút (aszfalt) — húzd az egeret a célig: kikerüli az akadályokat, a víz fölé hidat, az autópálya alá aluljárót épít, a fákat kivágja · vagy kattintgatva, darabonként · Shift: egyenesen · földútra húzva felújítja · Ctrl+Z: visszavonás · Esc: mégse',
-  dirtroad: `Földút — olcsó, kis fenntartású, de a kamionok ${Math.round(DIRT_SPEED * 100)}%-os sebességgel mennek rajta és jobban kopnak (drágább üzemeltetés) · Főúttal (1) ráhúzva felújítható · húzd az egeret, vagy kattintgass · Shift: egyenesen · Ctrl+Z: visszavonás · Esc: mégse`,
-  highway: 'Autópálya — húzd végig (egyenesek és derékszögű kanyarok): a húzott sor a menetirány, mellette balra a másik irány · víz / völgy fölött magától híd, hegyen át alagút · a végein útvég, oda köss utat · keresztezni aluljáróval lehet · Esc: mégse',
-  ramp: 'Felhajtó — az autópálya mellé, a külső oldalára (egyenes szakasz mellé): innen lehet rá- és lehajtani; köss hozzá utat · a másik irányhoz a túloldalra is kell egy',
+  road: 'Főút (aszfalt) — húzd az egeret a célig: átlósan és ívben is megy, kikerüli az akadályokat, a víz fölé hidat, az autópálya alá aluljárót épít, a fákat kivágja · vagy kattintgatva, darabonként · Q: íves / derékszögű · Shift: egyenesen · földútra húzva felújítja · Ctrl+Z: visszavonás · Esc: mégse',
+  dirtroad: `Földút — olcsó, kis fenntartású, de a kamionok ${Math.round(DIRT_SPEED * 100)}%-os sebességgel mennek rajta és jobban kopnak (drágább üzemeltetés) · Főúttal (1) ráhúzva felújítható · húzd az egeret, vagy kattintgass · Q: íves / derékszögű · Shift: egyenesen · Ctrl+Z: visszavonás · Esc: mégse`,
+  highway: 'Autópálya — húzd végig: széles ívekkel fordul (Q: derékszögű sarkokkal), a vége mindig egyenes · a húzott sor a menetirány, mellette balra a másik irány · víz / völgy fölött magától híd, hegyen át alagút · a végein útvég, oda köss utat · keresztezni aluljáróval lehet, egyenes, nem átlós szakaszon · Esc: mégse',
+  ramp: 'Le- és felhajtó — egy egyenes autópálya-szakasz mellé (13 mező), arra az oldalra, ahol a kurzor van: hosszú lehajtó és felhajtó, kint találkoznak, oda köss utat · csak az egyik irányt szolgálja, a másikhoz a túloldalra is kell · Q: régi, 1 mezős felhajtó · Ctrl+Z: visszavonás',
+  interchange: 'Autópálya-csomópont — egy egyenes autópálya-szakaszra (13 mező, mindkét oldalon 3 szabad mező): mindkét irány le- és felhajtója, aluljáróval összekötve · a két végéhez köss utat · Ctrl+Z: visszavonás',
   rail: 'Sín — a legrövidebb sín a kurzorig (bármilyen hosszú), oldalra húzva kanyarodik · Shift: csak egyenesen · kattintás: lerakja és folytatod · Esc: vége · végállomáson hurok kell',
   signal: 'Vasúti jelző — kattints a sínre: arra az oldalra kerül, ahol a kurzor van, és az ott (jobb kéz felől) haladó vonatoknak szól · újra kattintva megfordul · Bontás (B): leszedi · váltótól legyen 1–2 cella távolságra',
   station: 'Vasútállomás — egy ipar telkének oldalára kattints · Q: peronhossz (6 / 8 / 10 / 12 cella; a hosszú vonatnak) · a vágány mindkét végét bekötheted (pl. hurokba)',
@@ -147,6 +157,7 @@ const HINT: Record<ToolId, string> = {
   stop: 'STOP — a kereszteződés előtti útcellára: itt mindig megállnak',
   light: 'Lámpa — kereszteződésre (3–4 irányú): a két irány felváltva kap zöldet',
   roundabout: 'Körforgalom — kereszteződésre: a kamionok a sziget körül mennek',
+  biground: 'Nagy körforgalom — 5×5 sík mező, üres helyre vagy meglévő kereszteződésre · az utak a négy oldal közepén futnak be · egyszerre több kamion megy benne körbe, a körön haladónak van elsőbbsége · Bontás (B): leszedi',
   bridge: 'Híd — húzd az egyik hídfőtől a másikig (egyenesen) · a hídfők legyenek egy szinttel magasabban annál, ami alatta van (vagy víz) · utána Út / Sín eszközzel kattints rá · Esc: mégse',
   tunnel: 'Alagút — húzd az egyik szájától a másikig (egyenesen) · hegyen át, vagy egy út / sín alatt · utána Út / Sín eszközzel kattints rá · Esc: mégse',
 };
@@ -171,12 +182,13 @@ export function GameUI() {
   const game = useGame();
   const snap = useGameSnapshot();
   const transport = useTransport();
-  const roads = useRoadCount();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [help, setHelp] = useState(false);
   const tut = useTutorial();
   const picked = useSelection();
   const [stats, setStats] = useState(false);
+  const { alerts } = useAlerts();
+  const { offers } = useContractSnapshot();
   const city = useCitySnapshot();
   // The goal (beta test's end): noted once, the window shown when it happens.
   const [goalWin, setGoalWin] = useState(false);
@@ -202,6 +214,8 @@ export function GameUI() {
   }, [panel, transport, game]);
 
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  /** Before the camera is sent somewhere: not from the network view. */
+  const showMap = () => setPanel((cur) => (cur === 'lines' ? null : cur));
   const pickTool = (id: ToolId) => {
     // Building from the network view makes no sense: back to the map.
     setPanel((cur) => (cur === 'lines' && id !== 'select' ? null : cur));
@@ -268,8 +282,9 @@ export function GameUI() {
       {goalWin && <GoalReached onClose={() => setGoalWin(false)} />}
       {tut.introOpen && !snap.bankrupt && <Intro onClose={tut.closeIntro} />}
       {tut.listOn && !tut.introOpen && <Checklist done={tut.done} onDone={tut.markDone} onClose={tut.closeList} />}
+      <Toasts onShow={showMap} />
       <div className="ui-top" ref={topRef}>
-      {/* Top-left: money, date, speed, counters */}
+      {/* Top-left: money, date, speed, goal, contract */}
       <div className="ui-bar">
         <div className={'ui-bar__money' + (snap.money < 0 ? ' is-minus' : '')} title={snap.loan > 0 ? `Egyenleg (hitel: ${money(snap.loan)})` : 'Egyenleg'}>
           {money(snap.money)}
@@ -305,15 +320,23 @@ export function GameUI() {
           🎯 {city.population.toLocaleString('hu-HU')} / {GOAL_POPULATION.toLocaleString('hu-HU')}
         </div>
 
-        <div className="ui-bar__stat" title="Lerakott utak (cella)">
-          🛣️ {roads}
-        </div>
+        <ContractChip onClick={() => setPanel('contracts')} />
       </div>
 
       {/* Top-right: panel buttons + help */}
       <div className="ui-menu">
         <MuteButton />
         <Feedback compact />
+        <button
+          type="button"
+          className={'ui-menu__btn' + (panel === 'alerts' ? ' is-active' : '')}
+          onClick={() => toggle('alerts')}
+          title={alerts.length ? `Jelzések: ${alerts.length} dolog áll vagy akadozik` : 'Jelzések: minden rendben'}
+          aria-label="Jelzések"
+        >
+          <span aria-hidden>🔔</span>
+          {alerts.length > 0 && <span className={'ui-menu__badge' + (alerts.some((a) => a.tone === 'bad') ? '' : ' is-info')}>{alerts.length}</span>}
+        </button>
         <button type="button" className={'ui-menu__btn' + (stats ? ' is-active' : '')} onClick={() => setStats((v) => !v)} title="Statisztika (K)">
           <span aria-hidden>📊</span>
           <span className="ui-menu__label">Statisztika</span>
@@ -331,6 +354,7 @@ export function GameUI() {
             <span aria-hidden>{k.icon}</span>
             <span className="ui-menu__label">{k.title}</span>
             <kbd>{k.label}</kbd>
+            {k.panel === 'contracts' && offers.length > 0 && <span className="ui-menu__badge is-info">{offers.length}</span>}
           </button>
         ))}
         <button type="button" className={'ui-menu__btn' + (help ? ' is-active' : '')} onClick={() => setHelp((h) => !h)} title="Gyorsbillentyűk (H)">
@@ -345,7 +369,7 @@ export function GameUI() {
       {panel && (
         <div className={'ui-panel' + (panel === 'dev' ? ' ui-panel--dev' : '')}>
           <div className="ui-panel__head">
-            <span>{PANEL_KEYS.find((k) => k.panel === panel)?.title}</span>
+            <span>{panel === 'alerts' ? 'Jelzések' : PANEL_KEYS.find((k) => k.panel === panel)?.title}</span>
             <button type="button" className="ui-panel__close" onClick={() => setPanel(null)} title="Bezárás">
               ✕
             </button>
@@ -354,6 +378,8 @@ export function GameUI() {
             {panel === 'lines' && <LinesPanel />}
             {panel === 'dev' && <DevTab onEditorOn={() => game.setActiveTool('select')} />}
             {panel === 'economy' && <FinancePanel />}
+            {panel === 'contracts' && <ContractsPanel />}
+            {panel === 'alerts' && <AlertsPanel onShow={showMap} />}
             {panel === 'game' && <GamePanel />}
           </div>
         </div>
@@ -391,7 +417,7 @@ export function GameUI() {
                       type="button"
                       className={'ui-tool' + (active === id ? ' is-active' : '') + (poor ? ' is-poor' : '')}
                       onClick={() => pickTool(id)}
-                      title={`${t.label}${t.cost ? ` · $${t.cost}${id === 'road' || id === 'dirtroad' || id === 'highway' || id === 'rail' || id === 'raise' || id === 'lower' ? ' / cella' : ''}` : ''}${KEY_OF[id] ? ` (${KEY_OF[id]})` : ''}`}
+                      title={`${t.label}${t.cost ? ` · $${t.cost}${isInterchangeTool(id) ? '-tól' : ''}${id === 'road' || id === 'dirtroad' || id === 'highway' || id === 'rail' || id === 'raise' || id === 'lower' ? ' / cella' : ''}` : ''}${KEY_OF[id] ? ` (${KEY_OF[id]})` : ''}`}
                     >
                       {KEY_OF[id] && <kbd className="ui-tool__key">{KEY_OF[id]}</kbd>}
                       <span className="ui-tool__icon" aria-hidden>
@@ -451,7 +477,7 @@ export function GameUI() {
                 ))}
                 <div className="ui-help__row">
                   <kbd>Q</kbd>
-                  <span>Raktár forgatása</span>
+                  <span>Raktár forgatása · út: íves / derékszögű</span>
                 </div>
                 <div className="ui-help__row">
                   <kbd>Esc</kbd>
@@ -464,6 +490,10 @@ export function GameUI() {
                 <div className="ui-help__row">
                   <kbd>Ctrl+Z</kbd>
                   <span>Az utolsó út / sín visszavonása (1 percig)</span>
+                </div>
+                <div className="ui-help__row">
+                  <kbd>V</kbd>
+                  <span>+ kattintás egy gyárra: belépés, saját gyártósor</span>
                 </div>
               </div>
               <div>

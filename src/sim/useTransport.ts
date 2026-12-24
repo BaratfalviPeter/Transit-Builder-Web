@@ -5,6 +5,7 @@
  */
 
 import { createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { Pace } from './pace';
 import { TransportSim, type TransportSnapshot } from './transport';
 import { useGame } from './useGameState';
 import { useTerrainStore } from './useTerrain';
@@ -43,9 +44,10 @@ export function TransportDriver(): null {
   const interiors = useInteriorStore();
   const city = useCity();
   useEffect(() => {
+    const pace = new Pace(() => game.elapsed);
     const id = setInterval(() => {
       const dt = (TICK_MS / 1000) * game.getSpeed();
-      sim.tick(dt, terrain.getMap(), interiors.production, (amount, lineId) => game.earn(amount, lineId), city);
+      for (let n = pace.steps(dt); n > 0; n--) sim.tick(dt, terrain.getMap(), interiors.production, (amount, lineId) => game.earn(amount, lineId), city);
     }, TICK_MS);
     return () => clearInterval(id);
   }, [sim, game, terrain, interiors, city]);

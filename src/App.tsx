@@ -10,8 +10,9 @@ import { TerraformConfirm } from './ui/TerraformConfirm';
 import { VisualTuner } from './ui/VisualTuner';
 import { InteriorProvider, ProductionDriver } from './sim/useInterior';
 import { TransportDriver, TransportProvider } from './sim/useTransport';
-import { InteriorView } from './interior/InteriorView';
+import { FactoryView } from './factory/FactoryView';
 import { CityDriver, CityProvider } from './sim/useCityDevelopment';
+import { ContractProvider, EventDriver } from './sim/useContracts';
 import { FinanceDriver } from './sim/useFinance';
 import { SaveProvider } from './sim/useSave';
 
@@ -24,11 +25,13 @@ import { SaveProvider } from './sim/useSave';
  *     selection shared by the canvas grids and the confirm panel.
  *   - PathPlanProvider: the two-click (A → B) road/rail route planner shared
  *     by the canvas (input + hologram) and the cost/hint overlay.
- *   - InteriorProvider: industry interiors (micro view) — opened from the map,
- *     shown by <InteriorView>.
+ *   - InteriorProvider: the industries' production, and which factory's inside is
+ *     open (from its panel), shown by <FactoryView>.
  *   - TransportProvider: lines and trucks (network view in the side panel's
  *     "Járatok" tab).
  *   - SaveProvider: saving / loading in the browser (autosave; useSave()).
+ *   - ContractProvider: the orders (contracts.ts); EventDriver feeds them and
+ *     the alerts (alerts.ts: what stands still in the network).
  *   - CityProvider: the city — growing buildings + its demand at the market
  *     (CityDriver steps it with the game clock).
  * The canvas fills the viewport; the GameUI (bars, tool dock, panels) and the
@@ -43,19 +46,22 @@ export default function App() {
             <InteriorProvider>
             <TransportProvider>
             <CityProvider>
+            <ContractProvider>
             <SaveProvider>
             <CityDriver />
             <FinanceDriver />
             <ProductionDriver />
             <TransportDriver />
+            <EventDriver />
             <GameCanvas />
             <GameUI />
             <TerraformConfirm />
             <PathPlanInfo />
             <VisualTuner />
-            {/* Micro view: an industry's interior (opened by clicking it). */}
-            <InteriorView />
+            {/* The inside of a factory (opened from its panel). */}
+            <FactoryView />
             </SaveProvider>
+            </ContractProvider>
             </CityProvider>
             </TransportProvider>
             </InteriorProvider>

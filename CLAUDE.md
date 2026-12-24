@@ -13,7 +13,7 @@ Tycoon-szerű). Domborzat, utak, sínek, iparágak, állomások, ipari belső n�
 - **Stack:** React 18 + React Three Fiber v8 + drei + three r169 + Vite + TypeScript
 - `src/sim/`: tiszta TS szimuláció (megfigyelhető store-ok + `useSyncExternalStore`)
 - `src/render/`: R3F 3D render (modellek, terep, járművek)
-- `src/interior/`: ipari belső nézet (saját Canvas)
+- `src/factory/`: a GYÁR BELSEJE (saját Canvas, sima three.js jelenet)
 - `src/ui/`: DOM UI — `GameUI.tsx` (felső sáv, panelgombok, alsó eszköztár, oldalpanel:
   Járatok / Pénzügyek / Dev, súgó, gyorsbillentyűk). A régi SidePanel / Hud megszűnt.
 - `src/dev/`: fejlesztői eszközök (modellszerkesztő, modellnéző, perf mérő)
@@ -109,17 +109,24 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   hónapforduló előtt a megállóban váró, később elvitt rakomány elveszett — a felhasználó jelezte, hogy
   így a hosszú körű, de mindent elvivő járatnál sem fejlődött.) Teszt: scratchpad `lvl.ts`. UI: pöttyök az ipari ikon fölött
   (`BuildingIcons` `Level`). Mentve: `ProductionSave.industries`.
-- **Belső (mikro) nézet kikapcsolva** (`INTERIORS_ENABLED = false`, `interior.ts`): a
-  felhasználó kérésére, előbb a szállítás legyen jó. A kód megvan (12×12 rács, gépek,
-  szalag 1,5 mező/s), később visszajön.
+- **GYÁR BELSEJE** (2026-12, a felhasználó a képtervek / videó alapján jóváhagyta; a régi `src/interior/` törölve). NEM KÖTELEZŐ: enélkül a gyár
+  1 deszka → 1 áru, mint eddig; ami a játékos során megy végig, abból 1,5 áru, festve 2 (`BOX_GOODS`). A sor előbb kap deszkát, a gyár a maradékot
+  alakítja át. SZABÁLYOK: `src/sim/factory.ts` (`FactoryFloor`, tiszta TS): 18×12-es csarnok, deszka → `saw` → `assembler` → (`paint`, 3. szint) → `packer` →
+  rakodóasztal (`PORT`); gép 2×3 mező, közte szalag / elosztó. 4. szint: robotok (összeszerelés 1,5×), 5.: targonca (minden gép 1,25×). Bontás teljes
+  visszatérítéssel. `report(planks)`: gépenként max / hó, a szűk keresztmetszet, mi a baj. A termelésben: `ProductionSim.floor(anchor)`, mentve
+  (`ProductionSave.floors`, nem kötelező mező). LÁTVÁNY: `hall.ts` (csarnok, tető, udvar), `pieces.ts` (gépek, bútor, emberek, járművek, `modelKit`-tel),
+  `FactoryStage.ts` (a jelenet: `frame()` rajzolja, amit a szimuláció mutat; áruk, szalagok, por instancolva; a rakodó — robot / munkás → raklap →
+  targonca / kézi emelő → teherautó — csak játssza a `shipped` számlálót), `FactoryView.tsx` (Canvas, eszközök, panelek, billentyűk, `GameClock`, mert
+  közben a térkép Canvasa áll), `useFactorySound.ts`. Megnyitás: Kijelölés → gyár → „Belépés a gyárba” (`InteriorStore.open`). Szünet / T bent is megy, a térkép
+  többi billentyűje nem. Teszt: `tests/factory.test.ts`, a `smoke` is belép. Még nincs: a többi ipar belseje.
 - Járatok (`transport.ts`): teherautó $1500, 20 egység, sebesség 3. Fizetés:
   egység × érték × (1 + táv/25) × `timeFactor` (MENETIDŐ: várt idő = táv / PAY_SPEED 1,2 + 12 s;
   lassabbnál arányosan kevesebb, min. 0,4). A rakomány betöltési ideje `since` (TransportSim `clock`,
   súlyozott átlag; a raktár is tárolja: `ProductionSim.since/sinceOf`, a raktárban állás is számít).
   JÁRAT-STATISZTIKA: `lineStats(id)` (`LineFigures`: leszállított egység, időszorzó, jármű-idő /
   állás — ahol a `blocked` nőtt a tickben), havonta görgetve (`TransportSim.closeMonth`); dugók:
-  `heldCells` → `hotspots()` (≥ HOTSPOT_MIN 20 s/cella/hó), a hálózati nézetben piros lüktető
-  gyűrű (`NetJams`). UI: `LinesPanel` `LineStatsRow` (bevétel / költség / nyereség, 📦, ⏱, 🚦).
+  `heldCells` → `hotspots()` (≥ HOTSPOT_MIN 20 s/cella/hó), a hálózati nézetben piros
+  derengés a vonal alatt (`JamGlow`). UI: `LinesPanel` `LineStatsRow` (bevétel / költség / nyereség, 📦, ⏱, 🚦).
   CSŐD (`GameState`): ha a hónap végén mínuszban → `negMonths`++ (különben 0); `BANKRUPT_MONTHS` 6
   után `bankrupt` (az óra megáll, `setSpeed` nem indítja), `Bankrupt` ablak a GameUI-ban (Új játék);
   figyelmeztetés a felső sávban (`ui-bar__warn`). CSAK TELE INDUL (`Line.fullLoad`, `setFullLoad`,
@@ -166,6 +173,35 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   folytatódik (`continueRoad`). Piros tervnél konkrét ok (`roadObstacle`). Autópálya: `free` tervező, a `highwayPlan` ellenőriz.
   VISSZAVONÁS: Ctrl / Cmd + Z (`GameCanvas` `undoStack`, `TerrainStore.restore`): az utolsó utak / sínek, teljes visszatérítéssel, 1 percig, ha
   azóta más nem épült. Teszt: scratchpad `t/plan.ts` (234 terv valódi térképen: mind elérhető, a megépítettek járhatók; ~12 ms), `t/mesh.ts`.
+- ÍVES / ÁTLÓS UTAK (2026-12, 1. rész; a felhasználó jóváhagyta: „Mehet az íves út”): az út 45°-ban is mehet, a 45°-os törés széles ív. Az
+  oldalszomszéd útcellák maguktól kapcsolódnak, az ÁTLÓS kapcsolat csak akkor él, ha benne van a `map.roadDiag`-ban (`diagKey`; mentve tömbként).
+  A kapcsolat két oldalcellája `CellType.Verge` (fű, de nem építhető be) → két út között mindig ≥ 90° van. `sim/roadDiag.ts` (kapcsolat, `roadCell`:
+  pont → útcella; kamion helyéhez EZT használd, ne `Math.round`-ot), `sim/roadShape.ts` (`bendReach`: az ív érintőhossza — a rajz ÉS a `buildLane` is
+  ebből számol; `tidyDiag`: a `commit` hívja, kidobja az érvénytelen kapcsolatot és rendben tartja a Verge-et). Rajz: `render/roadCurve.ts` (`curvedCell`),
+  a `roadMesh.ts` ezt hívja az íves cellákra. Tervező: `PathOptions.diag`; Q: íves / derékszögű (`PathPlan.toggleSquare`), Shift: 8 irány. Ár: + `DIAG_PRICE` / átlós
+  lépés. KORLÁTOK: átlós szakasz csak sík terepen; sín, autópálya, felhajtó, hídfő nem lehet rajta (a sín csak egyenes utat keresztez). Teszt (scratchpad
+  `t/`): `diag.ts` (6 kamionhálózat, lámpával, körforgalommal is: ütközés / ugrás 0), `fuzz.ts` (véletlen építés + bontás valódi térképen: 0 hiba),
+  `plan.ts` (234 terv, átlag ~22 ms), `yard.ts` (a rakodók viselkedése változatlan).
+- CSOMÓPONTOK (2026-12, az új útrendszer 2. része). FERDE BECSATLAKOZÁS (T / X / Y, 45°): az átlós kapcsolat EGYIK oldalcellája lehet út is; az
+  ilyen úttól az átló távolabbi vége el van vágva (`map.roadCut`, `orthKey`; `slantOk`, `routeCuts`, `tidyDiag`), különben magától összekapcsolódna.
+  Átló Verge-én egyenes út átmehet, ha pont az átló végén halad át (`vergeStep`). Rajz: `roadCurve.ts` `slants` / `inWedge` / `node` (a két út közti ék).
+  Szimuláció: `junctionCell` (a ferde ágak első ~1 cellája a csomóponthoz számít), hajtű-ív a `buildLane`-ben (`HAIRPIN`). NAGY KÖRFORGALOM (eszköz `biground`,
+  O, $3000, fenntartás 40): `sim/rounds.ts`, `map.rounds` (középpontok), 5×5 sík telek: a 4 oldal közepe útcella (kar), a többi Verge; a kamion karról karra
+  „ugrik” az útvonalban, a sáv a körön megy (`Lane.rings`), a körön haladónak elsőbbsége van (`ringWait`, max. `RING_MAX` 6). `roundSpot`: meglévő kereszteződésre
+  ugrik. Rajz: `roundMesh.ts` (burkolat), `RoundIslands.tsx` (sziget). Bontás: az egész egyben. Visszavonható. Javítva még: két közeli csomópont közti
+  beszorulás (`endStill`), a tervező a híd közepén oldalra „lelépett” (`along`, pathfind.ts). Teszt (scratchpad `t/`): `junc.ts` (ring / ring2 / slant, 8–28 kamion:
+  ütközés 0, holtpont 0), `fuzz.ts` (körforgalommal, ferde csatlakozással), böngésző `rmouse.cjs`, `rtrk.cjs`.
+- AUTÓPÁLYA ÍVEKKEL + CSOMÓPONT (2026-12, az új útrendszer 3. része). ÍVEK: a pálya 45°-onként fordul, két törés közt min. `HW_RUN` 3 cella egyenes; a
+  `HwDir` 0–7 (4–7 átlós, mint `DIR8`), az átlós lépések a `map.roadDiag`-ban is. `sim/hwShape.ts`: `hwNext` / `hwPrev` / `hwReach` (az ív érintőhossza:
+  45° max. 1,8, régi derékszögű sarok 0,7) — a rajz ÉS a kamionsáv ebből számol. A két vég mindig egyenes (útvég). Q: derékszögű (mint régen). Tervező: `pathfind.ts`
+  `wide` ág (`free` + `diag`, `head`: meglévő pálya végéről egyenesen indul). FELHAJTÓ (C, `sim/interchange.ts`): hosszú le- + felhajtó az egyik oldalon,
+  3 cellával kijjebb találkoznak (13 egyenes, sík cella kell); Q: a régi 1 mezős. CSOMÓPONT (L, `interchange`, ~$1600): mindkét oldal + aluljáró a pálya alatt
+  (rombusz). A felhajtó sima útcella, a pályához ÁTLÓS kapcsolat köti: az irányt a `roadStep` adja (le: előre-jobbra, fel: jobbról 45°-ban) → egyirányú; `slipCells`
+  (cella → irány), bontáskor az ág egyben megy (`slipOf`). Besorolás: `mergeWait`. Előzés ívben nincs (`straight` a `steerLane`-ben). Rajz: `render/hwMesh.ts`
+  (pályánként egy szalag, szalagkorlát a két pálya közt, `mouth` a felhajtónál; a régi `highwayCell` megszűnt), előnézet `buildHighwayHologram`. HEGYEN a két pálya
+  csak együtt mehet alagútba (`force` a `highwayPlan`-ben: az egyik alagút megemelné a talajt a másik mellett). KORLÁT: átlós pálya alatt nem mehet aluljáró.
+  RÉGI HIBA javítva: hídon / aluljáróban sorban álló kamionok egymásba csúsztak (`otherLevel` dönt a szintről pontonként, ne a `pose.deck`). Teszt (scratchpad `t/`): `mw.ts`
+  (full / half / old, 8–32 kamion: ütközés 0), `hwed.ts` (véletlen pályák + csomópontok + bontás valódi térképen: 0 hiba), böngésző `hwm.cjs`, `hwk.cjs`.
 - ÚTTÍPUSOK (`src/sim/roads.ts`, 2026-11): FÖLDÚT (eszköz `dirtroad`, E, $4 / cella, fenntartás 0,3) és FŐÚT
   (`road`, 1, $10, fenntartás 1). Mindkettő `CellType.Road`; a földút-cellák a `map.dirt` halmazban (mentve tömbként;
   régi mentés: minden főút). FELÚJÍTÁS: főutat húzva a földútra `UPGRADE_PRICE` ($6) / cella (`dirtOnPath`,
@@ -214,8 +250,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Kamera (`CameraRig.tsx`): a görgő az egér felé zoomol (`zoomToCursor`); WASD lágyan gyorsul (és tartva tovább gyorsul), elengedve
   kisiklik, a zoomtól függ; érzékenység `cameraSettings.ts` (Dev fül csúszka, localStorage),
   a forgatás/zoom sebességét is szorozza.
-- Gyorsbillentyűk (`GameUI.tsx` KEYS / PANEL_KEYS): V/Esc, R/F/B, E földút, X autópálya, C felhajtó, 1–9 eszközök, G jelző, N híd, U alagút, Szóköz, T,
-  J/P/M/0 panelek (M = Játék: mentés, új játék; a 0 a beírt karakter szerint is: magyar billentyűzeten
+- Gyorsbillentyűk (`GameUI.tsx` KEYS / PANEL_KEYS): V/Esc, R/F/B, E földút, X autópálya, C felhajtó, L autópálya-csomópont, O nagy körforgalom, 1–9 eszközök, G jelző, N híd, U alagút, Szóköz, T,
+  J/P/I/M/0 panelek (I = Szerződések, M = Játék: mentés, új játék; a 0 a beírt karakter szerint is: magyar billentyűzeten
   az 1 bal oldalán van, code 'Backquote'), H súgó; WASD a kamera (CameraRig). Az egy példányos listener ref-en át
   hívja a friss kezelőt (különben az Esc-re újrarajzolás közben elveszik a billentyű).
 - Modell-segéd: `lowPoly.ts` (`box`/`cyl`/rock részek → `buildParts` anyagonként összevont
@@ -254,6 +290,46 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   6. argumentum: jelzők "x,z,irány;…" — kitérővel + 4 jelzővel 3 vonat megy),
   `realrail.ts` (a játék sínépítőjével épített hurok).
   A sín nyomtávja ehhez igazítva: `Rails.tsx` GAUGE 0,075 (fél nyomtáv), a peron a sínig ér.
+- VONATOK ÁTNÉZVE (2026-12, éjszakai munka; `transport.ts`, `rail.ts`): (1) átépítéskor (`settleTrains`, csak ha a railNet változott)
+  minden vonat előbb azt a szakaszt kapja meg, ahol áll, és csak utána kérhet utat előre (menet közben is) — előtte a teljes utat
+  feltétel nélkül lefoglalta, és egymásba mentek. (2) Az útvonal a jelzők irányát követi (`signalRoute`, `againstSignal`, büntetés 60): háttal
+  álló jelző mellett csak akkor megy el, ha nincs más út; új vonat is csak a jelzők szerinti irányba áll be. (3) Sorompó: a vonat csak
+  a tényleg a sínen álló kamionnál fékez (`ON_CROSSING` 0,56; előtte a sorompónál szabályosan álló kamiont is kivárta → örök holtpont);
+  a kamion nem áll meg a síneken (nem hajt rá, ha túl nincs hely; egymáshoz közeli keresztezések egynek számítanak); a hurokban
+  kétszer keresztezett út mindkétszer zár. Teszt: scratchpad `t/tr.ts <dumb|dumbpass|ring> <vonat> <kamion> <mp> <jelző> <átépítés>`.
+- ELBONTOTT ÚT MENET KÖZBEN (2026-12, `settleTrucks`, cellsVersion-váltáskor): ha a kamion előtt megszakadt az út (`brokenStep`), onnan, ahol van,
+  új útvonalat kap; ha nincs, az út végéig megy (`Truck.cut`), ott vár, és `LOST_TIME` (12 s) után az előző megállójából indul újra (előtte átment
+  a füvön, házon is). Megszűnt megállójú járat kamionja eltűnik az útról. Teszt: scratchpad `t/hub.ts <kamion/járat> <mp> <0–3 szerkesztés> <forgatás>`
+  (raktár, 5 járat: ütközés 0).
+- TELI RAKTÁR + KORLÁTOK (2026-12, a felhasználó kérte): `Station.limits` (árufajta → max., `depotLimit`, `TerrainStore.setDepotLimit`; csúszka a
+  `DepotPanel`-ben: Kijelölés → raktárra kattintva; a korlát fölötti készlet kidobható: `ProductionSim.discard`) és `Line.skip` (amit a járat nem rak
+  fel; Járatok panel „Viszi:” gombok, `lineItems`). SZABÁLY: semmi nem tűnik el, és a jármű nem áll az útban: ami nem fér be, rajta marad, továbbmegy;
+  teli raktárnak nem rak fel; ha a felrakóhelyén még mindig nincs hely, visszateszi (`giveBack`, nem számít elvittnek) — különben a rajta ragadt áru miatt
+  mást sem vihetne. „Csak tele induljon” sem vár teli raktár miatt. Jelzés: `Truck.full` / `Train.full` (`FullMark`; `checkMark` törli, ha lett hely) → ❗ a jármű
+  fölött (`Transport.tsx` `FullMarks`) és a Járatok panelen; teli iparnál (300) is. Teszt: scratchpad `t/full.ts` (PRE / LIM / SKIP / FL), `dep.cjs`, `dm.cjs`.
+- ÉJSZAKAI ÁTNÉZÉS EGYÉB (2026-12): az úttervező kikerüli a rakodóudvar / raktár saját behajtóját (`alongYard`, `YARD_COST` 12; előtte azon
+  vezetett át, a megálló túlsó vége bekötetlen maradt → „nincs út”). Be nem tölthető mentés félretéve: `transit-builder:save:broken`. Betöltés után a
+  Járatok panel „múlt hónap” adatai a mentett statisztikából jönnek. Teszt: scratchpad `t/sv.ts` (mentés oda-vissza azonos), `t/mk.ts` + `play.cjs` /
+  `ind.cjs` (kész állás betöltve, minden panel).
+- JELZÉSEK (2026-12, `src/sim/alerts.ts`): `findProblems` (tiszta: áll a gyár / erőmű / finomító, senki nem viszi el, nincs út, vonatok egymásra várnak,
+  nincs hely, 3 hónapja veszteséges, a város nem nő, dugó; `after` = ennyi nap után szól) → `AlertCenter` (`alertCenter`, nem mentett; egy hiba
+  egyszer ugrik fel, 120 napig nem ismétli, megoldás után 4 nappal eltűnik, elrejthető). UI: `src/ui/EventsPanel.tsx` (🔔 gomb számmal, `AlertsPanel`,
+  `Toasts`), „Mutasd” → `render/cameraFocus.ts` (`focusCamera([x, z])`, a `CameraRig` odacsúszik); „!” az ipari ikonon (`BuildingIcons`).
+- SZERZŐDÉSEK (`src/sim/contracts.ts` `ContractBoard`, `useContracts.ts` `EventDriver`): havonta max. 3 ajánlat (2 hónapig él), max. 3 vállalt. A mennyiség az
+  utóbbi hónapok szállításából (`avg` × 0,9–1,6), a jutalom a szokásos ár MELLÉ jár; késés: 25% kötbér. Hírnév 0–10 (+1 / −2, +5% jutalom / pont).
+  „Új piac” (`fresh`): amit még nem szállít, 6 hónap, 2,2× jutalom. A szállítást a `TransportSim.onDeliver` számolja, a pénz `GameState.settleContract`
+  (`MonthBooks.contracts`). Mentve (`SaveData.contracts`, nem kötelező mező). Panel: I; a legsürgősebb a felső sávban (`ContractChip`, piros, ha lemaradásban van).
+- KIHASZNÁLTSÁG + FORGALOM: `LineFigures.loadedDist / loadW / wait` → `lineUse(f)` (rakomány %, üres út, várakozás, állás; tanács a Járatok panelen);
+  `TransportSim.trafficCells()` → Járatok → „Forgalom”. A dugó az ÚTON FUTÓ VONALKÉNT látszik, színátmenettel (a felhasználó kérte; a
+  színezett mezők és a piros körök csúnyák voltak): `render/trafficFlow.ts` (tiszta: a járatok útjaiból egy hálózat, minden út egyszer, a háló mentén simított értékek) +
+  `TrafficLines.tsx` (`TrafficLines`: zöld → sárga → piros vonal; `JamGlow`: a „Vonalak” nézetben piros derengés a dugó alatt). Teszt: `tests/traffic-flow.test.ts`.
+- KÖZÖS ÓRA (`src/sim/pace.ts`, `GameState.elapsed`): lassú gépen (< 20 kép/mp) a járművek lemaradtak a naptártól, a havi költség jött, a bevétel nem.
+  Most a `TransportDriver` / `ProductionDriver` bepótolja (max. 5 lépés egyszerre). Új, időzített hajtónál is ezt használd.
+- UDVAR + HOLTPONT (2026-12, a bot találta): (1) `yardFits`: a kihajtó mögé / a beálló után hamarabb jöhet a következő (`BAY_MOUTH`, `gone`): havi 4 helyett 6
+  beállás / udvar. (2) A kapunál váró kamion elengedi az előtte lévő kereszteződést. (3) `breakDeadlocks`: sorban kapnak elsőbbséget (`passed`), és a kapura
+  váró (`atGate`) nem — előtte mindig ugyanaz kapta, örök dugó lett. (4) `stationProblem`: rakodó csak oda, ahol MINDKÉT végéhez férhet út.
+- EGYENSÚLY-BOT: `npm run bot -- <térképek, pl. 3,4,5> [nap] [tőke] [quiet] [nocontracts]` (`scripts/bot.ts`). 2026-12: 6 térképből 6 csőd nélkül, 5 eléri az 5000
+  lakost a 666–709. napon, a 4-es 900 nap alatt 4960-ig jut. Szerződésekkel 1500–12 000 $-ral több marad 900 nap után. Gazdasági / forgalmi változás után futtasd le.
 - Raktár: modell `DepotModel.tsx` (6×6, ipari egység ×2; `DepotDynamic` = lámpák +
   raklapok, a StaticBatch-en KÍVÜL), logika `depot.ts` + `transport.ts`. Megálló
   `kind: 'depot'` + `rot` a `map.stations`-ben (anchor = telek sarka). Lokális sorok:
@@ -297,7 +373,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   mínuszba vihetik az egyenleget; akkor a `spend` nem enged építeni / vásárolni. UI:
   `FinancePanel.tsx` (P). Teszt: scratchpad `market.ts` (MONTH sorok).
 - MENTÉS (`save.ts` + `useSave.ts` `SaveProvider`, UI: `GamePanel.tsx`, M): localStorage
-  (`SAVE_KEY`, `SAVE_VERSION` — formátumváltásnál emeld, a régi mentés akkor figyelmen kívül marad).
+  (`SAVE_KEY`, `SAVE_VERSION` — formátumváltásnál emeld, `MIGRATIONS` lépéssel).
   Mentődik: a térkép mindennel (cleared Set / controls Map tömbként), a járatok, a `GameState`
   (`exportState`/`importState`), a város (`CityDevelopment.exportState`), a megállók készlete
   (`ProductionSim.exportState`). NEM mentődik: a járművek helyzete — betöltéskor
@@ -386,7 +462,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Futtatás: `node bot.cjs <seed> <napok> <tőke>`; a `botd.ts` járatonkénti bontást ad (`diag`).
 - HUD MÉRETEZÉS (2026-12, a felhasználó kérte: mindig teljesen látszódjon; `src/ui/useHudFit.ts`): MÉR, nem ablakszélesség szerint dönt. Felső
   sor `data-fit` 0–3 (minden / billentyűjelek nélkül / csak ikonok / a menü a pénzsáv alá); eszköztár: `--tool-w` 74–56 px egy sorban, alatta
-  két 11-es sor (`data-rows="wrap"`, Építés alul); alacsony ablak (`data-low`, < 720 px): alacsonyabb gombok. A `--hud-top` / `--hud-bottom` változó
+  két 12-es sor (`data-rows="wrap"`, Építés alul); alacsony ablak (`data-low`, < 720 px): alacsonyabb gombok. A `--hud-top` / `--hud-bottom` változó
   adja a helyet a paneleknek, feladatlistának, építési kártyáknak — új lebegő elem ezeket használja, ne fix px-et. A súgósor több sorba törik.
   `.ui` z-index 11 (a térkép feliratai fölött). Teszt: scratchpad `hud.cjs 1440x700 …` (kilógás / átfedés / levágott felirat, minden panellel).
 - BEÁLLÍTÁSOK + VISSZAJELZÉS: a Játék panelen (M, ⚙️) grafika, kamera-érzékenység, „Görgővel az egér felé
@@ -536,8 +612,21 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
     Maximum (FPS-korlát, pixelarány, árnyéktérkép). A Dev fül tetején választható,
     localStorage-ban tárolódik.
 
+## Tesztek a repóban (2026-12)
+- `npm test` (Vitest, `tests/`, ~25 mp): `yard` (rakodó átbocsátása, zsúfolt valódi hálózat: `fixtures/busy-network.json.gz`), `events` (szerződések, jelzések), `roads` (tervező + véletlen építés / bontás valódi térképen, autópálya, kamionforgalom), `trains`, `depot`
+  (korlátok, teli raktár), `refinery`, `industry` (termelés, város, pénz), `save`. Segédek: `tests/helpers/world.ts` (sík próbapálya, `road` / `rail` /
+  `stop` / `line`), `watch.ts` (`World.run`: futtat és figyel → `report`: ütközés, ugrás, hiba, fizetés, várakozás), `hub.ts` (raktár 5 iparral).
+  ÚJ SZABÁLYHOZ / JAVÍTOTT HIBÁHOZ IDE ÍRJ TESZTET, ne a scratchpadba; és győződj meg róla, hogy a hiba visszarontva tényleg elbukik.
+  A leírásokban említett „scratchpad” tesztek ideiglenesek voltak, a fontosakat ezek váltják.
+- `npm run smoke` (build után): a kész játék böngészőben: új játék + mentett játék, telik az idő, panelek, konzolhiba. Képek: `renders/smoke/`.
+- GitHub: `.github/workflows/checks.yml` (típus, teszt, build, smoke) minden PR-en és a kiadás előtt (`deploy-pages.yml` `needs: checks`).
+- MENTÉS FORMÁTUMA: `migrate` + `MIGRATIONS` (`save.ts`): `SAVE_VERSION` emelésekor lépés kell ide + minta a `tests/fixtures`-be (a régi minták
+  maradnak). Be nem tölthető mentésről mindig másolat készül (`:broken`).
+- `transport.ts` `starved`: ha a gyár / finomító alapanyag nélkül maradt, amit épp ez a járat hozna, a „csak tele induljon” nem vár tovább (a tesztek
+  találták: teli raktár után örök holtpont volt).
+
 ## Tesztelés a felhős gépen
-- `npm run typecheck` (= `npx tsc --noEmit -p tsconfig.app.json`) és `npm run build` (a `-p .` / sima `tsc --noEmit` NEM ellenőriz semmit: a gyökér tsconfig csak hivatkozás)
+- `npm run typecheck` (a játék + a tesztek: `tsconfig.app.json`, `tsconfig.test.json`) és `npm run build` (a `-p .` / sima `tsc --noEmit` NEM ellenőriz semmit: a gyökér tsconfig csak hivatkozás)
 - Dev szerver: `npx vite --port 5173` a háttérben. Leállítás: `pkill -f "[v]ite --port 5173"`
   (a szögletes zárójel kell, különben a saját shellt is kilövi).
 - Headless böngésző: Playwright (`require('playwright')`), indítás ezzel:
@@ -630,7 +719,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
 - Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Mergelve (#122): FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
-- Nyitott PR: ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
+- Mergelve (#123): ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
+- Nyitott PR (#124): GYÁR BELSEJE + JELZÉSEK + SZERZŐDÉSEK + KIHASZNÁLTSÁG / FORGALOM + dugó-javítások; előtte ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése + raktár-korlátok, ❗ jelzés.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -654,6 +744,11 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
+  játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a
+  GYÁR: KÉSZ egyben (a felhasználó átnézi, véleményt mond) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
+- ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
+  körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).
 - Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
   új árulánc (farm → malom → élelmiszergyár → város), az ipari épületek szintenként (1–5) láthatóan bővüljenek a saját telkükön (a rakodó külön marad, mert a játékos választja az oldalát és a számát).

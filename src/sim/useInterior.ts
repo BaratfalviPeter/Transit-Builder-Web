@@ -1,10 +1,11 @@
 /**
- * React bindings for the InteriorStore: one instance shared by the map (which
- * opens an interior on click) and the micro view.
+ * React bindings for the InteriorStore: one instance shared by the map, the
+ * panels and the inside of a factory (src/factory).
  */
 
 import { createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { InteriorStore, type InteriorSnapshot } from './InteriorStore';
+import { Pace } from './pace';
 import { useGame } from './useGameState';
 import { useTerrainStore } from './useTerrain';
 
@@ -36,15 +37,16 @@ export function useProductionVersion(): number {
 /** Real milliseconds between production ticks. */
 const TICK_MS = 100;
 
-/** Drives the production of all interiors, scaled by the game speed. */
+/** Drives the production of all industries, scaled by the game speed. */
 export function ProductionDriver(): null {
   const store = useInteriorStore();
   const game = useGame();
   const terrain = useTerrainStore();
   useEffect(() => {
+    const pace = new Pace(() => game.elapsed);
     const id = setInterval(() => {
       const dt = (TICK_MS / 1000) * game.getSpeed();
-      store.production.tick(dt, store.all(), terrain.getMap());
+      for (let n = pace.steps(dt); n > 0; n--) store.production.tick(dt, terrain.getMap());
     }, TICK_MS);
     return () => clearInterval(id);
   }, [store, game, terrain]);

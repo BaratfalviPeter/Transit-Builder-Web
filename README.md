@@ -34,8 +34,9 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 3. **Járat** (J): kattints sorban a két megállóra, és vegyél rá kamiont.
 4. **Gyár:** kijelölés → „Belépés a gyárba”, és rakd össze a gyártósort (lépésről lépésre segít): enélkül nem termel.
 5. Újabb rakodó a gyár másik oldalára és a városhoz, és egy járat, ami az árut a városba viszi.
-6. **Bánya:** kijelölés → „Belépés a bányába”, építsd ki, majd vidd a szenet az erőműbe. Ettől lesz áram.
-7. Figyeld a pénzt (P) és a jelzéseket (🔔), és bővíts, ahol sok áru vár.
+6. **Bánya:** kijelölés → „Belépés a bányába”, építsd ki, majd vidd a szenet az erőműbe.
+7. **Erőmű:** kijelölés → „Belépés az erőműbe”, és rakd össze: kazán, gőzgép, generátor, csövek, fűtők. Ettől lesz áram.
+8. Figyeld a pénzt (P) és a jelzéseket (🔔), és bővíts, ahol sok áru vár.
 
 ## Mi van a játékban?
 
@@ -49,7 +50,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 | Olajfúró | olaj, csővezetéken | Olajdepó → Finomító |
 | Finomító | benzin (olajból) | Város (gyorsabban nő tőle) |
 
-- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát, a fatelepet és a gyárat előbb belül is ki kell építeni.
+- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát, a fatelepet, a gyárat és az erőművet előbb belül is ki kell építeni.
 - Egy térképen több is van a legtöbb iparból; a helyüket a térkép adja, te a szállítást építed.
 - **Szintek (1–5):** ha elviszed, amit termel, fejlődik; ha nem, visszaesik.
 - Szállításkor a **mennyiség, a távolság és a menetidő** számít: a lassú út kevesebbet ér.
@@ -80,6 +81,15 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - Egy egyszerű sor havi 16 deszkát bír, nagyjából egy kezdő fatelepét. A kártya mutatja, melyik gép a leglassabb: tegyél mellé még egyet, elosztóval. Amit a sor nem bír, az a rakodónál gyűlik.
 - Ha a gyárnak van megállója, de nincs kész a sora, a 🔔 szól. Régi mentésben a már használt gyárak kész sort kapnak; amit te építettél, az marad.
 - A gyár szintjével nyílik a festőkabin (3), a robotok (4) és a targonca (5). Bontáskor minden visszajár.
+
+### Az erőmű belseje
+
+- Kijelölés → erőműre kattintva **„Belépés az erőműbe”**. Üresen indul, és amíg nem raktad össze, a városnak nincs árama: **kazán → gőzcső → gőzgép → generátor**, a gép oldalától pedig **vízcső** vissza a kazánhoz. A szenet **fűtők** lapátolják. Kész erőmű nincs, a kártya lépésenként segít.
+- **Magától szabályoz:** annyi szenet éget, amennyi áramot a város kér. A nyomásmérőt nem kell figyelni, semmi nem robban fel; ha kevés az áram vagy a szén, a 🔔 szól, és megmutatja, hol a baj.
+- **Számít az elrendezés:** a szénhez közel gyorsabban etetnek, a hosszú gőzcső kihűl, egy cső pedig csak egy kazán gőzét viszi el. A kártya megmondja, mi a szűk keresztmetszet.
+- **Télen kb. 30%-kal több áram kell.** A gőztartály a felesleget teszi el ilyenkorra. Fűtés: Takarék / Közepes / Teljes.
+- Az erőmű szintje azzal nő, hogy sok áramot ad: 3. szinttől turbina (kétszer annyi áram ugyanabból a szénből) és vastag cső, 4.-től szénszalag és hűtőtorony, 5.-től jobb égők. Bontáskor minden visszajár.
+- **A város havonta fizet az áramért.** Régi mentésben a már használt erőművek kész berendezést kapnak.
 
 ### Utak
 
@@ -118,7 +128,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
 - **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Hat mínuszos hónap után csőd.
 - **Város:** árut, deszkát és benzint kér. Kb. 1600 lakosig magától nő, fölötte csak akkor, ha kap elég árut és deszkát, és az áramigényének legalább 80%-a megvan. A benzin gyorsítja. Ami több a havi keresletnél, azért csak a negyed ár jár.
-- **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el. Minél nagyobb a város, annál több szén kell.
+- **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
 - **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen. A 💬 gombbal visszajelzést küldhetsz.
 - **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is.
 
@@ -143,9 +153,9 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 | Szóköz / T | szünet / gyorsítás |
 | J / P / I / K / M / H | járatok / pénzügyek / szerződések / statisztika / játék / súgó |
 
-**Bent a bányában, a fatelepen és a gyárban** a szünet, a gyorsítás, a WASD, a görgő és az Esc (mégse, majd vissza a térképre) ugyanúgy működik, a többi billentyű mást jelent:
+**Bent a bányában, a fatelepen, a gyárban és az erőműben** a szünet, a gyorsítás, a WASD, a görgő és az Esc (mégse, majd vissza a térképre) ugyanúgy működik, a többi billentyű mást jelent:
 
-| Billentyű | Bánya, fatelep | Gyár |
+| Billentyű | Bánya, fatelep | Gyár, erőmű |
 |---|---|---|
 | számok | az alsó eszköztár gombjai sorban | az alsó eszköztár gombjai sorban |
 | V | kijelölés | kijelölés |
@@ -168,6 +178,7 @@ src/
   factory/   a gyár belseje: 3D-s csarnok, gépek, építés
   mine/      a bánya belseje: a föld metszete, járatok, gépek, kiépítés
   mill/      a fatelep belseje: ültetett erdő, folyó, fűrészcsarnok
+  plant/     az erőmű belseje: gépház, kazánok, csövek, gépek
   dev/       fejlesztői eszközök: modellnéző, modellszerkesztő, teljesítménymérő
 tests/       a szimuláció tesztjei
 scripts/     modellek renderelése, böngészős próba, automata játékos
@@ -177,7 +188,7 @@ dev/         Vite-bővítmény a modellszerkesztőhöz
 .claude/     modellkészítő parancs és ágensek (Claude Code)
 ```
 
-- `sim/mine.ts`, `sim/mill.ts` és `sim/factory.ts`: a bánya, a fatelep és a gyár belsejének szabályai; a `src/mine/`, `src/mill/` és `src/factory/` csak kirajzolja és kezeli őket.
+- `sim/mine.ts`, `sim/mill.ts`, `sim/factory.ts` és `sim/plant.ts`: a bánya, a fatelep, a gyár és az erőmű belsejének szabályai; a `src/mine/`, `src/mill/`, `src/factory/` és `src/plant/` csak kirajzolja és kezeli őket.
 - `sim/transport.ts`: a kamionok és vonatok mozgása; a legnagyobb és legkényesebb fájl.
 - Az állapotot megfigyelhető tárolók tartják (`TerrainStore`, `GameState`, `TransportSim`…), a React `useSyncExternalStore`-ral olvassa őket.
 - A járművek nem React-frissítéssel, hanem képkockánként (`useFrame`) mozognak.
@@ -193,7 +204,7 @@ eszközeivel, percekig futtatja rajtuk a szimulációt, és azt nézi, hogy:
 - eljut-e az áru a céljáig, nem ragad-e be a forgalom;
 - betartja-e a raktár a korlátokat, és nem tűnik-e el semmi;
 - járható-e minden, amit az úttervező megépített;
-- azt adja-e a bánya, a fatelep és a gyár, amit bent kiépítettek, elfogynak-e a telepek, visszanő-e az erdő;
+- azt adja-e a bánya, a fatelep, a gyár és az erőmű, amit bent kiépítettek, elfogynak-e a telepek, visszanő-e az erdő;
 - jól szólnak-e a jelzések, számolnak-e a szerződések;
 - mentés és visszatöltés után ugyanaz-e a játék.
 

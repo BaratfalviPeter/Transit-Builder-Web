@@ -7,10 +7,10 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 | Kész | Következik (megbeszélt sorrend) | Csak ötlet |
 |---|---|---|
-| utak, autópálya, vasút, raktár | a többi belső: város, erőmű, finomító | munkások a városból |
+| utak, autópálya, vasút, raktár | a többi belső: város, finomító | munkások a városból |
 | olajlánc a finomítóig | új árulánc (élelmiszer) | sokszínű ipar, épületek anyagból |
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
-| a gyár, a bánya és a fatelep belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
+| a gyár, a bánya, a fatelep és az erőmű belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
 
 ## Makro és mikro nézet
 
@@ -43,12 +43,12 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## Belső nézet — későbbi finomítások
 
-> A **gyár belseje** (`src/factory/`), a **bánya belseje** (`src/mine/`) és a **fatelep belseje** (`src/mill/`) kész. Mindhárom kötelező:
+> A **gyár belseje** (`src/factory/`), a **bánya belseje** (`src/mine/`), a **fatelep belseje** (`src/mill/`) és az **erőmű belseje** (`src/plant/`) kész. Mind a négy kötelező:
 > üresen indul, és csak azt adja, amit a játékos bent épített. Egyikben sincs egy gombos kész berendezés (a felhasználó kérte: tényleg össze kelljen rakni).
-> Utánuk jöhet: a város, az erőmű és a finomító belseje. Az olajfúró, az olajdepó és a raktár nem kap.
+> Utánuk jöhet: a város és a finomító belseje. Az olajfúró, az olajdepó és a raktár nem kap.
 
 - **Minden iparnak saját, a modelljéhez illő belső tere:** ne egy általános
-  rács legyen (a gyár csarnoka, a bánya metszete és a fatelep erdeje már ilyen).
+  rács legyen (a gyár csarnoka, a bánya metszete, a fatelep erdeje és az erőmű gépháza már ilyen).
 - **Többsávos futószalagok:** egy szalagon két (vagy több) sáv, külön árukkal.
 
 ## A bánya belseje (2026-12, a felhasználóval megbeszélve; az első változat kész)
@@ -70,6 +70,13 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 - **20 parcella**, egyenként megvehető (vízpart, távoli, hegyoldal, öreg tölgyes, óriásfa); az út magától épül, a túlpartra híd kell.
 - Parcellánként: mit ültessenek, mikor vágják, ritkítás, „Vágd ki most”, „Pihenjen”. Fánként kijelölni NEM kell; öntözés és nagy erdőtűz nincs (nem kell).
 - **Később:** a talaj kimerül (váltogatni kell a fajtát), szúbogár; a kinti modell mutassa, mennyi parcella van.
+
+## Az erőmű belseje (2026-12, a felhasználóval megbeszélve; az első változat kész)
+
+- **Üresen indul:** kazán → gőzcső → gőzgép → generátor, vízcső vissza, fűtők. A csöveket a játékos húzza; hosszú cső kihűl, a cső átmérője korlátoz, kevés a hely.
+- **Magától szabályoz** (a felhasználó: percenként ránézni a nyomásra „nem lenne túl jó”): nincs időre nyomkodott gomb, nincs robbanás; a mérő csak a szűk keresztmetszetet mutatja, a jelzések ritkák és előre szólnak.
+- Télen több áram kell (gőztartály); turbina, szénszalag, hűtőtorony a szinttel nyílik. A város fizet az áramért.
+- **Később:** a kinti modell mutassa, mekkora az erőmű bent; esti hangulat; olaj / nehézolaj tüzelés; a hamu eladása.
 
 ## Munkások a városból (ötlet, a felhasználó kérte, 2026-12)
 

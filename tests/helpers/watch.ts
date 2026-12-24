@@ -56,11 +56,12 @@ export class World {
   private step = 0;
   private last = new Map<string, Pt>();
 
-  /** (Its factories and mills are set up inside, so that there is something to carry.) */
+  /** (Its factories, mills and power plants are set up inside, so that there is something to carry.) */
   constructor(readonly store: TerrainStore) {
     store.getMap().cells.forEach((r, x) => r.forEach((c, z) => {
       if (c === CellType.Factory) this.prod.floor([x, z]).settle(32);
       if (c === CellType.LumberMill) this.prod.mill(store.getMap(), [x, z]).settle(18, true);
+      if (c === CellType.PowerPlant) this.prod.plant([x, z]).settle(400);
     }));
   }
 

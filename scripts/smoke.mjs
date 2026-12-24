@@ -68,6 +68,14 @@ async function mill(page) {
   await page.screenshot({ path: `${out}mill.png` });
   await back(view, 'a fatelep belseje');
 }
+async function plant(page) {
+  const view = await enterIndustry(page, 'PowerPlant', 'Belépés az erőműbe', 'az erőmű belseje');
+  if (!view) return;
+  check(await view.getByText(/Hogy megy az erőmű|Rakd össze az erőművet/).waitFor({ timeout: 90_000 }).then(() => true, () => false), 'az erőmű kártyája');
+  await page.waitForTimeout(8000);
+  await page.screenshot({ path: `${out}plant.png` });
+  await back(view, 'az erőmű belseje');
+}
 async function factory(page) {
   const view = await enterIndustry(page, 'Factory', 'Belépés a gyárba', 'a gyár belseje');
   if (!view) return;
@@ -106,6 +114,7 @@ async function play(name, stored) {
   if (stored) await mine(page);
   if (stored) await factory(page);
   if (stored) await mill(page);
+  if (stored) await plant(page);
   await page.screenshot({ path: `${out}${stored ? 'save' : 'new'}.png` });
   await page.close();
 }

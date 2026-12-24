@@ -18,6 +18,7 @@ import { isRefinery } from './oilDepot';
 import { LINE_STEPS, PLANKS_PER_LOAD } from './factory';
 import { SOON, VERY_SOON } from './mine';
 import { WOOD_SOON } from './mill';
+import { PLANT_STEPS, WINTER, type Bottleneck } from './plant';
 import { FIXED_PRODUCTION, STATION_CAPACITY, type ProductionSim } from './production';
 import { stopGivesOut, stopTakesIn, type Station } from './stations';
 import { CellType, cityBounds, type TerrainMap } from './terrain';
@@ -54,6 +55,15 @@ const NEGLECTED = 0.3;
 const LOSING_MONTHS = 3;
 /** Held-up seconds per cell a month that make a jam worth reporting (a truck standing there all the time: 60). */
 const JAM = 48;
+
+/** What to do when a power plant can't keep up. */
+export const PLANT_CURE: Record<Bottleneck, string> = {
+  coal: 'Kevés szén érkezik: több jármű kell a bányától, vagy egy második bánya.',
+  stoker: 'Kevés a fűtő: vegyél fel még, vagy tedd közelebb a kazánt a szénhez.',
+  boiler: 'Kellene még egy kazán.',
+  pipe: 'A gőzcső nem bír többet: húzz vastagabbat vagy egy másodikat.',
+  engine: 'A gép nem bír több gőzt: kellene még egy, vagy egy turbina.',
+};
 
 /** "gyár" → "A gyár", "erőmű" → "Az erőmű". */
 const the = (name: string) => `${/^[aáeéiíoóöőuúüű]/i.test(name) ? 'Az' : 'A'} ${name.toLowerCase()}`;
@@ -103,6 +113,21 @@ export function findProblems({ map, transport, production, city, history }: Aler
         });
         continue;
       }
+    }
+    if (type === CellType.PowerPlant) {
+      const plant = production.plant([ax, az]), r = plant.report();
+      const tell = (k: string, text: string, hint: string, tone: Problem['tone'], after: number) => out.push({ ...base, key: `plant ${k} ${key}`, text, hint, tone, after });
+      const inside = 'Kijelölés → erőmű → Belépés az erőműbe';
+      const month = new Date(production.date()).getUTCMonth();
+      const reserve = r.tank === null ? 0 : (r.tank * plant.holds()) / 90;
+      if (r.step < PLANT_STEPS) {
+        tell('setup', plant.empty ? 'Az erőmű üres: nem ad áramot' : 'Az erőmű nem ad áramot: nincs kész a kör', `${inside}: ${r.why ? r.why.toLowerCase() : 'kazán → gőzgép → generátor, csövekkel összekötve, és egy fűtő'}.`, 'bad', 3);
+        continue;
+      }
+      if (r.state === 'short') tell('short', `Kevés az áram: ${Math.round((r.mw / Math.max(1, r.need)) * 100)}%-át adja annak, amit a város kér`, r.slow ? PLANT_CURE[r.slow] : inside, 'bad', 6);
+      else if (r.outgrown !== null && r.outgrown < 2.5) tell('soon', `Kb. ${Math.max(1, Math.round(r.outgrown))} hónap múlva kevés lesz az áram`, r.slow ? PLANT_CURE[r.slow] : 'Bővítsd az erőművet, amíg van idő.', 'warn', 5);
+      else if (month >= 8 && month <= 10 && r.winterNeed > r.cap + reserve)
+        tell('winter', r.tank === null ? 'Jön a tél: az erőmű nem fogja bírni' : `Jön a tél, a tartalék csak ${Math.round(r.tank * 100)}%`, `Télen a város ${Math.round((WINTER - 1) * 100)}%-kal több áramot kér. Bővíts, vagy tölts tele egy gőztartályt (Teljes fűtés).`, 'warn', 5);
     }
     const takes = ACCEPTS[type] ?? [];
     if (takes.length) {
@@ -196,7 +221,7 @@ export function findProblems({ map, transport, production, city, history }: Aler
       key: `city ${city.growth}`,
       icon: city.growth === 'nopower' ? '⚡' : '🏙️',
       text: city.growth === 'nopower' ? 'A város nem nő: kevés az áram' : 'A város nem nő: kevés az áru és a deszka',
-      hint: city.growth === 'nopower' ? 'Vigyél több szenet az erőműbe.' : 'Vigyél több árut és deszkát a város kapuihoz.',
+      hint: city.growth === 'nopower' ? 'Nézz be az erőműbe: elég-e a szén, a kazán, a gép?' : 'Vigyél több árut és deszkát a város kapuihoz.',
       at: b ? [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2] : undefined,
       tone: 'bad',
       after: 10,

@@ -14,35 +14,35 @@ import { H, LAMPS, LANE_X, PALLET_Z, ROOFS, SUN, T, X0, Z0, Z1, hallGeoms, kit, 
 import * as M from './pieces';
 
 const { BY } = M;
-const MAT: Record<Slot, THREE.Material> = {
+export const MAT: Record<Slot, THREE.Material> = {
   matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }),
   metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25 }),
   glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
 };
-const GHOST = {
+export const GHOST = {
   ok: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#a5f5dc', transparent: true, opacity: 0.75, emissive: '#2f9c80', emissiveIntensity: 0.45 }),
   bad: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#ffb0a0', transparent: true, opacity: 0.7, emissive: '#c0392b', emissiveIntensity: 0.5 }),
 };
 const flat = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
-const TILE = { ok: flat('#7fe3c4', 0.4), bad: flat('#ff6b57', 0.45), pick: flat('#5aa2ff', 0.4) };
-const ARROW = flat('#ffd25e', 0.95);
-const SIGNAL = { work: '#62d98a', wait: '#ffd36b', blocked: '#ff6b57' };
+export const TILE = { ok: flat('#7fe3c4', 0.4), bad: flat('#ff6b57', 0.45), pick: flat('#5aa2ff', 0.4) };
+export const ARROW = flat('#ffd25e', 0.95);
+export const SIGNAL = { work: '#62d98a', wait: '#ffd36b', blocked: '#ff6b57' };
 
-const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
-const ease = (x: number) => {
+export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+export const ease = (x: number) => {
   const u = clamp(x);
   return u * u * (3 - 2 * u);
 };
-const mix = (a: number, b: number, u: number) => a + (b - a) * u;
-const mod = (a: number, n: number) => ((a % n) + n) % n;
+export const mix = (a: number, b: number, u: number) => a + (b - a) * u;
+export const mod = (a: number, n: number) => ((a % n) + n) % n;
 /** Turning about Y for a piece's direction. */
-const turnOf = (rot: number) => (-rot * Math.PI) / 2;
+export const turnOf = (rot: number) => (-rot * Math.PI) / 2;
 const midOf = (p: Pick<Piece, 'kind' | 'x' | 'z' | 'rot'>): [number, number] => {
   const [w, d] = sizeOf(p.kind, p.rot);
   return [X0 + p.x + w / 2, Z0 + p.z + d / 2];
 };
 
-function model(g: Geoms, parent: THREE.Object3D, cast = true): THREE.Group {
+export function model(g: Geoms, parent: THREE.Object3D, cast = true): THREE.Group {
   const o = new THREE.Group();
   for (const s of Object.keys(g) as Slot[]) {
     const m = new THREE.Mesh(g[s], MAT[s]);
@@ -58,7 +58,7 @@ const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), pos = new THREE.V
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Many copies of one model, set anew every frame. */
-class Swarm {
+export class Swarm {
   private readonly meshes: THREE.InstancedMesh[];
   private n = 0;
   constructor(g: Geoms, private readonly max: number, parent: THREE.Object3D) {
@@ -121,7 +121,7 @@ class Robot {
   }
 }
 
-class Worker {
+export class Worker {
   readonly o = new THREE.Group();
   private readonly arms: THREE.Group[];
   constructor(parent: THREE.Object3D, x: number, z: number, public a: number, seed: number) {
@@ -685,9 +685,9 @@ export class FactoryStage {
 
 const FULL: readonly boolean[] = Array.from({ length: SLOTS }, () => false);
 const FIXED_BELTS: readonly Piece[] = [0, 1].map((x) => ({ id: -1 - x, kind: 'belt' as const, x, z: INTAKE[3], rot: 0 as const }));
-const BOX = new THREE.BoxGeometry(1, 1, 1);
-const LAMP_G = new THREE.SphereGeometry(0.065, 10, 8);
-const ARROW_G = (() => {
+export const BOX = new THREE.BoxGeometry(1, 1, 1);
+export const LAMP_G = new THREE.SphereGeometry(0.065, 10, 8);
+export const ARROW_G = (() => {
   const s = new THREE.Shape([[-0.28, -0.09], [0.04, -0.09], [0.04, -0.24], [0.34, 0], [0.04, 0.24], [0.04, 0.09], [-0.28, 0.09]].map(([x, y]) => new THREE.Vector2(x, y)));
   return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
 })();

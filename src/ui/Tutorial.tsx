@@ -150,7 +150,7 @@ const PAGES: Page[] = [
         <ul className="tut__chains">
           <li>🪓 Fatelep → 🟫 deszka → ⚙️ gyár → 📦 áru → 🏙️ város</li>
           <li>🪓 Fatelep → 🟫 deszka → 🏙️ város</li>
-          <li>⛏️ Bánya → 🪨 szén → ⚡ erőmű → áram → 🏙️ város (az áram magától eljut a városba)</li>
+          <li>⛏️ Bánya → 🪨 szén → ⚡ erőmű → áram → 🏙️ város (az erőművet bent te rakod össze, az áram magától eljut a városba)</li>
         </ul>
         <p>
           A <b>bánya üresen indul</b>: lépj be (V, majd kattints rá), és nyisd meg: járat, bányász, csille, kas. A telepek idővel elfogynak, ezért néha nézz le.
@@ -182,7 +182,7 @@ const PAGES: Page[] = [
             📦 <b>áru</b> és 🟫 <b>deszka</b> — megállót a város (a szürke négyzet) bármelyik szélére rakhatsz;
           </li>
           <li>
-            ⚡ <b>áram</b> — legalább 80%-ban. Egy bánya kb. 3700 lakosig elég; nagyobb városhoz több bánya kell.
+            ⚡ <b>áram</b> — legalább 80%-ban. Az erőművet bent, gépenként rakod össze, és a várossal együtt bővíted; télen harmadával több áram kell.
           </li>
         </ul>
         <p>A város fölötti kártyán látod, mennyit kér és mennyit kapott ebben a hónapban.</p>
@@ -314,7 +314,7 @@ const TASKS: Task[] = [
   { id: 'mill', text: 'Indíts be egy fatelepet vagy egy bányát', hint: 'V, kattints rá, Belépés: ott lépésről lépésre segít' },
   { id: 'line', text: 'Indíts kamionjáratot', hint: 'J Járatok → Új kamionjárat → kattints a megállókra' },
   { id: 'income', text: 'Az első bevétel', hint: 'a kamion leszállítja a rakományt', sticky: true },
-  { id: 'power', text: 'Áram: szén a bányából az erőműbe', hint: 'előbb nyisd meg a bányát: V, kattints rá, Belépés a bányába' },
+  { id: 'power', text: 'Áram: szén a bányából az erőműbe', hint: 'előbb nyisd meg a bányát, és rakd össze az erőművet: V, kattints rá, Belépés' },
   { id: 'factory', text: 'Rakd össze egy gyár gyártósorát', hint: 'V, kattints a gyárra, Belépés a gyárba: ott lépésről lépésre segít' },
   { id: 'city', text: 'Szállíts árut vagy deszkát a városba', hint: 'megálló a város szélére', sticky: true },
   { id: 'grow', text: 'A város elérje a 2000 lakost', hint: 'áru, deszka és áram kell neki' },

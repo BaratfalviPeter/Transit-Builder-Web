@@ -31,6 +31,7 @@ import {
   useGameSnapshot,
   FIXED_PRODUCTION,
   LINE_STEPS,
+  PLANT_STEPS,
   INDUSTRY_ICON,
   INDUSTRY_NAME,
   ITEMS,
@@ -90,6 +91,8 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
   // (And so does a lumber mill.)
   const mill = type === CellType.LumberMill ? prod.mill(map, anchor) : null;
   const wood = mill?.report();
+  // (A power plant burns what the city asks power for.)
+  const plant = type === CellType.PowerPlant ? prod.plant(anchor).report() : null;
   // (A factory: what its line makes.)
   const line = type === CellType.Factory ? prod.floor(anchor).report(0) : null;
   const perMonth = line ? Math.round(line.goodsOut) : below ? Math.round(below.out) : wood ? Math.round(wood.out) : fixed ? Math.round(fixed.rate * LEVEL_RATE[st.level - 1] * 30) : 0;
@@ -124,6 +127,15 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
         <div className="ind__row">
           <span>⚡ Áramot termel a leszállított szénből</span>
           <span className="ind__dim">{formatPower(prod.plantPower(anchor))}</span>
+        </div>
+      )}
+      {plant && (
+        <div className="ind__row" title="Azzal nő, hogy sok áramot ad a városnak; nem esik vissza">
+          <span>
+            Szint: <span className="ind__dots">{'●'.repeat(st.level)}</span>
+            <span className="ind__dots ind__dots--off">{'●'.repeat(MAX_INDUSTRY_LEVEL - st.level)}</span>
+          </span>
+          <span className="ind__dim">{plant.need > 0 && plant.step >= PLANT_STEPS ? `a város kér: ${formatPower(plant.need)}` : ''}</span>
         </div>
       )}
       {takes.length > 0 && (
@@ -165,6 +177,21 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
                 : wood.short !== null && wood.short < 12
                   ? `többet vágsz, mint amennyi nő: kb. ${Math.max(1, Math.round(wood.short))} hónapra elég a fa`
                   : `havonta kb. ${perMonth} deszkát ad`}
+          </span>
+        </button>
+      )}
+
+      {plant && (
+        <button type="button" className="ind__enter" onClick={() => interiors.open(anchor)}>
+          <b>⚡ Belépés az erőműbe</b>
+          <span>
+            {plant.state === 'setup'
+              ? 'még nincs kész: enélkül a városnak nincs árama'
+              : plant.state === 'nocoal'
+                ? 'nincs szén: hozz a bányából'
+                : plant.state === 'short'
+                  ? `kevés az áram: legfeljebb ${formatPower(plant.cap)}-ot bír`
+                  : `legfeljebb ${formatPower(plant.cap)}-ot bír`}
           </span>
         </button>
       )}

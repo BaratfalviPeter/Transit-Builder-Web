@@ -89,7 +89,9 @@ import { DIRT_SPEED, DIRT_STEP, HIGHWAY_STEP, MAIN_STEP, isDirt } from './roads'
 import { HIGHWAY_SPEED, HW_VEC, hwAt, isRamp, roadJumpOk, roadLinked, roadStep } from './highway';
 
 export { laneAt, nearestS, polyLane, type Lane };
-import { activeControl, lightState } from './traffic';
+import { activeControl, lightAxis, lightState } from './traffic';
+import { diagLinked, DIR8, roadCell } from './roadDiag';
+import { bendReach, mapNet } from './roadShape';
 import {
   CAR_GAP,
   CAR_LEN,
@@ -490,8 +492,8 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
     dist[c] = 0;
     push(c, 0);
   }
-  const relax = (c: number, k: number) => {
-    const d = dist[c] + stepCost(k);
+  const relax = (c: number, k: number, len = 1) => {
+    const d = dist[c] + Math.round(stepCost(k) * len);
     if (d >= dist[k]) return;
     dist[k] = d;
     prev[k] = c;
@@ -526,6 +528,12 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
         if (hw && !roadStep(map, x, z, nx, nz)) continue; // motorway: one-way, on / off at ramps
         relax(c, k);
       }
+      // Diagonal roads: corner to corner.
+      if (map.roadDiag?.size)
+        for (let d = 4; d < 8; d++) {
+          const nx = x + DIR8[d][0], nz = z + DIR8[d][1];
+          if (isRoad(nx, nz) && prev[nx * n + nz] !== -1 && diagLinked(map, x, z, nx, nz)) relax(c, nx * n + nz, Math.SQRT2);
+        }
     }
   }
   return null;
@@ -537,9 +545,10 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
  * The right lane along a cell route: offset by LANE to the right, corners
  * rounded with a quadratic curve (from the cell edge before to the cell edge
  * after; its control point is where the two offset lanes meet — so a right
- * turn is tight and a left turn wide). A U-turn swings round the cell.
+ * turn is tight and a left turn wide). A U-turn swings round the cell. Bends
+ * with a diagonal arm are arcs, `reach` cells long on both sides (roadShape.ts).
  */
-export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => boolean): Lane {
+export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => boolean, reach?: (x: number, z: number) => number): Lane {
   const xs: number[] = [];
   const zs: number[] = [];
   const push = (x: number, z: number) => {
@@ -549,7 +558,10 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
     zs.push(z);
   };
   // Unit steps (a route jumps over a bridge / tunnel: abutment → abutment).
-  const dir = (i: number): [number, number] => [Math.sign(path[i + 1][0] - path[i][0]), Math.sign(path[i + 1][1] - path[i][1])];
+  const dir = (i: number): [number, number] => {
+    const dx = Math.sign(path[i + 1][0] - path[i][0]), dz = Math.sign(path[i + 1][1] - path[i][1]);
+    return dx && dz ? [dx * Math.SQRT1_2, dz * Math.SQRT1_2] : [dx, dz];
+  };
   // Right of heading (dx, dz) is (−dz, dx).
   const right = ([dx, dz]: [number, number]): [number, number] => [-dz * LANE, dx * LANE];
   const quad = (ax: number, az: number, kx: number, kz: number, bx: number, bz: number) => {
@@ -586,7 +598,25 @@ export function buildLane(path: Cell[], roundabout?: (x: number, z: number) => b
         continue;
       }
       if (din[0] === dout[0] && din[1] === dout[1]) continue; // straight on
-      if (din[0] === -dout[0] && din[1] === -dout[1]) {
+      const cos = din[0] * dout[0] + din[1] * dout[1];
+      const slant = (v: [number, number]) => v[0] !== 0 && v[1] !== 0;
+      if (cos > -0.1 && (slant(din) || slant(dout))) {
+        const turn = Math.acos(cos), left = din[0] * dout[1] - din[1] * dout[0] < 0;
+        const T = reach?.(cx, cz) || 0.5, R = T / Math.tan(turn / 2);
+        // The arc's centre is square off its start; the lane runs LANE inside / outside it.
+        const q = left ? -1 : 1;
+        const sx = cx - din[0] * T, sz = cz - din[1] * T;
+        const ox = sx - din[1] * R * q, oz = sz + din[0] * R * q;
+        const N = Math.max(4, Math.ceil(turn / 0.1));
+        for (let k = 0; k <= N; k++) {
+          const a = (q * turn * k) / N, c = Math.cos(a), s = Math.sin(a);
+          // From the centre back to the lane: the start's left (right) hand, turned by a.
+          const lx = din[1] * q, lz = -din[0] * q, r = R - LANE * q;
+          push(ox + (lx * c - lz * s) * r, oz + (lx * s + lz * c) * r);
+        }
+        continue;
+      }
+      if (cos < -0.99) {
         // U-turn (dead end): swing round the far side of the cell.
         quad(cx + rin[0], cz + rin[1], cx + din[0] * 0.45, cz + din[1] * 0.45, cx + rout[0], cz + rout[1]);
         continue;
@@ -616,7 +646,7 @@ function speedZones(lane: Lane, map: TerrainMap): Array<[number, number, number]
     const [x, z] = laneAt(lane, s);
     // Up on a motorway bridge / in its tunnel: motorway speed (its abutment says).
     const span = inBoxes(lane.deck, x, z) ? interiorAt(map, Math.round(x), Math.round(z)) : null;
-    const f = span ? (hwAt(map, span.a[0], span.a[1]) >= 0 ? HIGHWAY_SPEED : 1) : factor(Math.round(x), Math.round(z));
+    const f = span ? (hwAt(map, span.a[0], span.a[1]) >= 0 ? HIGHWAY_SPEED : 1) : factor(...roadCell(map, x, z));
     if (Math.abs(f - cur) < 1e-6) continue;
     if (open >= 0) out.push([open, s, cur]);
     open = Math.abs(f - 1) < 1e-6 ? -1 : s;
@@ -1109,7 +1139,7 @@ export class TransportSim {
         const ds = t.v * dt;
         f.dist += ds;
         const p = dirtMap && (poses.get(t.id) ?? this.pose(t));
-        if (p && isDirt(dirtMap, Math.round(p.x), Math.round(p.z))) f.dirt += ds;
+        if (p && isDirt(dirtMap, ...roadCell(dirtMap, p.x, p.z))) f.dirt += ds;
       }
       if (t.blocked > (blockedBefore.get(t) ?? 0)) {
         f.held += dt;
@@ -1176,6 +1206,7 @@ export class TransportSim {
         if (!road(x, z) || hwAt(map, x, z) >= 0) continue;
         let k = 0;
         for (let d = 0; d < 4; d++) if (road(x + DX[d], z + DZ[d]) && roadLinked(map, x, z, x + DX[d], z + DZ[d])) k++;
+        for (let d = 4; d < 8; d++) if (diagLinked(map, x, z, x + DIR8[d][0], z + DIR8[d][1])) k++;
         if (roadLinkFrom(map, x, z)) k++; // the road over a bridge / through a tunnel
         if (k >= 3) j[x * n + z] = 1;
       }
@@ -1203,7 +1234,7 @@ export class TransportSim {
     const cellAt = (d: number) => {
       const [x, z] = laneAt(lane, d);
       if (inBoxes(lane.deck, x, z)) return -1; // up on a bridge: no junction below counts
-      const cx = Math.round(x), cz = Math.round(z);
+      const [cx, cz] = roadCell(map, x, z);
       return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
     };
     const isJ = (c: number) => c >= 0 && jm[c] === 1;
@@ -1322,7 +1353,7 @@ export class TransportSim {
     if (!lane || !map.ramps?.size) return false;
     const cell = (s: number) => {
       const [x, z] = laneAt(lane, s);
-      return [Math.round(x), Math.round(z)] as const;
+      return roadCell(map, x, z);
     };
     const [cx, cz] = cell(t.s);
     if (!isRamp(map, cx, cz)) return false;
@@ -1374,7 +1405,7 @@ export class TransportSim {
       return 'wait';
     };
     // Traffic lights: red / amber → wait at the line.
-    if (activeControl(map, jx, jz) === 'light' && lightState(this.clock, ax !== jx ? 'x' : 'z') !== 'green') {
+    if (activeControl(map, jx, jz) === 'light' && lightState(this.clock, lightAxis(jx - ax, jz - az)) !== 'green') {
       return atLine ? hold() : 'approach';
     }
     const sign = activeControl(map, ax, az);
@@ -1392,7 +1423,7 @@ export class TransportSim {
       const oc = (d: number) => {
         const [x, z] = laneAt(ol, d);
         if (inBoxes(ol.deck, x, z)) return -1;
-        const cx = Math.round(x), cz = Math.round(z);
+        const [cx, cz] = roadCell(map, x, z);
         return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
       };
       if (run.has(oc(o.s))) continue; // already in it: the reservation handles it
@@ -1451,7 +1482,7 @@ export class TransportSim {
       const cellAt = (d: number) => {
         const [x, z] = laneAt(lane, d);
         if (inBoxes(lane.deck, x, z)) return -1;
-        const cx = Math.round(x), cz = Math.round(z);
+        const [cx, cz] = roadCell(map, x, z);
         return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
       };
       const here = cellAt(t.s);
@@ -1468,7 +1499,7 @@ export class TransportSim {
             (h !== undefined && h !== t.id) ||
             sign === 'stop' ||
             sign === 'yield' ||
-            (activeControl(map, jx, jz) === 'light' && lightState(this.clock, ax !== jx ? 'x' : 'z') !== 'green');
+            (activeControl(map, jx, jz) === 'light' && lightState(this.clock, lightAxis(jx - ax, jz - az)) !== 'green');
           const toLine = Math.max(0, d - STOP_LINE - 0.05);
           cap = Math.min(cap, Math.sqrt((wait ? 0 : JUNCTION_SPEED ** 2) + 2 * DECEL * toLine));
           break;
@@ -1486,7 +1517,7 @@ export class TransportSim {
     for (let d = 0.05; d <= 0.8 && t.s + d <= lane.length; d += 0.05) {
       const [x, z] = laneAt(lane, t.s + d);
       if (inBoxes(lane.deck, x, z)) continue;
-      const cx = Math.round(x), cz = Math.round(z);
+      const [cx, cz] = roadCell(map, x, z);
       if (cx >= 0 && cz >= 0 && cx < n && cz < n && jm[cx * n + cz] === 1) return Math.max(0, d - STOP_LINE);
     }
     return 0;
@@ -1501,7 +1532,8 @@ export class TransportSim {
 
   /** The lane along a route (round any roundabouts on it). */
   private laneOf(path: Cell[], map: TerrainMap): Lane {
-    const lane = buildLane(path, (x, z) => activeControl(map, x, z) === 'roundabout');
+    const net = map.roadDiag?.size ? mapNet(map) : null;
+    const lane = buildLane(path, (x, z) => activeControl(map, x, z) === 'roundabout', net ? (x, z) => bendReach(net, x, z) : undefined);
     if (map.dirt?.size || map.highway?.size) {
       const zones = speedZones(lane, map);
       if (zones.length) {
@@ -2665,7 +2697,7 @@ export class TransportSim {
     const cellAt = (d: number) => {
       const [x, z] = laneAt(lane, d);
       if (inBoxes(lane.deck, x, z)) return -1; // over / under the tracks
-      const cx = Math.round(x), cz = Math.round(z);
+      const [cx, cz] = roadCell(map, x, z);
       return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
     };
     const here = cellAt(t.s);

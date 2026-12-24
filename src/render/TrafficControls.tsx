@@ -15,6 +15,9 @@ import {
   allControls,
   CellType,
   CONTROL_LABEL,
+  diagLinked,
+  DIR8,
+  lightAxis,
   lightState,
   signJunction,
   useTransport,
@@ -30,9 +33,6 @@ const POLE_H = 0.38;
 /** Where a pole stands: back from the junction edge, out at the roadside. */
 const BACK = 0.62;
 const SIDE = 0.45;
-
-const DX = [1, -1, 0, 0];
-const DZ = [0, 0, 1, -1];
 
 const POLE = new THREE.MeshStandardMaterial({ color: '#8d939a', roughness: 0.6, metalness: 0.3 });
 const HOUSING = new THREE.MeshStandardMaterial({ color: '#25272b', roughness: 0.7 });
@@ -79,9 +79,11 @@ const OFF = new THREE.Color('#2a2a2a');
 /** World position of a pole on the approach from arm cell (ax, az) into junction (jx, jz). */
 function polePlace(map: TerrainMap, cellSize: number, jx: number, jz: number, ax: number, az: number) {
   const half = (map.size - 1) / 2;
-  const hx = jx - ax, hz = jz - az; // heading into the junction
-  const gx = jx - hx * BACK + -hz * SIDE;
-  const gz = jz - hz * BACK + hx * SIDE;
+  const len = Math.hypot(jx - ax, jz - az);
+  const hx = (jx - ax) / len, hz = (jz - az) / len; // heading into the junction
+  const back = BACK + (len - 1) / 2;
+  const gx = jx - hx * back + -hz * SIDE;
+  const gz = jz - hz * back + hx * SIDE;
   const y = (groundAtGrid(map, gx, gz) + ROAD_TOP) * cellSize;
   // The face (+Z of the group) looks back at the oncoming traffic.
   const rotY = Math.atan2(-hx, -hz);
@@ -129,11 +131,11 @@ export function TrafficControls({ map, cellSize }: { map: TerrainMap; cellSize: 
     const road = (x: number, z: number) => x >= 0 && z >= 0 && x < map.size && z < map.size && map.cells[x][z] === CellType.Road;
     for (const [x, z, kind] of allControls(map)) {
       if (kind === 'light') {
-        for (let d = 0; d < 4; d++) {
-          const ax = x + DX[d], az = z + DZ[d];
-          if (!road(ax, az)) continue;
+        for (let d = 0; d < 8; d++) {
+          const ax = x + DIR8[d][0], az = z + DIR8[d][1];
+          if (!road(ax, az) || (d >= 4 && !diagLinked(map, x, z, ax, az))) continue;
           const p = polePlace(map, cellSize, x, z, ax, az);
-          out.push({ key: `l${x},${z},${d}`, ...p, node: 'signal', axis: d < 2 ? 'x' : 'z' });
+          out.push({ key: `l${x},${z},${d}`, ...p, node: 'signal', axis: lightAxis(DIR8[d][0], DIR8[d][1]) });
         }
       } else if (kind === 'roundabout') {
         const y = (groundAtGrid(map, x, z) + ROAD_TOP) * cellSize;

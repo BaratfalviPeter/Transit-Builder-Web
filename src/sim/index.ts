@@ -33,6 +33,8 @@ export * from './economy';
 export * from './selection';
 export * from './pipes';
 export * from './roads';
+export * from './roadDiag';
+export * from './roadShape';
 export * from './highway';
 export {
   OIL_DEPOT_PRICE,

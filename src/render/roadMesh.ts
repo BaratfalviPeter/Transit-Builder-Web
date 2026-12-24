@@ -23,6 +23,10 @@ import {
   hasRailAt,
   HW_VEC,
   hwAt,
+  bitCount,
+  DIR8,
+  mapNet,
+  routeNet,
   isDirt,
   isRamp,
   rightOf,
@@ -33,16 +37,17 @@ import {
   type HwDir,
   type TerrainMap,
 } from '../sim';
+import { curvedCell, holoLine, isCurved, type EndMark } from './roadCurve';
 import { CELL_STYLE } from './terrainStyle';
 
 const FLAT_TOP = CELL_STYLE[CellType.Empty].scaleY;
 /** Half width of the asphalt (a truck's outer side runs at ~0.31). */
 export const ROAD_HALF = 0.4;
 /** Radius of the round junction corners. */
-const FILLET = 0.24;
-const DIRT_HALF = 0.36;
+export const FILLET = 0.24;
+export const DIRT_HALF = 0.36;
 /** Heights above the ground. */
-const Y_GROUND = 0.014, Y_TOP = 0.024, Y_MARK = 0.03, Y_WALK = 0.042;
+export const Y_GROUND = 0.014, Y_TOP = 0.024, Y_MARK = 0.03, Y_WALK = 0.042;
 /** Roads this near to the city centre have pavements, lamps and zebra crossings. */
 const TOWN = 4;
 
@@ -51,14 +56,14 @@ export const ROAD_COLORS = {
   dirt: '#94734d', verge: '#7f7440', rut: '#765838', tuft: '#74793a', line: '#efeada', stop: '#f4f0e2',
   steel: '#aeb4ba', post: '#efece2', red: '#c8402f', dark: '#3a3e45', lamp: '#ffe2a0',
 };
-type ColorName = keyof typeof ROAD_COLORS;
+export type ColorName = keyof typeof ROAD_COLORS;
 const RGB = Object.fromEntries(
   Object.entries(ROAD_COLORS).map(([k, v]) => [k, new THREE.Color(v).toArray()]),
 ) as Record<ColorName, [number, number, number]>;
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 /** Cell-local (u, v in −0.5…0.5) + height above the ground → world. */
-type Drape = (u: number, v: number, y: number) => V3;
+export type Drape = (u: number, v: number, y: number) => V3;
 
 export class Sheet {
   readonly pos: number[] = [];
@@ -115,7 +120,7 @@ export interface RoadSheets {
 const newSheets = (): RoadSheets => ({ ground: new Sheet(), top: new Sheet(), marks: new Sheet(), props: new Sheet() });
 
 /** A painted strip along the polyline `pts` (cell-local), half width `hw`. */
-function strip(out: Sheet, D: Drape, pts: ReadonlyArray<readonly [number, number]>, hw: number, y: number, color: ColorName): void {
+export function strip(out: Sheet, D: Drape, pts: ReadonlyArray<readonly [number, number]>, hw: number, y: number, color: ColorName): void {
   for (let i = 1; i < pts.length; i++) {
     const [u0, v0] = pts[i - 1], [u1, v1] = pts[i];
     const l = Math.hypot(u1 - u0, v1 - v0);
@@ -130,7 +135,7 @@ const hash = (a: number, b: number) => {
   return s - Math.floor(s);
 };
 /** Smooth noise (−1…1) along a road's edge; the same for both cells at their shared edge. */
-function wobble(x: number, z: number): number {
+export function wobble(x: number, z: number): number {
   const f = 3.3, a = x * f, b = z * f;
   const i = Math.floor(a), j = Math.floor(b), p = a - i, q = b - j;
   const m = (hash(i, j) * (1 - p) + hash(i + 1, j) * p) * (1 - q) + (hash(i, j + 1) * (1 - p) + hash(i + 1, j + 1) * p) * q;
@@ -138,7 +143,7 @@ function wobble(x: number, z: number): number {
 }
 
 /** How far a fillet beginning at the next cell widens the road, `d` from the shared edge. */
-const flare = (d: number, on: boolean): number => {
+export const flare = (d: number, on: boolean): number => {
   const k = ROAD_HALF + FILLET - 0.5; // its length in this cell
   if (!on || d >= k) return 0;
   return FILLET - Math.sqrt(Math.max(0, FILLET * FILLET - (k - d) * (k - d)));
@@ -293,7 +298,7 @@ function surface(S: RoadSheets, D: Drape, c: CellShape, color: ColorName): Array
 }
 
 /** The kerb of a pavement: a pale stone edge standing on the asphalt's side. */
-function curb(out: Sheet, D: Drape, a: [number, number], b: [number, number], oa: [number, number], ob: [number, number]): void {
+export function curb(out: Sheet, D: Drape, a: [number, number], b: [number, number], oa: [number, number], ob: [number, number]): void {
   out.quad(D(a[0], a[1], Y_TOP - 0.01), D(b[0], b[1], Y_TOP - 0.01), D(b[0], b[1], Y_WALK), D(a[0], a[1], Y_WALK), 'curb');
   const to = (p: [number, number], q: [number, number]): [number, number] => {
     const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
@@ -324,6 +329,18 @@ function linked(map: TerrainMap, x: number, z: number, d: number): boolean {
   return (map.cells[x + dx][z + dz] === CellType.Road && roadLinked(map, x, z, x + dx, z + dz)) || roadLinkDir(map, x, z, dx, dz);
 }
 
+/** As `drapeOf`, for shapes that reach past the cell: every point on the ground it is over. */
+function drapeOver(map: TerrainMap, x: number, z: number, cellSize: number): Drape {
+  const near = new Map<number, Drape>();
+  return (u, v, y) => {
+    const a = Math.min(map.size - 1, Math.max(0, x + Math.round(u))), b = Math.min(map.size - 1, Math.max(0, z + Math.round(v)));
+    const k = a * map.size + b;
+    let d = near.get(k);
+    if (!d) near.set(k, (d = drapeOf(map, a, b, cellSize)));
+    return d(u - (a - x), v - (b - z), y);
+  };
+}
+
 function drapeOf(map: TerrainMap, x: number, z: number, cellSize: number, level?: number): Drape {
   const half = (map.size - 1) / 2;
   const [h00, h10, h11, h01] = level === undefined ? cellCornerHeights(map, x, z) : [level, level, level, level];
@@ -345,7 +362,7 @@ function townCells(map: TerrainMap): Uint8Array {
   return out;
 }
 
-const DASH_HW = 0.015;
+export const DASH_HW = 0.015;
 
 /** Build the whole network. */
 export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
@@ -365,7 +382,8 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
     }
   const bit = (x: number, z: number, d: number) => inMap(map, x, z) && (links[x * n + z] & (1 << d)) !== 0;
   const COUNT = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
-  const fanout = (x: number, z: number) => (inMap(map, x, z) ? COUNT[links[x * n + z]] : 0);
+  const net = map.roadDiag?.size ? mapNet(map) : null;
+  const fanout = (x: number, z: number) => (!inMap(map, x, z) ? 0 : net && hwAt(map, x, z) < 0 ? bitCount(net.dirs(x, z)) : COUNT[links[x * n + z]]);
 
   for (const k of roads) {
     const x = Math.floor(k / n), z = k % n;
@@ -394,6 +412,19 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
         return arms[d] && !arms[e] && bit(x + ax, z + az, e) && fanout(x + ax, z + az) >= 3;
       },
     };
+    if (net && isCurved(net, x, z)) {
+      const own = control === 'yield' || control === 'stop' ? control : null;
+      const sign = own ? signJunction(map, x, z) : null;
+      const end = (d: number): EndMark | null => {
+        const jx = x + DIR8[d][0], jz = z + DIR8[d][1];
+        if (map.cells[jx]?.[jz] !== CellType.Road || fanout(jx, jz) < 3 || cutAt(map, jx, jz)) return null;
+        const light = activeControl(map, jx, jz) === 'light';
+        return { zebra: c.town && !stationAt(map, jx, jz), bar: sign && sign[0] === jx && sign[1] === jz ? own : light ? 'stop' : null };
+      };
+      const drop = (dx: number, dz: number) => map.cells[x + dx]?.[z + dz] === CellType.Water;
+      curvedCell(S, drapeOver(map, x, z, cellSize), { net, x, z, dirt, town: c.town, bare: rail || !!c.full, roundabout, solid, end, drop }, dirt ? 'dirt' : c.town ? 'town' : 'asphalt', cellSize);
+      continue;
+    }
     const lines = surface(S, D, c, dirt ? 'dirt' : c.town ? 'town' : 'asphalt');
     const straight = count === 2 && ((arms[0] && arms[2]) || (arms[1] && arms[3]));
     const alongX = arms[0] && arms[2] ? true : arms[1] && arms[3] ? false : arms[0] || arms[2];
@@ -487,6 +518,41 @@ function paint(M: Sheet, map: TerrainMap, D: Drape, c: CellShape, count: number,
   }
 }
 
+/** A guard rail along `pts` (cell-local). */
+export function guard(B: Sheet, D: Drape, cs: number, pts: Array<[number, number]>): void {
+  for (let i = 1; i < pts.length; i++) {
+    const a = D(pts[i - 1][0], pts[i - 1][1], 0.075), b = D(pts[i][0], pts[i][1], 0.075);
+    // The beam (a double-sided band, a hand high) …
+    const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+    const nx = (-(b[2] - a[2]) / l) * 0.009 * cs, nz = ((b[0] - a[0]) / l) * 0.009 * cs, h = 0.045 * cs;
+    const at = (p: V3, s: number, y: number): V3 => [p[0] + nx * s, p[1] + y, p[2] + nz * s];
+    B.quad(at(a, 1, h), at(b, 1, h), at(b, -1, h), at(a, -1, h), 'steel');
+    for (const s of [1, -1]) {
+      const q: V3[] = [at(a, s, 0), at(b, s, 0), at(b, s, h), at(a, s, h)];
+      if (s > 0) q.reverse();
+      B.tri(q[0], q[1], q[2], 'steel');
+      B.tri(q[0], q[2], q[3], 'steel');
+    }
+  }
+  // … on posts.
+  const step = Math.max(1, Math.round(pts.length / 3));
+  for (let i = 0; i < pts.length - 1; i += step) B.box(D(pts[i][0], pts[i][1], 0), [1, 0], 0.012 * cs, 0.012 * cs, 0.115 * cs, 'dark');
+}
+/** A marker post at the roadside. */
+export function markerPost(B: Sheet, p: V3, cs: number): void {
+  B.box(p, [1, 0], 0.011 * cs, 0.011 * cs, 0.09 * cs, 'post');
+  B.box([p[0], p[1] + 0.06 * cs, p[2]], [1, 0], 0.0125 * cs, 0.0125 * cs, 0.016 * cs, 'red');
+}
+/** A street lamp at `base`, its arm reaching over the road (`inw`). */
+export function lampPost(B: Sheet, base: V3, inw: [number, number], cs: number): void {
+  B.box(base, [1, 0], 0.016 * cs, 0.016 * cs, 0.05 * cs, 'dark');
+  B.box(base, [1, 0], 0.008 * cs, 0.008 * cs, 0.52 * cs, 'dark');
+  const mid = (l: number, y: number): V3 => [base[0] + inw[0] * l * cs, base[1] + y * cs, base[2] + inw[1] * l * cs];
+  B.box(mid(0.07, 0.51), inw, 0.08 * cs, 0.006 * cs, 0.012 * cs, 'dark');
+  B.box(mid(0.14, 0.488), inw, 0.034 * cs, 0.018 * cs, 0.022 * cs, 'dark');
+  B.box(mid(0.14, 0.482), inw, 0.028 * cs, 0.013 * cs, 0.007 * cs, 'lamp');
+}
+
 /** Lamps by the city, marker posts in the country, guard rails above water / a drop. */
 function furniture(B: Sheet, map: TerrainMap, D: Drape, c: CellShape, straight: boolean, alongX: boolean, cs: number): void {
   const { arms, x, z } = c;
@@ -501,25 +567,7 @@ function furniture(B: Sheet, map: TerrainMap, D: Drape, c: CellShape, straight: 
     if (t !== CellType.Empty && t !== CellType.Hill && t !== CellType.Forest) return false;
     return Math.min(...cellCornerHeights(map, x + dx, z + dz)) < low - 0.3;
   };
-  const rail = (pts: Array<[number, number]>) => {
-    for (let i = 1; i < pts.length; i++) {
-      const a = D(pts[i - 1][0], pts[i - 1][1], 0.075), b = D(pts[i][0], pts[i][1], 0.075);
-      // The beam (a double-sided band, a hand high) …
-      const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
-      const nx = (-(b[2] - a[2]) / l) * 0.009 * cs, nz = ((b[0] - a[0]) / l) * 0.009 * cs, h = 0.045 * cs;
-      const at = (p: V3, s: number, y: number): V3 => [p[0] + nx * s, p[1] + y, p[2] + nz * s];
-      B.quad(at(a, 1, h), at(b, 1, h), at(b, -1, h), at(a, -1, h), 'steel');
-      for (const s of [1, -1]) {
-        const q: V3[] = [at(a, s, 0), at(b, s, 0), at(b, s, h), at(a, s, h)];
-        if (s > 0) q.reverse();
-        B.tri(q[0], q[1], q[2], 'steel');
-        B.tri(q[0], q[2], q[3], 'steel');
-      }
-    }
-    // … on posts.
-    const step = Math.max(1, Math.round(pts.length / 3));
-    for (let i = 0; i < pts.length - 1; i += step) B.box(D(pts[i][0], pts[i][1], 0), [1, 0], 0.012 * cs, 0.012 * cs, 0.115 * cs, 'dark');
-  };
+  const rail = (pts: Array<[number, number]>) => guard(B, D, cs, pts);
   if (!straight) {
     const turn = arms.filter(Boolean).length === 2;
     if (turn && !c.town && DIRS.some((d) => !arms[d] && drop(d))) rail(bendArc(arms, 0.455, 0, Math.PI / 2, 8));
@@ -534,18 +582,9 @@ function furniture(B: Sheet, map: TerrainMap, D: Drape, c: CellShape, straight: 
     }
     if (!c.town) {
       if (along % 2) continue;
-      const p = D(...P(0, side * 0.46), 0);
-      B.box(p, [1, 0], 0.011 * cs, 0.011 * cs, 0.09 * cs, 'post');
-      B.box([p[0], p[1] + 0.06 * cs, p[2]], [1, 0], 0.0125 * cs, 0.0125 * cs, 0.016 * cs, 'red');
+      markerPost(B, D(...P(0, side * 0.46), 0), cs);
     } else if (((along % 4) + 4) % 4 === (side > 0 ? 0 : 2)) {
-      const base = D(...P(0, side * 0.456), Y_WALK);
-      const inw: [number, number] = alongX ? [0, -side] : [-side, 0];
-      B.box(base, [1, 0], 0.016 * cs, 0.016 * cs, 0.05 * cs, 'dark');
-      B.box(base, [1, 0], 0.008 * cs, 0.008 * cs, 0.52 * cs, 'dark');
-      const mid = (l: number, y: number): V3 => [base[0] + inw[0] * l * cs, base[1] + y * cs, base[2] + inw[1] * l * cs];
-      B.box(mid(0.07, 0.51), inw, 0.08 * cs, 0.006 * cs, 0.012 * cs, 'dark');
-      B.box(mid(0.14, 0.488), inw, 0.034 * cs, 0.018 * cs, 0.022 * cs, 'dark');
-      B.box(mid(0.14, 0.482), inw, 0.028 * cs, 0.013 * cs, 0.007 * cs, 'lamp');
+      lampPost(B, D(...P(0, side * 0.456), Y_WALK), alongX ? [0, -side] : [-side, 0], cs);
     }
   }
 }
@@ -625,8 +664,16 @@ export function buildRoadHologram(
     for (const c of cells) for (const [dx, dz] of HW_VEC) if (links.has(key(c.x + dx, c.z + dz))) join(c, { x: c.x + dx, z: c.z + dz });
   } else for (let i = 1; i < cells.length; i++) join(cells[i - 1], cells[i]);
   const bit = (x: number, z: number, d: number) => ((links.get(key(x, z)) ?? 0) & (1 << d)) !== 0;
+  const net = block ? null : routeNet(map, cells);
   for (const k of links.keys()) {
     const x = Math.floor(k / n), z = k % n;
+    if (net && isCurved(net, x, z)) {
+      const over = drapeOver(map, x, z, cellSize);
+      const D: Drape = (u, v, y) => over(u, v, y + 0.06);
+      curvedCell(S, D, { net, x, z, dirt: false, town: false, bare: true, roundabout: false, solid: () => false, end: () => null, drop: () => false }, 'line', cellSize);
+      if (bitCount(net.dirs(x, z)) <= 2) strip(line, D, holoLine(net, x, z), 0.05, 0.04, 'line');
+      continue;
+    }
     const base = drapeOf(map, x, z, cellSize, levelAt(x, z));
     const D: Drape = (u, v, y) => base(u, v, y + 0.06);
     const arms = DIRS.map((d) => bit(x, z, d)) as unknown as CellShape['arms'];

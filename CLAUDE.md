@@ -166,6 +166,15 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   folytatódik (`continueRoad`). Piros tervnél konkrét ok (`roadObstacle`). Autópálya: `free` tervező, a `highwayPlan` ellenőriz.
   VISSZAVONÁS: Ctrl / Cmd + Z (`GameCanvas` `undoStack`, `TerrainStore.restore`): az utolsó utak / sínek, teljes visszatérítéssel, 1 percig, ha
   azóta más nem épült. Teszt: scratchpad `t/plan.ts` (234 terv valódi térképen: mind elérhető, a megépítettek járhatók; ~12 ms), `t/mesh.ts`.
+- ÍVES / ÁTLÓS UTAK (2026-12, 1. rész; a felhasználó jóváhagyta: „Mehet az íves út”): az út 45°-ban is mehet, a 45°-os törés széles ív. Az
+  oldalszomszéd útcellák maguktól kapcsolódnak, az ÁTLÓS kapcsolat csak akkor él, ha benne van a `map.roadDiag`-ban (`diagKey`; mentve tömbként).
+  A kapcsolat két oldalcellája `CellType.Verge` (fű, de nem építhető be) → két út között mindig ≥ 90° van. `sim/roadDiag.ts` (kapcsolat, `roadCell`:
+  pont → útcella; kamion helyéhez EZT használd, ne `Math.round`-ot), `sim/roadShape.ts` (`bendReach`: az ív érintőhossza — a rajz ÉS a `buildLane` is
+  ebből számol; `tidyDiag`: a `commit` hívja, kidobja az érvénytelen kapcsolatot és rendben tartja a Verge-et). Rajz: `render/roadCurve.ts` (`curvedCell`),
+  a `roadMesh.ts` ezt hívja az íves cellákra. Tervező: `PathOptions.diag`; Q: íves / derékszögű (`PathPlan.toggleSquare`), Shift: 8 irány. Ár: + `DIAG_PRICE` / átlós
+  lépés. KORLÁTOK: átlós szakasz csak sík terepen; sín, autópálya, felhajtó, hídfő nem lehet rajta (a sín csak egyenes utat keresztez). Teszt (scratchpad
+  `t/`): `diag.ts` (6 kamionhálózat, lámpával, körforgalommal is: ütközés / ugrás 0), `fuzz.ts` (véletlen építés + bontás valódi térképen: 0 hiba),
+  `plan.ts` (234 terv, átlag ~22 ms), `yard.ts` (a rakodók viselkedése változatlan).
 - ÚTTÍPUSOK (`src/sim/roads.ts`, 2026-11): FÖLDÚT (eszköz `dirtroad`, E, $4 / cella, fenntartás 0,3) és FŐÚT
   (`road`, 1, $10, fenntartás 1). Mindkettő `CellType.Road`; a földút-cellák a `map.dirt` halmazban (mentve tömbként;
   régi mentés: minden főút). FELÚJÍTÁS: főutat húzva a földútra `UPGRADE_PRICE` ($6) / cella (`dirtOnPath`,
@@ -630,7 +639,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   az erőmű nem vesz át olajat; a teli rakományra várakozó kamion holtpontjának javítása (`FULL_LOAD_YIELD`).
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
 - Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Mergelve (#122): FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
-- Nyitott PR: ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
+- Mergelve (#123): ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
+- Nyitott PR: ÍVES / ÁTLÓS UTAK (az új útrendszer 1. része).
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -654,6 +664,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) szebb csomópontok (ferde becsatlakozás, Y, nagy, több cellás
+  körforgalom); 3) autópálya ívekkel, hosszú felhajtóval, rendes csomóponttal.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).
 - Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
   új árulánc (farm → malom → élelmiszergyár → város), az ipari épületek szintenként (1–5) láthatóan bővüljenek a saját telkükön (a rakodó külön marad, mert a játékos választja az oldalát és a számát).

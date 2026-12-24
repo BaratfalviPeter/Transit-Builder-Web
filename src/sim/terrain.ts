@@ -21,6 +21,8 @@ export enum CellType {
   Forest = 'Forest',
   /** Player-built road. Buildable on Empty ground or on top of a Hill. */
   Road = 'Road',
+  /** The ground beside a diagonal road (it cuts this cell's corner): grass, nothing can be built on it (roadDiag.ts). */
+  Verge = 'Verge',
   /** Player-built rail. Same build rules as Road (Empty or Hill slope). */
   Rail = 'Rail',
   /**
@@ -369,6 +371,8 @@ export interface TerrainMap {
   readonly highway?: ReadonlyMap<number, import('./highway').HwDir>;
   /** Motorway ramps (road cells on a carriageway's outer side; see highway.ts). */
   readonly ramps?: ReadonlySet<number>;
+  /** Diagonal road links, corner to corner (roadDiag.ts `diagKey`). */
+  readonly roadDiag?: ReadonlySet<number>;
   /** Dirt road cells (x·size + z; see roads.ts); every other Road cell is a main road. */
   readonly dirt?: ReadonlySet<number>;
   /** Oil pipeline cells (x·size + z; see pipes.ts): under water / underground, over any cell. */

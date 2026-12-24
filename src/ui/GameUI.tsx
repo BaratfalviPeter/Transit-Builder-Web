@@ -131,8 +131,8 @@ const HINT: Record<ToolId, string> = {
   raise: 'Emelés — húzd végig a cellákon (piros), majd Építés',
   lower: 'Süllyesztés — húzd végig a cellákon (piros), majd Építés',
   bulldoze: 'Bontás — út, sín, megálló, tábla, fa; húzva is',
-  road: 'Főút (aszfalt) — húzd az egeret a célig: kikerüli az akadályokat, a víz fölé hidat, az autópálya alá aluljárót épít, a fákat kivágja · vagy kattintgatva, darabonként · Shift: egyenesen · földútra húzva felújítja · Ctrl+Z: visszavonás · Esc: mégse',
-  dirtroad: `Földút — olcsó, kis fenntartású, de a kamionok ${Math.round(DIRT_SPEED * 100)}%-os sebességgel mennek rajta és jobban kopnak (drágább üzemeltetés) · Főúttal (1) ráhúzva felújítható · húzd az egeret, vagy kattintgass · Shift: egyenesen · Ctrl+Z: visszavonás · Esc: mégse`,
+  road: 'Főút (aszfalt) — húzd az egeret a célig: átlósan és ívben is megy, kikerüli az akadályokat, a víz fölé hidat, az autópálya alá aluljárót épít, a fákat kivágja · vagy kattintgatva, darabonként · Q: íves / derékszögű · Shift: egyenesen · földútra húzva felújítja · Ctrl+Z: visszavonás · Esc: mégse',
+  dirtroad: `Földút — olcsó, kis fenntartású, de a kamionok ${Math.round(DIRT_SPEED * 100)}%-os sebességgel mennek rajta és jobban kopnak (drágább üzemeltetés) · Főúttal (1) ráhúzva felújítható · húzd az egeret, vagy kattintgass · Q: íves / derékszögű · Shift: egyenesen · Ctrl+Z: visszavonás · Esc: mégse`,
   highway: 'Autópálya — húzd végig (egyenesek és derékszögű kanyarok): a húzott sor a menetirány, mellette balra a másik irány · víz / völgy fölött magától híd, hegyen át alagút · a végein útvég, oda köss utat · keresztezni aluljáróval lehet · Esc: mégse',
   ramp: 'Felhajtó — az autópálya mellé, a külső oldalára (egyenes szakasz mellé): innen lehet rá- és lehajtani; köss hozzá utat · a másik irányhoz a túloldalra is kell egy',
   rail: 'Sín — a legrövidebb sín a kurzorig (bármilyen hosszú), oldalra húzva kanyarodik · Shift: csak egyenesen · kattintás: lerakja és folytatod · Esc: vége · végállomáson hurok kell',
@@ -451,7 +451,7 @@ export function GameUI() {
                 ))}
                 <div className="ui-help__row">
                   <kbd>Q</kbd>
-                  <span>Raktár forgatása</span>
+                  <span>Raktár forgatása · út: íves / derékszögű</span>
                 </div>
                 <div className="ui-help__row">
                   <kbd>Esc</kbd>

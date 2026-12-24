@@ -555,6 +555,8 @@ function Scene() {
     if (trackOf(activeTool) === null) return;
     const set = (e: KeyboardEvent) => {
       if (e.key === 'Shift') pathPlan.setStraight(terrain.getMap(), e.type === 'keydown');
+      // Q: right-angled roads, or curves and diagonals too.
+      if (e.code === 'KeyQ' && e.type === 'keydown' && !e.repeat && roadKindOf(activeTool) && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? '')) pathPlan.toggleSquare(terrain.getMap());
     };
     const off = () => pathPlan.setStraight(terrain.getMap(), false);
     window.addEventListener('keydown', set);

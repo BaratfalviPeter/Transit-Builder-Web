@@ -15,6 +15,7 @@
 
 import { CellType, canBuildRoadAt, type TerrainMap } from './terrain';
 import { hasRailAt } from './railNet';
+import { hasDiagAt } from './roadDiag';
 import { trackStepOk } from './pathfind';
 import { yardFront } from './stations';
 import { interiorAt, interiorOf, MAX_TUNNEL, type PlannedSpan, structurePrice, structureProblem, type StructureKind } from './structures';
@@ -209,7 +210,7 @@ function cellProblem(map: TerrainMap, x: number, z: number, d: HwDir, plan: Read
   }
   if (map.cells[x][z] === CellType.Road) {
     // An ordinary road cell only if it just joins (an end cap): nothing else hangs on it.
-    if (isRamp(map, x, z) || hasCrossing(map, x, z)) return 'Útba ütközik — keresztezni aluljáróval lehet';
+    if (isRamp(map, x, z) || hasCrossing(map, x, z) || hasDiagAt(map, x, z)) return 'Útba ütközik — keresztezni aluljáróval lehet';
     for (const [vx, vz] of HW_VEC) {
       const nx = x + vx, nz = z + vz;
       if (!roadLinked(map, x, z, nx, nz) || plan.has(nx * map.size + nz) || hwAt(map, nx, nz) >= 0) continue;
@@ -342,6 +343,7 @@ export function rampProblem(map: TerrainMap, x: number, z: number): string | nul
   if (x < 0 || z < 0 || x >= map.size || z >= map.size) return 'Ide nem tehető';
   if (hwAt(map, x, z) >= 0) return 'Az autópálya mellé, a külső oldalára tedd';
   if (isRamp(map, x, z)) return 'Itt már van felhajtó';
+  if (hasDiagAt(map, x, z)) return 'Átlós útra nem tehető';
   const cur = map.cells[x][z];
   if (cur !== CellType.Road && !canBuildRoadAt(map, x, z, true)) return 'Akadály — ide nem építhető';
   let found = 0;

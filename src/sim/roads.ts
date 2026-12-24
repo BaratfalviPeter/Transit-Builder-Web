@@ -15,12 +15,15 @@ import { CellType, type TerrainMap } from './terrain';
 import type { ToolId } from './tools';
 import type { PathPlanSnapshot } from './PathPlan';
 import { structurePrice } from './structures';
+import { newDiags } from './roadShape';
 import { HIGHWAY_PRICE, highwayPlan, spansPrice } from './highway';
 
 export type RoadKind = 'dirt' | 'main';
 
 /** Build price per cell ($). */
 export const ROAD_PRICE: Record<RoadKind, number> = { dirt: 4, main: 10 };
+/** A diagonal step on top ($): it is longer than a straight one. */
+export const DIAG_PRICE: Record<RoadKind, number> = { dirt: 2, main: 4 };
 /** Felling the trees of a forest cell for a road ($). */
 export const CLEAR_PRICE = 6;
 /** Rail per cell ($; the rail tool's price). */
@@ -72,6 +75,7 @@ export function planCost(map: TerrainMap, p: PathPlanSnapshot, kind: RoadKind | 
     return h.newCells * HIGHWAY_PRICE + h.caps.length * ROAD_PRICE.main + spansPrice(h) + forestOnPath(map, [...h.cells, ...h.caps]) * CLEAR_PRICE;
   }
   return (
+    newDiags(map, p.previewPath).length * DIAG_PRICE[kind] +
     roadPlanCost(map, p.previewPath, p.newCells, kind) +
     forestOnPath(map, p.previewPath) * CLEAR_PRICE +
     p.spans.reduce((s, sp) => s + structurePrice(sp.kind, sp.a, sp.b), 0)

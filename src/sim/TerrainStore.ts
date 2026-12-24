@@ -13,6 +13,8 @@ import { rampProblem, type HighwayPlan } from './highway';
 import type { RoadKind } from './roads';
 import { DEPOT_SIZE, depotCells, depotProblem, depotTracks, type DepotRot } from './depot';
 import { MAX_REFINERY_UNITS, OIL_START_BAYS, OIL_START_TRACKS, isOilLot, oilCells, oilDepotProblem, oilGrown, oilStub, oilTrackColumn, oilTracks, oilUpgradeProblem } from './oilDepot';
+import { diagCells } from './roadDiag';
+import { diagOk, newDiags, tidyDiag } from './roadShape';
 import { pipeCellOk } from './pipes';
 import { cellIndex, controlProblem, type ControlKind } from './traffic';
 import { nextSignalMode, signalIndexNear, signalSpot } from './signals';
@@ -159,6 +161,15 @@ export class TerrainStore {
     if ((cells && placed > 0) || dirtChanged) {
       if (cells) this.roadCount += placed;
       this.commit({ ...(cells && placed > 0 ? { cells } : {}), ...(dirtChanged ? { dirt } : {}) }, true);
+      this.emit();
+    }
+    // Its diagonal steps: links between the cells, now that they are road.
+    const diag = newDiags(this.map, path).filter((k) => {
+      const [a, b] = diagCells(this.map.size, k);
+      return this.map.cells[a[0]][a[1]] === CellType.Road && this.map.cells[b[0]][b[1]] === CellType.Road && diagOk(this.map, ...a, ...b);
+    });
+    if (diag.length) {
+      this.commit({ roadDiag: new Set([...(this.map.roadDiag ?? []), ...diag]) }, true);
       this.emit();
     }
     // The spans the route crossed end to end: the road goes on them.
@@ -807,6 +818,7 @@ export class TerrainStore {
       t !== CellType.IndustryLot && // big-industry (6×6) footprint
       t !== CellType.Station &&
       t !== CellType.Road &&
+      t !== CellType.Verge && // beside a diagonal road
       t !== CellType.Rail
     );
   }
@@ -963,18 +975,20 @@ export class TerrainStore {
       dirt?: ReadonlySet<number>;
       highway?: TerrainMap['highway'];
       ramps?: ReadonlySet<number>;
+      roadDiag?: ReadonlySet<number>;
       railNet?: RailNet;
       stations?: TerrainMap['stations'];
       structures?: TerrainMap['structures'];
     },
     typeChanged: boolean,
   ): void {
-    this.map = {
+    const next: TerrainMap = {
       ...this.map,
       ...partial,
       version: this.map.version + 1,
       cellsVersion: this.map.cellsVersion + (typeChanged ? 1 : 0),
     };
+    this.map = typeChanged ? tidyDiag(next) : next;
   }
 
   private countType(type: CellType): number {

@@ -82,6 +82,10 @@ export function canStartRoute(map: TerrainMap, p: GridPoint, type: TrackType): b
 /** How far from the drawn line a road may run at no extra cost (cells), and the cost beyond. */
 const TRAIL_NEAR = 2;
 const TRAIL_COST = 0.4;
+/** … with diagonals (they save more by cutting across), and only once the way drawn bends this far off a straight line (share of its length + cells). */
+const TRAIL_COST_DIAG = 1;
+const TRAIL_BEND = 0.12;
+const TRAIL_BEND_MIN = 2.5;
 /** The cursor on something no road can be on: the route goes to a free cell this near instead. */
 const GOAL_NEAR = 2;
 
@@ -89,6 +93,7 @@ const GOAL_NEAR = 2;
 function roadObstacle(map: TerrainMap, c: GridCell): string {
   const t = map.cells[c.x]?.[c.z];
   if (t === undefined) return 'A térkép szélén túl';
+  if (t === CellType.Verge) return 'Átlós út széle — magára az útra kösd rá';
   if (t === CellType.Water) return 'Víz — húzd egyenesen a túlsó partig, és híd lesz belőle';
   if (map.highway?.has(c.x * map.size + c.z)) return 'Autópálya — húzd egyenesen a túloldalára: aluljáró lesz (vagy tegyél mellé felhajtót)';
   if (t === CellType.Rail) return 'Sín — csak egyenes szakaszon, merőlegesen lehet átmenni rajta';
@@ -111,6 +116,8 @@ export interface PathPlanSnapshot {
   blocked: boolean;
   /** Bridges / underpasses a road plan builds on the way. */
   spans: PlannedSpan[];
+  /** Roads: right angles only (Q), no diagonals and curves. */
+  square: boolean;
   /** Why a road plan is blocked (Hungarian). */
   why: string | null;
   /** Cost units: new road cells, or rail length in cells. */
@@ -128,6 +135,7 @@ const IDLE: PathPlanSnapshot = {
   type: CellType.Road,
   blocked: false,
   spans: [],
+  square: false,
   why: null,
   newCells: 0,
 };
@@ -140,11 +148,14 @@ export class PathPlan {
   private goalPt: GridPoint | null = null;
   /** Shift held: straight on only. */
   private straight = false;
+  /** Right angles only, no diagonal roads (Q). */
+  private square = false;
   /** Drawing a motorway: its own rules check the route (highway.ts). */
   private free = false;
   /** Road drawing: the cells near the cursor's way so far, and where it is now. */
   private near = new Set<number>();
   private pen: GridCell | null = null;
+  private way: GridCell[] = [];
 
   getSnapshot(): PathPlanSnapshot {
     return this.snap;
@@ -154,6 +165,7 @@ export class PathPlan {
   begin(map: TerrainMap, start: GridPoint, type: TrackType, free = false): void {
     this.free = free;
     this.near.clear();
+    this.way = [];
     this.pen = null;
     const cell = { x: Math.round(start.x), z: Math.round(start.z) };
     this.snap = {
@@ -191,22 +203,30 @@ export class PathPlan {
   }
 
   /** The road from `start` to `goal` (see the top). */
-  private planRoad(map: TerrainMap, start: GridCell, goal: GridCell): Pick<PathPlanSnapshot, 'previewPath' | 'blocked' | 'spans' | 'why' | 'newCells'> {
+  private planRoad(map: TerrainMap, start: GridCell, goal: GridCell): Pick<PathPlanSnapshot, 'previewPath' | 'blocked' | 'spans' | 'square' | 'why' | 'newCells'> {
     const n = map.size;
     const usable = (c: GridCell) => c.x >= 0 && c.z >= 0 && c.x < n && c.z < n && (this.free || (isTrackPassable(map, c.x, c.z, CellType.Road) && !map.highway?.has(c.x * n + c.z)));
     let to = goal;
-    let axis: 'x' | 'z' | undefined;
+    const diag = !this.free && !this.square;
+    let axis: 'x' | 'z' | 'p' | 'n' | undefined;
     if (this.straight) {
       const dx = goal.x - start.x, dz = goal.z - start.z;
       axis = Math.abs(dx) >= Math.abs(dz) ? 'x' : 'z';
       to = axis === 'x' ? { x: goal.x, z: start.z } : { x: start.x, z: goal.z };
+      // Nearer to a diagonal than to either axis: along that.
+      const lo = Math.min(Math.abs(dx), Math.abs(dz)), hi = Math.max(Math.abs(dx), Math.abs(dz));
+      if (diag && lo > hi * Math.tan(Math.PI / 8)) {
+        const k = Math.round((lo + hi) / 2);
+        axis = dx * dz > 0 ? 'p' : 'n';
+        to = { x: start.x + Math.sign(dx) * k, z: start.z + Math.sign(dz) * k };
+      }
     }
     if (!usable(to)) {
       let bd = Infinity;
       const from = to;
       for (let a = -GOAL_NEAR; a <= GOAL_NEAR; a++)
         for (let b = -GOAL_NEAR; b <= GOAL_NEAR; b++) {
-          if (axis === 'x' ? b : axis === 'z' ? a : false) continue;
+          if (axis === 'x' ? b : axis === 'z' ? a : axis === 'p' ? a !== b : axis === 'n' ? a !== -b : false) continue;
           const c = { x: from.x + a, z: from.z + b };
           // (Of equally near ones the one on the start's side.)
           const d = Math.hypot(a, b) + 1e-3 * Math.hypot(c.x - start.x, c.z - start.z);
@@ -217,8 +237,10 @@ export class PathPlan {
         }
     }
     const near = this.near;
-    const extra = near.size && !axis ? (x: number, z: number) => (near.has(x * n + z) ? 0 : TRAIL_COST) : undefined;
-    const r = findTrackPath(map, start, to, CellType.Road, { spans: !this.free, free: this.free, axis, extra });
+    const away = diag ? TRAIL_COST_DIAG : TRAIL_COST;
+    const steered = !axis && near.size > 0 && (!diag || this.bent(start, to));
+    const extra = steered ? (x: number, z: number) => (near.has(x * n + z) ? 0 : away) : undefined;
+    const r = findTrackPath(map, start, to, CellType.Road, { spans: !this.free, free: this.free, axis, extra, diag });
     const over = new Set(r.spans.flatMap((sp) => interiorOf(sp).map(([x, z]) => x * n + z)));
     const newCells = r.path.filter((c) => over.has(c.x * n + c.z) || map.cells[c.x][c.z] !== CellType.Road).length;
     let why: string | null = null;
@@ -226,9 +248,16 @@ export class PathPlan {
       // What is in the way: the goal itself, or (straight on) the cell after the last one reached.
       const last = r.path[r.path.length - 1] ?? start;
       const next = axis ? { x: last.x + Math.sign(to.x - last.x), z: last.z + Math.sign(to.z - last.z) } : to;
-      why = usable(next) ? 'Ide nem vezet járható út' : roadObstacle(map, next);
+      why = !usable(next) ? roadObstacle(map, next) : axis === 'p' || axis === 'n' ? 'Átlósan itt nem fér el — sík, szabad hely kell mellette is' : 'Ide nem vezet járható út';
     }
-    return { previewPath: r.path, blocked: r.blocked, spans: r.spans, why, newCells };
+    return { previewPath: r.path, blocked: r.blocked, spans: r.spans, square: this.square, why, newCells };
+  }
+
+  /** Does the cursor's way go clearly off the straight line from a to b? */
+  private bent(a: GridCell, b: GridCell): boolean {
+    const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz) || 1;
+    const max = TRAIL_BEND_MIN + TRAIL_BEND * len;
+    return this.way.some((p) => Math.abs((p.x - a.x) * dz - (p.z - a.z) * dx) / len > max);
   }
 
   /** Drawing a road: the cursor went on to cell `t` (remember its way). */
@@ -241,12 +270,14 @@ export class PathPlan {
         for (let b = Math.max(0, cz - TRAIL_NEAR); b <= Math.min(map.size - 1, cz + TRAIL_NEAR); b++) this.near.add(a * map.size + b);
     }
     this.pen = t;
+    this.way.push(t);
   }
 
   /** Start drawing (drag) at grid point `p`. False if no track can start there. */
   drawBegin(map: TerrainMap, p: GridPoint, type: TrackType, free = false): boolean {
     this.free = free;
     this.near.clear();
+    this.way = [];
     this.pen = null;
     this.lastGoal = null;
     this.goalPt = null;
@@ -301,6 +332,16 @@ export class PathPlan {
     else if (s.pathbuildingState === 'drawing') this.drawTo(map, this.goalPt);
   }
 
+  /** Roads: right angles only, or diagonals and curves too (re-plans at once). */
+  toggleSquare(map: TerrainMap): void {
+    this.square = !this.square;
+    this.lastGoal = null;
+    this.snap = { ...this.snap, square: this.square };
+    if (this.goalPt && this.snap.pathbuildingState === 'selecting_end') this.preview(map, this.goalPt, true);
+    else if (this.goalPt && this.snap.pathbuildingState === 'drawing') this.drawTo(map, this.goalPt);
+    else this.emit();
+  }
+
   /** Rail: the next piece starts at `p` (the end of the one just laid), in the same mode. */
   continueRail(map: TerrainMap, p: GridPoint): void {
     const s = this.snap;
@@ -350,7 +391,7 @@ export class PathPlan {
     if (this.snap.pathbuildingState === 'idle') return;
     this.lastGoal = null;
     this.goalPt = null;
-    this.snap = { ...IDLE, type: this.snap.type };
+    this.snap = { ...IDLE, type: this.snap.type, square: this.square };
     this.emit();
   }
 

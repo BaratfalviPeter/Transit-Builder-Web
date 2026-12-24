@@ -16,6 +16,7 @@
  */
 
 import { roadLinked } from './highway';
+import { diagLinked, DIR8 } from './roadDiag';
 import { CellType, type TerrainMap } from './terrain';
 import { hasRailAt } from './railNet';
 
@@ -42,6 +43,7 @@ export function isJunction(map: TerrainMap, x: number, z: number): boolean {
   if (!isRoad(map, x, z)) return false;
   let k = 0;
   for (let d = 0; d < 4; d++) if (roadLinked(map, x, z, x + DX[d], z + DZ[d])) k++;
+  for (let d = 4; d < 8; d++) if (diagLinked(map, x, z, x + DIR8[d][0], z + DIR8[d][1])) k++;
   return k >= 3;
 }
 
@@ -49,8 +51,9 @@ export function isJunction(map: TerrainMap, x: number, z: number): boolean {
 export function signJunction(map: TerrainMap, x: number, z: number): [number, number] | null {
   if (!isRoad(map, x, z) || isJunction(map, x, z)) return null;
   let found: [number, number] | null = null;
-  for (let d = 0; d < 4; d++) {
-    const nx = x + DX[d], nz = z + DZ[d];
+  for (let d = 0; d < 8; d++) {
+    const nx = x + DIR8[d][0], nz = z + DIR8[d][1];
+    if (d >= 4 && !diagLinked(map, x, z, nx, nz)) continue;
     if (!isJunction(map, nx, nz)) continue;
     if (found) return null; // between two junctions: ambiguous
     found = [nx, nz];
@@ -66,8 +69,8 @@ export function controlProblem(map: TerrainMap, x: number, z: number, kind: Cont
     if (!isJunction(map, x, z)) return 'Kereszteződésre kell tenni (3–4 irányú)';
     if (hasRailAt(map, x, z)) return 'Vasúti átjáróra nem tehető';
     if (kind === 'roundabout') {
-      for (let d = 0; d < 4; d++)
-        if (isJunction(map, x + DX[d], z + DZ[d])) return 'A körforgalom mellett nem lehet másik kereszteződés';
+      for (let d = 0; d < 8; d++)
+        if ((d < 4 || diagLinked(map, x, z, x + DIR8[d][0], z + DIR8[d][1])) && isJunction(map, x + DIR8[d][0], z + DIR8[d][1])) return 'A körforgalom mellett nem lehet másik kereszteződés';
     }
     return null;
   }
@@ -101,6 +104,9 @@ export function allControls(map: TerrainMap): Array<[number, number, ControlKind
 export const LIGHT_GREEN = 6;
 export const LIGHT_AMBER = 2;
 export const LIGHT_CYCLE = 2 * (LIGHT_GREEN + LIGHT_AMBER);
+
+/** Which phase the arm in direction (dx, dz) of a junction belongs to. */
+export const lightAxis = (dx: number, dz: number): 'x' | 'z' => (dx && dz ? (dx * dz > 0 ? 'x' : 'z') : dx ? 'x' : 'z');
 
 export type LightState = 'green' | 'amber' | 'red';
 

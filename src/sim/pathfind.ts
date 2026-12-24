@@ -1,7 +1,8 @@
 /**
  * pathfind — A* route finder for the two-click road/rail planner.
  *
- * Pure TypeScript (no React/Three). Finds a 4-neighbour path over the grid
+ * Pure TypeScript (no React/Three). Finds a 4-neighbour path (roads with
+ * `diag`: 8-neighbour, bends of 45° or 90°, see roadShape.ts) over the grid
  * from `start` to `goal` for a track type (Road or Rail), obeying the same
  * placement rules the builder uses:
  *   - a cell is passable if it already holds this track type (re-used, free),
@@ -30,6 +31,8 @@ import {
   type TerrainMap,
 } from './terrain';
 import { hasRailAt, roadCrossingAxis } from './railNet';
+import { DIR8, opp8 } from './roadDiag';
+import { bitCount, diagOk, mapNet } from './roadShape';
 
 export interface GridCell {
   x: number;
@@ -52,8 +55,10 @@ export interface PathOptions {
   spans?: boolean;
   /** Extra cost of a cell (≥ 0), e.g. off the line the player drew. */
   extra?: (x: number, z: number) => number;
-  /** Only along this axis (straight on). */
-  axis?: 'x' | 'z';
+  /** Only along this line (straight on): an axis, or a diagonal ('p': x and z grow together, 'n': one falls). */
+  axis?: 'x' | 'z' | 'p' | 'n';
+  /** Diagonal steps too (roads). */
+  diag?: boolean;
   /** Every cell will do (dearer where nothing can be built): the caller checks the route itself (motorway). */
   free?: boolean;
 }
@@ -64,6 +69,9 @@ const STEP_COST = 1;
 const REUSE_COST = 0.8;
 /** Extra cost for a 90° turn. */
 const TURN_COST = 0.9;
+/** With diagonals: a 45° bend is a wide curve, a right angle a sharp corner to avoid. */
+const BEND_COST = 0.45;
+const CORNER_COST = 1.7;
 /** Extra cost for a height change between cells (prefer flat routes). */
 const CLIMB_COST = 0.35;
 /** Extra cost of felling trees for a road. */
@@ -74,12 +82,16 @@ const SPAN_CELL_COST = 2;
 /** `free`: extra cost of a cell nothing can be built on, and of a bend. */
 const FREE_BAD = 1.5;
 const FREE_TURN = 4;
-/** Hard cap on expanded states (performance guard, ~70% of 4 × 121²). */
+/** Hard cap on expanded states (performance guard, ~70% of 4 × 121²); with diagonals. */
 const MAX_EXPANSIONS = 40_000;
+const MAX_EXPANSIONS_DIAG = 80_000;
 
-// Headings: 0 = +x, 1 = -x, 2 = +z, 3 = -z.
-const DX = [1, -1, 0, 0];
-const DZ = [0, 0, 1, -1];
+// Headings: 0 = +x, 1 = -x, 2 = +z, 3 = -z; 4–7 the diagonals (d ^ 1 is always the way back).
+const DX = [1, -1, 0, 0, 1, -1, 1, -1];
+const DZ = [0, 0, 1, -1, 1, -1, -1, 1];
+const AXIS = ['x', 'x', 'z', 'z', 'p', 'p', 'n', 'n'] as const;
+/** Cosine between two headings: 1, ±0.7 or 0. */
+const COS = DX.map((_, a) => DX.map((_, b) => (DX[a] * DX[b] + DZ[a] * DZ[b]) / (Math.hypot(DX[a], DZ[a]) * Math.hypot(DX[b], DZ[b]))));
 const isXDir = (d: number) => d < 2;
 
 /** Binary min-heap of state ids keyed by an external f-score array. */
@@ -163,6 +175,7 @@ function roadThroughAxis(map: TerrainMap, x: number, z: number): 'x' | 'z' | nul
 
 /** May a track pass through a cell of this slope kind along heading `d`? */
 function axisOk(kind: SlopeKind, d: number): boolean {
+  if (d >= 4) return kind === 'flat';
   if (kind === 'slopeX') return isXDir(d);
   if (kind === 'slopeZ') return !isXDir(d);
   return true; // flat (or an already-built odd cell)
@@ -204,28 +217,43 @@ export function findTrackPath(
     return k;
   };
 
-  // State id = cell * 4 + heading. The start cell has no heading: we seed all
-  // four headings that the start cell's slope allows, at cost 0.
-  const { g, f, from, closed } = buffers(cellCount * 4);
+  // State id = cell * 8 + heading. The start cell has no heading: we seed all
+  // headings that the start cell's slope allows, at cost 0.
+  const { g, f, from, closed } = buffers(cellCount * 8);
   const heap = new Heap(f);
 
   const minStep = Math.min(STEP_COST, REUSE_COST);
-  const h = (x: number, z: number) => (Math.abs(x - goal.x) + Math.abs(z - goal.z)) * minStep;
+  const diag = !!opts.diag && !opts.free && type === CellType.Road;
+  const HEADS = diag ? 8 : 4;
+  const away = diag
+    ? (x: number, z: number) => Math.max(Math.abs(x - goal.x), Math.abs(z - goal.z)) + (Math.SQRT2 - 1) * Math.min(Math.abs(x - goal.x), Math.abs(z - goal.z))
+    : (x: number, z: number) => Math.abs(x - goal.x) + Math.abs(z - goal.z);
+  const h = (x: number, z: number) => away(x, z) * minStep;
+  const turnCost = (a: number, b: number) => (a === b ? 0 : diag ? (COS[a][b] > 0.1 ? BEND_COST : CORNER_COST) : TURN_COST);
 
   const startCell = start.x * n + start.z;
   const startKind = kindOf(start.x, start.z);
-  for (let d = 0; d < 4; d++) {
+  // Carrying on from the end of a road: best without a sharp corner there.
+  let onward = -1;
+  if (diag && map.cells[start.x][start.z] === type) {
+    const b = mapNet(map).dirs(start.x, start.z);
+    if (bitCount(b) === 1) {
+      const [ox, oz] = DIR8[opp8(31 - Math.clz32(b))];
+      onward = DX.findIndex((dx, i) => dx === ox && DZ[i] === oz);
+    }
+  }
+  for (let d = 0; d < HEADS; d++) {
     if (!opts.free && !axisOk(startKind, d)) continue;
-    if (opts.axis && isXDir(d) !== (opts.axis === 'x')) continue;
-    const s = startCell * 4 + d;
-    g[s] = 0;
-    f[s] = h(start.x, start.z);
+    if (opts.axis && AXIS[d] !== opts.axis) continue;
+    const s = startCell * 8 + d;
+    g[s] = onward >= 0 && COS[onward][d] > -0.1 ? turnCost(onward, d) : 0;
+    f[s] = g[s] + h(start.x, start.z);
     heap.push(s);
   }
 
   // Best fallback: the closed state closest to the goal (then cheapest).
-  let best = startCell * 4;
-  let bestDist = Math.abs(start.x - goal.x) + Math.abs(start.z - goal.z);
+  let best = startCell * 8;
+  let bestDist = away(start.x, start.z);
   let bestG = 0;
   let found = -1;
   let expansions = 0;
@@ -244,8 +272,8 @@ export function findTrackPath(
     const s = heap.pop();
     if (closed[s]) continue;
     closed[s] = 1;
-    const cell = s >> 2;
-    const d = s & 3;
+    const cell = s >> 3;
+    const d = s & 7;
     const x = (cell / n) | 0;
     const z = cell - x * n;
 
@@ -253,35 +281,48 @@ export function findTrackPath(
       found = s;
       break;
     }
-    const dist = Math.abs(x - goal.x) + Math.abs(z - goal.z);
+    const dist = away(x, z);
     if (dist < bestDist || (dist === bestDist && g[s] < bestG)) {
       best = s;
       bestDist = dist;
       bestG = g[s];
     }
-    if (++expansions > MAX_EXPANSIONS) break;
+    if (++expansions > (diag ? MAX_EXPANSIONS_DIAG : MAX_EXPANSIONS)) break;
 
     const hHere = map.heights[x][z];
     // Start states carry a dummy heading: no turn cost / U-turn rule there.
-    const isStart = cell === startCell && g[s] === 0;
-    for (let nd = 0; nd < 4; nd++) {
+    const isStart = !diag && cell === startCell && g[s] === 0;
+    const seed = diag && from[s] < 0; // (its own heading only: that is what it paid for)
+    for (let nd = 0; nd < HEADS; nd++) {
+      if (seed && nd !== d) continue;
+      if (diag && COS[d][nd] < -0.1) continue; // never sharper than a right angle
       // No U-turns (they'd only ever revisit the cell we came from).
       if (!isStart && (d ^ 1) === nd) continue;
       const nx = x + DX[nd];
       const nz = z + DZ[nd];
       if (nx < 0 || nz < 0 || nx >= n || nz >= n) continue;
-      if (opts.axis && isXDir(nd) !== (opts.axis === 'x')) continue;
+      if (opts.axis && AXIS[nd] !== opts.axis) continue;
       if (opts.free) {
         const cost = STEP_COST + (passable(nx, nz) ? 0 : FREE_BAD) + (!isStart && nd !== d ? FREE_TURN : 0) + (opts.extra?.(nx, nz) ?? 0);
-        relax(s, (nx * n + nz) * 4 + nd, g[s] + cost, nx, nz);
+        relax(s, (nx * n + nz) * 8 + nd, g[s] + cost, nx, nz);
         continue;
       }
-      const turn = !isStart && nd !== d ? TURN_COST : 0;
+      const turn = isStart ? 0 : turnCost(d, nd);
+      if (nd >= 4) {
+        // Corner to corner (a span's end is left straight on).
+        if (spanInto.has(s) || !passable(nx, nz) || !diagOk(map, x, z, nx, nz)) continue;
+        let cost = map.cells[nx][nz] === type ? REUSE_COST : STEP_COST;
+        if (map.cells[nx][nz] === CellType.Forest) cost += FOREST_COST;
+        if (opts.extra) cost += opts.extra(nx, nz);
+        const ns = (nx * n + nz) * 8 + nd;
+        if (relax(s, ns, g[s] + turn + cost * Math.SQRT2, nx, nz)) spanInto.delete(ns);
+        continue;
+      }
       // (Two spans never share an end.)
-      if (opts.spans && !spanInto.has(s) && axisOk(kindOf(x, z), nd)) {
+      if (opts.spans && !spanInto.has(s) && (d < 4 || seed) && axisOk(kindOf(x, z), nd)) {
         const span = spanFrom(map, x, z, nd, passable);
         if (span) {
-          const ns = (span.x * n + span.z) * 4 + nd;
+          const ns = (span.x * n + span.z) * 8 + nd;
           const ng = g[s] + turn + SPAN_COST + SPAN_CELL_COST * span.cells;
           if (!closed[ns] && relax(s, ns, ng, span.x, span.z)) spanInto.set(ns, span.span);
         }
@@ -308,7 +349,7 @@ export function findTrackPath(
       if (map.cells[nx][nz] === CellType.Forest) cost += FOREST_COST;
       if (opts.extra) cost += opts.extra(nx, nz);
 
-      const ns = (nx * n + nz) * 4 + nd;
+      const ns = (nx * n + nz) * 8 + nd;
       if (relax(s, ns, g[s] + cost, nx, nz)) spanInto.delete(ns);
     }
   }
@@ -317,7 +358,7 @@ export function findTrackPath(
   const path: GridCell[] = [];
   const spans: PlannedSpan[] = [];
   for (let s = end; s >= 0; s = from[s]) {
-    const cell = s >> 2;
+    const cell = s >> 3;
     const x = (cell / n) | 0, z = cell - x * n;
     const last = path[path.length - 1];
     // Over a span: the cells between too.
@@ -327,6 +368,14 @@ export function findTrackPath(
     if (span) spans.push(span);
   }
   path.reverse();
+  // A diagonal of the route cutting the corner of a cell the route itself uses (a tight loop): without diagonals, then.
+  if (diag && path.length > 2) {
+    const own = new Set(path.map((c) => c.x * n + c.z));
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      if (a.x !== b.x && a.z !== b.z && (own.has(a.x * n + b.z) || own.has(b.x * n + a.z))) return findTrackPath(map, start, goal, type, { ...opts, diag: false });
+    }
+  }
   return { path, blocked: found < 0, spans: spans.reverse() };
 }
 

@@ -437,6 +437,20 @@ export function inBoxes(boxes: ReadonlyArray<[number, number, number, number]> |
   return false;
 }
 
+type Boxes = ReadonlyArray<[number, number, number, number]> | undefined;
+/**
+ * Are point `a` of one lane and point `b` of another on different levels (one
+ * on / in a structure, the other over / under it)? Not if both lanes run
+ * through that structure: then one is just past its end.
+ */
+export function otherLevel(aBoxes: Boxes, ax: number, az: number, bBoxes: Boxes, bx: number, bz: number): boolean {
+  if (!aBoxes && !bBoxes) return false;
+  const only = (own: Boxes, x: number, z: number, other: Boxes) =>
+    !!own?.some((b) => inBoxes([b], x, z) && !other?.some((o) => o.every((v, i) => v === b[i])));
+  const a = inBoxes(aBoxes, ax, az), b = inBoxes(bBoxes, bx, bz);
+  return a !== b && (a ? only(aBoxes, ax, az, bBoxes) : only(bBoxes, bx, bz, aBoxes));
+}
+
 /** The structure a vehicle at (x, z) heading (hx, hz) is on / in, or null (on the ground). */
 export function spanUnder(map: TerrainMap, x: number, z: number, hx: number, hz: number, carries: 'road' | 'rail'): Structure | null {
   const s = interiorAt(map, Math.round(x), Math.round(z));

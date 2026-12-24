@@ -51,6 +51,7 @@ const TOOL_SOUND: Partial<Record<ToolId, SoundName>> = {
   dirtroad: 'road',
   highway: 'road',
   ramp: 'road',
+  interchange: 'road',
   rail: 'rail',
   signal: 'rail',
   pipe: 'rail',

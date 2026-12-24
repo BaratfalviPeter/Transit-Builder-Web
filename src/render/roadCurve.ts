@@ -37,6 +37,10 @@ export interface CurveCell {
   end: (d: number) => EndMark | null;
   /** Water or a drop beside the road (towards the neighbour in this direction). */
   drop: (dx: number, dz: number) => boolean;
+  /** Is this point (from the cell's centre) on a motorway? A slip road's end: only its asphalt goes on there. */
+  over?: (u: number, v: number) => boolean;
+  /** One-way (a slip road): the arm its traffic leaves by. */
+  oneWay?: number;
 }
 
 /**
@@ -208,7 +212,7 @@ function ribbon(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: num
   if (c.dirt) for (let i = 1; i < 6; i++) ss.add((L * i) / 6);
   const ws = wedgesAt(net, x, z);
   const top = ws.length && c.dirt ? Y_TOP - 0.004 : Y_TOP; // (under the asphalt it runs into)
-  if (ws.length) for (let i = 1; i < 20; i++) ss.add((L * i) / 20);
+  if (ws.length || c.over) for (let i = 1; i < 20; i++) ss.add((L * i) / 20);
   const at = [...ss].sort((p, q) => p - q);
   const edge = (s: number, k: number) => {
     const w = half + flare(s, in0[k]) + flare(L - s, in1[k]);
@@ -227,6 +231,7 @@ function ribbon(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: num
     for (const k of [0, 1]) {
       const g = k ? -1 : 1, e = edge(s, k), f = edge(t, k);
       if (ws.length && inWedge(ws, line.p((s + t) / 2, g * (half + 0.02)))) continue;
+      if (c.over?.(...line.p((s + t) / 2, g * (half + 0.02)))) continue;
       const p = line.p(s, g * e), q = line.p(t, g * f), po = line.p(s, g * outer(e)), qo = line.p(t, g * outer(f));
       S.ground.quad(d3(p, gy), d3(q, gy), d3(qo, gy), d3(po, gy), gc);
       if (c.town && !c.dirt) curb(S.ground, D, p, q, po, qo);
@@ -236,8 +241,11 @@ function ribbon(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: num
   if (c.bare) return;
   // A line along it, but for where a slanted junction takes over.
   const clear = (pts: P2[], hw: number, col: ColorName) => {
-    if (!ws.length) return strip(S.marks, D, pts, hw, Y_MARK, col);
-    for (let i = 1; i < pts.length; i++) if (!inWedge(ws, [(pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2])) strip(S.marks, D, [pts[i - 1], pts[i]], hw, Y_MARK, col);
+    if (!ws.length && !c.over) return strip(S.marks, D, pts, hw, Y_MARK, col);
+    for (let i = 1; i < pts.length; i++) {
+      const m: P2 = [(pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2];
+      if (!inWedge(ws, m) && !c.over?.(...m)) strip(S.marks, D, [pts[i - 1], pts[i]], hw, Y_MARK, col);
+    }
   };
   if (c.dirt) {
     for (const o of [-0.255, -0.145, 0.145, 0.255]) clear(at.map((s) => line.p(s, o)), 0.022, 'rut');
@@ -264,7 +272,13 @@ function ribbon(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: num
       }
     if (m.zebra || m.bar) g > 0 ? (s0 = bar + 0.06) : (s1 = L - bar - 0.06);
   }
-  const dashes = Math.max(1, Math.round((s1 - s0) / 0.5)), step = (s1 - s0) / dashes;
+  if (c.oneWay !== undefined) {
+    // An arrow the way it goes, instead of the line in the middle.
+    const g = two && two[1] !== c.oneWay ? -1 : 1, p = (a: number, w: number) => d3(line.p(L / 2 + g * a, w), Y_MARK);
+    strip(S.marks, D, line.run(L / 2 - 0.17, L / 2 + 0.17, 0), 0.018, Y_MARK, 'line');
+    S.marks.quad(p(0.27, 0), p(0.1, -0.075), p(0.1, 0.075), p(0.1, 0.075), 'line');
+  }
+  const dashes = c.oneWay !== undefined ? 0 : Math.max(1, Math.round((s1 - s0) / 0.5)), step = (s1 - s0) / dashes;
   for (let i = 0; i < dashes; i++) strip(S.marks, D, line.run(s0 + step * (i + 0.5) - 0.12, s0 + step * (i + 0.5) + 0.12, 0), DASH_HW, Y_MARK, 'line');
   if (!two) return;
   // Beside it: rails over water / a drop, else posts, or lamps in town.

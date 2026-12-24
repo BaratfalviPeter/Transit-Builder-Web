@@ -28,6 +28,7 @@ export type ToolId =
   | 'dirtroad'
   | 'highway'
   | 'ramp'
+  | 'interchange'
   | 'rail'
   | 'station'
   | 'truckstop'
@@ -70,7 +71,9 @@ export const TOOLS: Record<ToolId, ToolDef> = {
   dirtroad: { id: 'dirtroad', label: 'Földút', cost: ROAD_PRICE.dirt, builds: CellType.Road },
   // Motorway (see highway.ts): two one-way cell rows; per cell. A ramp: the way on / off.
   highway: { id: 'highway', label: 'Autópálya', cost: HIGHWAY_PRICE, builds: CellType.Road },
-  ramp: { id: 'ramp', label: 'Felhajtó', cost: RAMP_PRICE, builds: null },
+  ramp: { id: 'ramp', label: 'Felhajtó', cost: 2 * RAMP_PRICE, builds: null },
+  // A whole motorway junction (interchange.ts); its price depends on the place, this is about the least.
+  interchange: { id: 'interchange', label: 'Csomópont', cost: 1600, builds: null },
   rail: { id: 'rail', label: 'Sín', cost: RAIL_PRICE, builds: CellType.Rail },
   // Rail station on an industry's side (flat price per station).
   station: { id: 'station', label: 'Vasútállomás', cost: 500, builds: null },
@@ -100,6 +103,9 @@ export const TOOLS: Record<ToolId, ToolDef> = {
 export function controlOfTool(id: ToolId): ControlKind | null {
   return id === 'light' || id === 'roundabout' || id === 'yield' || id === 'stop' ? id : null;
 }
+
+/** Slip roads / a junction on a motorway (interchange.ts)? */
+export const isInterchangeTool = (id: ToolId): boolean => id === 'ramp' || id === 'interchange';
 
 /** Terraforming tab tools. */
 export const TERRAFORM_TOOLS: ToolId[] = ['select', 'raise', 'lower', 'bulldoze'];

@@ -3,33 +3,35 @@
  * lanes each), with a barrier between them.
  *
  *   - `map.highway`: cell index (x·size + z) → the direction traffic LEAVES
- *     the cell (0 +x, 1 +z, 2 −x, 3 −z). The cells are CellType.Road.
+ *     the cell (0 +x, 1 +z, 2 −x, 3 −z, 4–7 the diagonals: DIR8). The cells
+ *     are CellType.Road; diagonal steps are links in `map.roadDiag` too.
+ *     It bends by 45° at a time, in wide curves (hwShape.ts).
  *   - `map.ramps`: road cells beside a carriageway's OUTER (right-hand) side:
  *     the only side ways on and off (right in, right out). Other roads next
  *     to a motorway don't connect; they cross it under it (underpass).
+ *   - Slip roads (long ramps, interchange.ts): a diagonal link between a
+ *     carriageway and an ordinary road on its outer side: off it half right,
+ *     onto it half left.
  *   - A carriageway's ends join an ordinary road straight ahead / behind.
  *
  * `roadStep` is THE rule which road cell a vehicle may drive to from which;
  * `roadLinked` its undirected form (junctions, the drawing).
  */
 
-import { CellType, canBuildRoadAt, type TerrainMap } from './terrain';
+import { CellType, canBuildRoadAt, getSlopeKind, type TerrainMap } from './terrain';
 import { hasRailAt } from './railNet';
-import { hasDiagAt, roadCutAt } from './roadDiag';
+import { DIR8, diagKey, diagLinked, hasDiagAt, roadCutAt, turn8 } from './roadDiag';
+import { diagFree } from './roadShape';
 import { trackStepOk } from './pathfind';
 import { yardFront } from './stations';
-import { interiorAt, interiorOf, MAX_TUNNEL, type PlannedSpan, structurePrice, structureProblem, type StructureKind } from './structures';
+import { interiorAt, interiorOf, levelAt, MAX_TUNNEL, type PlannedSpan, structurePrice, structureProblem, type StructureKind } from './structures';
 
 const hasCrossing = (map: TerrainMap, x: number, z: number) => hasRailAt(map, x, z);
 
-export type HwDir = 0 | 1 | 2 | 3;
-/** Unit step of a direction. */
-export const HW_VEC: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [0, 1],
-  [-1, 0],
-  [0, -1],
-];
+/** As DIR8: 0–3 along the axes, 4–7 the diagonals. */
+export type HwDir = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+/** Step of a direction. */
+export const HW_VEC = DIR8;
 /** Build price per cell ($): a length of motorway is two cells. */
 export const HIGHWAY_PRICE = 40;
 /** A ramp (felhajtó) cell ($). */
@@ -38,12 +40,12 @@ export const RAMP_PRICE = 150;
 export const HIGHWAY_SPEED = 1.5;
 
 export function dirOf(dx: number, dz: number): HwDir | -1 {
-  return dx === 1 && dz === 0 ? 0 : dx === 0 && dz === 1 ? 1 : dx === -1 && dz === 0 ? 2 : dx === 0 && dz === -1 ? 3 : -1;
+  return DIR8.findIndex(([a, b]) => a === dx && b === dz) as HwDir | -1;
 }
 /** Right of a heading (as the truck lanes: right of (dx, dz) is (−dz, dx)). */
-export const rightOf = (d: HwDir): HwDir => ((d + 1) % 4) as HwDir;
-export const leftOf = (d: HwDir): HwDir => ((d + 3) % 4) as HwDir;
-const opposite = (d: HwDir): HwDir => ((d + 2) % 4) as HwDir;
+export const rightOf = (d: HwDir): HwDir => turn8(d, 2) as HwDir;
+export const leftOf = (d: HwDir): HwDir => turn8(d, -2) as HwDir;
+const opposite = (d: HwDir): HwDir => turn8(d, 4) as HwDir;
 
 /** The motorway direction of a cell, or -1. */
 export function hwAt(map: TerrainMap, x: number, z: number): HwDir | -1 {
@@ -61,7 +63,7 @@ const isRoad = (map: TerrainMap, x: number, z: number) => x >= 0 && z >= 0 && x 
 
 /**
  * May a vehicle drive from road cell (x, z) to the neighbouring road cell
- * (nx, nz)? Ordinary roads: always (but a truck stop's yard only at its ends). Motorway: only with the traffic; on /
+ * (nx, nz) (corner to corner: linked in `roadDiag`)? Ordinary roads: always (but a truck stop's yard only at its ends). Motorway: only with the traffic; on /
  * off only from / to a ramp on the outer side, or straight on at its ends.
  */
 export function roadStep(map: TerrainMap, x: number, z: number, nx: number, nz: number): boolean {
@@ -71,6 +73,7 @@ export function roadStep(map: TerrainMap, x: number, z: number, nx: number, nz: 
   if (a < 0 && b < 0) return true;
   const d = dirOf(nx - x, nz - z);
   if (d < 0) return false;
+  if (d >= 4 && (a < 0 || b < 0)) return a >= 0 ? d === a || (a < 4 && d === turn8(a, 1)) : d === b || (b < 4 && d === turn8(b, -1));
   if (a >= 0 && b >= 0) return d === a && b !== opposite(d as HwDir);
   if (a >= 0) {
     // Off the motorway: right onto a ramp, or straight on at its end.
@@ -112,6 +115,8 @@ export interface HighwayPlan {
   cells: Array<{ x: number; z: number; d: HwDir }>;
   /** Bridges / tunnels it needs (one per carriageway): over water, a valley, through a hill. */
   spans: Array<{ kind: StructureKind; a: [number, number]; b: [number, number] }>;
+  /** Its diagonal steps (`roadDiag` keys). */
+  links: number[];
   /** Cells to build (not motorway yet). */
   newCells: number;
   /**
@@ -143,25 +148,28 @@ function withDirs(p: ReadonlyArray<{ x: number; z: number }>): Array<{ x: number
  */
 function besideRoute(p: ReadonlyArray<{ x: number; z: number; d: HwDir }>, side: 'left' | 'right'): Array<{ x: number; z: number }> | null {
   const off = (d: HwDir) => HW_VEC[side === 'left' ? leftOf(d) : rightOf(d)];
-  const pts: Array<[number, number]> = [];
+  // The corners of its line: where the offset lines of two runs meet.
+  const at: Array<{ x: number; z: number; d: HwDir }> = [];
   for (let i = 0; i < p.length; i++) {
-    const din = i > 0 ? p[i - 1].d : p[i].d;
-    const dout = p[i].d;
-    const a = off(din), b = off(dout);
-    const o: [number, number] = din === dout ? [a[0], a[1]] : [a[0] + b[0], a[1] + b[1]];
-    pts.push([p[i].x + o[0], p[i].z + o[1]]);
+    const din = i > 0 ? p[i - 1].d : p[i].d, dout = p[i].d;
+    if (i > 0 && i < p.length - 1 && din === dout) continue;
+    const a = off(din), b = off(dout), u = HW_VEC[din], v = HW_VEC[dout];
+    // a + s·u = b + t·v
+    const det = u[1] * v[0] - u[0] * v[1];
+    const s = det ? ((b[1] - a[1]) * v[0] - (b[0] - a[0]) * v[1]) / det : 0;
+    at.push({ x: p[i].x + a[0] + s * u[0], z: p[i].z + a[1] + s * u[1], d: dout });
   }
   const out: Array<{ x: number; z: number }> = [];
-  for (const [x, z] of pts) {
-    const last = out[out.length - 1];
-    if (last && last.x === x && last.z === z) continue;
-    if (last) {
-      const dx = x - last.x, dz = z - last.z;
-      if (dx !== 0 && dz !== 0) return null;
-      const n = Math.abs(dx + dz);
-      for (let k = 1; k < n; k++) out.push({ x: last.x + Math.sign(dx) * k, z: last.z + Math.sign(dz) * k });
-    }
-    out.push({ x, z });
+  for (let i = 0; i < at.length; i++) {
+    const c = at[i], q = at[i + 1];
+    if (!Number.isInteger(c.x) || !Number.isInteger(c.z)) return null;
+    out.push({ x: c.x, z: c.z });
+    if (!q) break;
+    // Its run on to the next corner (on the inside of a bend shorter than the route's).
+    const [vx, vz] = HW_VEC[c.d];
+    const m = Math.max(Math.abs(q.x - c.x), Math.abs(q.z - c.z));
+    if (m < 1 || c.x + vx * m !== q.x || c.z + vz * m !== q.z) return null;
+    for (let k = 1; k < m; k++) out.push({ x: c.x + vx * k, z: c.z + vz * k });
   }
   const seen = new Set<string>();
   for (const c of out) {
@@ -211,7 +219,7 @@ function cellProblem(map: TerrainMap, x: number, z: number, d: HwDir, plan: Read
   if (map.cells[x][z] === CellType.Road) {
     // An ordinary road cell only if it just joins (an end cap): nothing else hangs on it.
     if (isRamp(map, x, z) || hasCrossing(map, x, z) || hasDiagAt(map, x, z)) return 'Útba ütközik — keresztezni aluljáróval lehet';
-    for (const [vx, vz] of HW_VEC) {
+    for (const [vx, vz] of HW_VEC.slice(0, 4)) {
       const nx = x + vx, nz = z + vz;
       if (!roadLinked(map, x, z, nx, nz) || plan.has(nx * map.size + nz) || hwAt(map, nx, nz) >= 0) continue;
       return 'Útba ütközik — keresztezni aluljáróval lehet';
@@ -230,11 +238,12 @@ function cellProblem(map: TerrainMap, x: number, z: number, d: HwDir, plan: Read
  * other carriageway's end).
  */
 export function highwayPlan(map: TerrainMap, path: ReadonlyArray<{ x: number; z: number }>): HighwayPlan {
-  const fail = (problem: string): HighwayPlan => ({ cells: [], newCells: 0, caps: [], spans: [], problem });
+  const fail = (problem: string): HighwayPlan => ({ cells: [], links: [], newCells: 0, caps: [], spans: [], problem });
   if (path.length < 2) return fail('Húzd tovább');
   const p = withDirs(path);
-  if (!p) return fail('Csak egyenesen és derékszögben');
+  if (!p) return fail('Ide nem vezethető');
   for (let i = 1; i < p.length; i++) if (p[i].d === opposite(p[i - 1].d)) return fail('Itt nem fordulhat vissza');
+  if (p[0].d > 3 || p[p.length - 1].d > 3) return fail('A vége legyen egyenes — húzd tovább');
   let first: string | null = null;
   for (const side of ['left', 'right'] as const) {
     const q = besideRoute(p, side);
@@ -253,50 +262,89 @@ export function highwayPlan(map: TerrainMap, path: ReadonlyArray<{ x: number; z:
       continue;
     }
     // Cell by cell; a run of cells it can't go on is spanned (bridge / tunnel) on a straight stretch.
+    // Through a hill both carriageways need the tunnel: the ground over one is raised, a road beside it would hang on a slope (`force`).
+    const force = new Set<number>();
+    const bad = (c: { x: number; z: number; d: HwDir }) => cellProblem(map, c.x, c.z, c.d, keys) ?? (force.has(c.x * map.size + c.z) ? 'A hegyen a két pálya csak együtt mehet át' : null);
     let problem: string | null = null;
-    const kept: Array<{ x: number; z: number; d: HwDir }> = [];
-    const spans: HighwayPlan['spans'] = [];
-    const bad = (c: { x: number; z: number; d: HwDir }) => cellProblem(map, c.x, c.z, c.d, keys);
-    for (const row of [fwd, back]) {
-      for (let i = 0; i < row.length && !problem; ) {
-        const pr = bad(row[i]);
-        if (!pr) {
-          kept.push(row[i++]);
-          continue;
-        }
-        if (hwAt(map, row[i].x, row[i].z) >= 0 || pr.startsWith('A térkép')) {
-          problem = pr;
-          break;
-        }
-        let j = i;
-        while (j < row.length && bad(row[j])) j++;
-        const a = row[i - 1], b = row[j];
-        if (!a || !b || !row.slice(i - 1, j + 1).every((q) => q.d === a.d)) {
-          problem = pr;
-          break;
-        }
-        let span = spanOver(map, row.slice(i, j), [a.x, a.z], [b.x, b.z]);
-        // That run alone can't be (e.g. only the hill's steep side): from the foot of the hill to the other side.
-        for (let back = 0; typeof span === 'string' && back <= SPAN_BACK; back++) {
-          const from = row[i - 1 - back];
-          if (!from || from.d !== a.d || kept.length <= back || kept[kept.length - 1 - back] !== from) break;
-          for (let k = j; k < row.length && k <= i + MAX_TUNNEL && row[k].d === a.d; k++) {
-            if (bad(row[k]) || structureProblem(map, 'tunnel', [from.x, from.z], [row[k].x, row[k].z])) continue;
-            span = { kind: 'tunnel', a: [from.x, from.z], b: [row[k].x, row[k].z] };
-            kept.length -= back;
-            j = k;
+    let kept: Array<{ x: number; z: number; d: HwDir }> = [];
+    let spans: HighwayPlan['spans'] = [];
+    for (let pass = 0; pass < 3; pass++) {
+      problem = null;
+      kept = [];
+      spans = [];
+      for (const row of [fwd, back]) {
+        for (let i = 0; i < row.length && !problem; ) {
+          const pr = bad(row[i]);
+          if (!pr) {
+            kept.push(row[i++]);
+            continue;
+          }
+          if (hwAt(map, row[i].x, row[i].z) >= 0 || pr.startsWith('A térkép')) {
+            problem = pr;
             break;
           }
+          let j = i;
+          while (j < row.length && bad(row[j])) j++;
+          const a = row[i - 1], b = row[j];
+          if (!a || !b || a.d > 3 || !row.slice(i - 1, j + 1).every((q) => q.d === a.d)) {
+            problem = pr;
+            break;
+          }
+          let span = spanOver(map, row.slice(i, j), [a.x, a.z], [b.x, b.z]);
+          // That run alone can't be (e.g. only the hill's steep side): from the foot of the hill to the other side.
+          for (let back = 0; typeof span === 'string' && back <= SPAN_BACK; back++) {
+            const from = row[i - 1 - back];
+            if (!from || from.d !== a.d || kept.length <= back || kept[kept.length - 1 - back] !== from) break;
+            for (let k = j; k < row.length && k <= i + MAX_TUNNEL && row[k].d === a.d; k++) {
+              if (bad(row[k]) || structureProblem(map, 'tunnel', [from.x, from.z], [row[k].x, row[k].z])) continue;
+              span = { kind: 'tunnel', a: [from.x, from.z], b: [row[k].x, row[k].z] };
+              kept.length -= back;
+              j = k;
+              break;
+            }
+          }
+          if (typeof span === 'string') {
+            problem = span;
+            break;
+          }
+          spans.push(span);
+          i = j;
         }
-        if (typeof span === 'string') {
-          problem = span;
-          break;
-        }
-        spans.push(span);
-        i = j;
+        if (problem) break;
       }
       if (problem) break;
+      const open = new Set(kept.map((c) => c.x * map.size + c.z));
+      let more = false;
+      for (const sp of spans) {
+        const inner = sp.kind === 'tunnel' ? interiorOf(sp) : [];
+        if (!inner.some(([x, z]) => getSlopeKind(map, x, z) !== 'flat' || map.heights[x][z] > levelAt(map, sp.a) + 1e-6)) continue; // (an underpass)
+        const [sx, sz] = [Math.sign(sp.b[1] - sp.a[1]), Math.sign(sp.b[0] - sp.a[0])];
+        for (const [x, z] of inner)
+          for (const g of [1, -1]) {
+            const k = (x + g * sx) * map.size + z + g * sz;
+            if (!open.has(k) || force.has(k)) continue;
+            force.add(k);
+            more = true;
+          }
+      }
+      if (!more) break;
+      if (pass === 2) problem = 'A hegyen a két pálya csak együtt mehet át';
     }
+    if (problem) {
+      first ??= problem;
+      continue;
+    }
+    // Its diagonal steps: level, free ground beside them.
+    const links: number[] = [];
+    for (const row of [fwd, back])
+      for (const c of row) {
+        if (c.d < 4) continue;
+        const nx = c.x + HW_VEC[c.d][0], nz = c.z + HW_VEC[c.d][1];
+        if (!keys.has(nx * map.size + nz)) continue;
+        if (diagLinked(map, c.x, c.z, nx, nz)) continue;
+        if (!diagFree(map, c.x, c.z, nx, nz)) problem ??= 'Ívben / átlósan csak sík, szabad helyen fér el (Q: derékszögű)';
+        links.push(diagKey(map.size, c.x, c.z, nx, nz));
+      }
     if (problem) {
       first ??= problem;
       continue;
@@ -333,7 +381,7 @@ export function highwayPlan(map: TerrainMap, path: ReadonlyArray<{ x: number; z:
       continue;
     }
     const newCells = kept.filter((c) => hwAt(map, c.x, c.z) < 0).length;
-    return { cells: kept, newCells, caps, spans, problem: null };
+    return { cells: kept, links, newCells, caps, spans, problem: null };
   }
   return fail(first ?? 'Ide nem építhető');
 }

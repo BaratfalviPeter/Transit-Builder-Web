@@ -47,7 +47,7 @@ import { CityBuildings } from './CityBuildings';
 import { CityLabel } from './CityLabel';
 import { usePointerBuild } from './usePointerBuild';
 import { TerraformSelection } from './TerraformSelection';
-import { PathPreview } from './PathPreview';
+import { PathPreview, InterchangePreview } from './PathPreview';
 import {
   CellType,
   isDepot,
@@ -93,6 +93,10 @@ import {
   type TerrainMap,
   highwayPlan,
   rampProblem,
+  isInterchangeTool,
+  RAMP_PRICE,
+  interchangeSpot,
+  type InterchangePlan,
   roadOverHighway,
   planCost,
   roadKindOf,
@@ -525,12 +529,20 @@ function Scene() {
   }, [activeTool, depotTarget]);
 
   // ---- Traffic tools: hover a road cell, click to place ---------------------
-  const [trafficHover, setTrafficHover] = useState<{ x: number; z: number; problem: string | null } | null>(null);
+  const [trafficHover, setTrafficHover] = useState<{ x: number; z: number; problem: string | null; plan?: InterchangePlan } | null>(null);
+  // Q with the ramp tool: the old one-cell ramp instead of the long slip roads.
+  const shortRampRef = useRef(false);
+  const lastTrafficW = useRef<[number, number] | null>(null);
   const trafficTarget = useCallback(
-    (wx: number, wz: number) => {
+    (wx: number, wz: number): { x: number; z: number; problem: string | null; plan?: InterchangePlan } | null => {
       const kind = controlOfTool(game.getActiveTool());
       const { x, z } = cellOf(wx, wz);
-      if (game.getActiveTool() === 'ramp' && terrain.inBounds(x, z)) return { x, z, problem: rampProblem(terrain.getMap(), x, z) };
+      if (isInterchangeTool(game.getActiveTool()) && terrain.inBounds(x, z)) {
+        const full = game.getActiveTool() === 'interchange';
+        if (!full && shortRampRef.current) return { x, z, problem: rampProblem(terrain.getMap(), x, z) };
+        const plan = interchangeSpot(terrain.getMap(), x, z, full);
+        return plan ? { x: plan.x, z: plan.z, problem: plan.problem, plan } : { x, z, problem: 'Autópálya mellé / fölé vidd' };
+      }
       if (game.getActiveTool() === 'biground' && terrain.inBounds(x, z)) return roundSpot(terrain.getMap(), x, z);
       if (!kind || !terrain.inBounds(x, z)) return null;
       return { x, z, problem: controlProblem(terrain.getMap(), x, z, kind) };
@@ -538,8 +550,16 @@ function Scene() {
     [game, terrain, cellOf],
   );
   useEffect(() => {
-    if (controlOfTool(activeTool) === null && activeTool !== 'ramp' && activeTool !== 'biground') setTrafficHover(null);
-  }, [activeTool]);
+    if (controlOfTool(activeTool) === null && !isInterchangeTool(activeTool) && activeTool !== 'biground') setTrafficHover(null);
+    if (activeTool !== 'ramp') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyQ' || e.repeat || e.ctrlKey || e.metaKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? '')) return;
+      shortRampRef.current = !shortRampRef.current;
+      if (lastTrafficW.current) setTrafficHover(trafficTarget(...lastTrafficW.current));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeTool, trafficTarget]);
 
   // ---- Signal tool: hover a track, click to place / turn round -----------
   const [signalHover, setSignalHover] = useState<SignalSpot | null>(null);
@@ -559,7 +579,7 @@ function Scene() {
     const set = (e: KeyboardEvent) => {
       if (e.key === 'Shift') pathPlan.setStraight(terrain.getMap(), e.type === 'keydown');
       // Q: right-angled roads, or curves and diagonals too.
-      if (e.code === 'KeyQ' && e.type === 'keydown' && !e.repeat && roadKindOf(activeTool) && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? '')) pathPlan.toggleSquare(terrain.getMap());
+      if (e.code === 'KeyQ' && e.type === 'keydown' && !e.repeat && (roadKindOf(activeTool) || activeTool === 'highway') && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? '')) pathPlan.toggleSquare(terrain.getMap());
     };
     const off = () => pathPlan.setStraight(terrain.getMap(), false);
     window.addEventListener('keydown', set);
@@ -634,7 +654,7 @@ function Scene() {
       active: () => {
         const t = game.getActiveTool();
         if (transport.getSnapshot().view) return false; // network view: stop markers take the clicks
-        return trackOf(t) !== null || stopToolKind(t) !== null || controlOfTool(t) !== null || t === 'ramp' || t === 'biground' || structKindOf(t) !== null || t === 'depot' || t === 'oildepot' || t === 'refinery' || t === 'pipe' || t === 'signal' || (t === 'select' && !getDev().editorOn);
+        return trackOf(t) !== null || stopToolKind(t) !== null || controlOfTool(t) !== null || isInterchangeTool(t) || t === 'biground' || structKindOf(t) !== null || t === 'depot' || t === 'oildepot' || t === 'refinery' || t === 'pipe' || t === 'signal' || (t === 'select' && !getDev().editorOn);
       },
       onHover: (wx: number, wz: number) => {
         const sk = structKindOf(game.getActiveTool());
@@ -665,7 +685,8 @@ function Scene() {
           setDepotHover((cur) => (cur && cur.x0 === h.x0 && cur.z0 === h.z0 && cur.problem === h.problem ? cur : h));
           return;
         }
-        if (controlOfTool(game.getActiveTool()) !== null || game.getActiveTool() === 'ramp' || game.getActiveTool() === 'biground') {
+        if (controlOfTool(game.getActiveTool()) !== null || isInterchangeTool(game.getActiveTool()) || game.getActiveTool() === 'biground') {
+          lastTrafficW.current = [wx, wz];
           const h = trafficTarget(wx, wz);
           setTrafficHover((cur) => (cur && h && cur.x === h.x && cur.z === h.z && cur.problem === h.problem ? cur : h));
           return;
@@ -778,10 +799,15 @@ function Scene() {
           setPipeStart([c.x, c.z]);
           return;
         }
-        if (tool.id === 'ramp') {
+        if (isInterchangeTool(tool.id)) {
           const h = trafficTarget(wx, wz);
-          if (!h || h.problem || !game.canAfford(tool.cost)) return;
-          if (terrain.buildRamp(h.x, h.z)) game.spend(tool.cost);
+          const cost = h?.plan?.cost ?? RAMP_PRICE;
+          if (!h || h.problem || !game.canAfford(cost)) return;
+          const before = terrain.getMap();
+          if (h.plan ? terrain.buildInterchange(h.plan) : terrain.buildRamp(h.x, h.z)) {
+            game.spend(cost);
+            undoStack.current.push({ before, after: terrain.getMap(), cost, at: performance.now() });
+          }
           setTrafficHover(trafficTarget(wx, wz));
           return;
         }
@@ -1007,7 +1033,10 @@ function Scene() {
           canAfford={money >= TOOLS.depot.cost}
         />
       )}
-      {trafficHover && (controlOfTool(activeTool) || activeTool === 'ramp' || activeTool === 'biground') && (
+      {trafficHover?.plan && isInterchangeTool(activeTool) && (
+        <InterchangePreview map={map} cellSize={cellSize} plan={trafficHover.plan} label={activeTool === 'ramp' ? 'Le- és felhajtó' : 'Csomópont'} canAfford={money >= trafficHover.plan.cost} />
+      )}
+      {trafficHover && !trafficHover.plan && (controlOfTool(activeTool) || isInterchangeTool(activeTool) || activeTool === 'biground') && (
         <TrafficPreview
           map={map}
           cellSize={cellSize}
@@ -1015,8 +1044,8 @@ function Scene() {
           z={trafficHover.z}
           kind={controlOfTool(activeTool) ?? (activeTool === 'biground' ? 'biground' : 'ramp')}
           problem={trafficHover.problem}
-          cost={TOOLS[activeTool].cost}
-          canAfford={money >= TOOLS[activeTool].cost}
+          cost={activeTool === 'ramp' ? RAMP_PRICE : TOOLS[activeTool].cost}
+          canAfford={money >= (activeTool === 'ramp' ? RAMP_PRICE : TOOLS[activeTool].cost)}
         />
       )}
       {/* Trucks on their lines (+ the "+$" of deliveries). */}
@@ -1062,9 +1091,9 @@ function Scene() {
           blocked or unaffordable. */}
       {pathSnap.pathbuildingState !== 'idle' && (
         <PathPreview
-          path={hwPreview && !hwPreview.problem ? [...hwPreview.cells, ...hwPreview.caps, ...hwPreview.spans.flatMap((sp) => interiorOf(sp).map(([x, z]) => ({ x, z })))] : pathSnap.previewPath}
+          path={pathSnap.previewPath}
           spans={hwPreview && !hwPreview.problem ? hwPreview.spans : pathSnap.spans}
-          block={!!hwPreview && !hwPreview.problem}
+          highway={hwPreview && !hwPreview.problem ? hwPreview : null}
           red={
             pathSnap.blocked ||
             money < planCost(map, pathSnap, activeTool === 'highway' ? 'highway' : roadKindOf(activeTool) ?? 'main') ||

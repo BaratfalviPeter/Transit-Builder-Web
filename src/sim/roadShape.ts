@@ -8,7 +8,7 @@
  * `RoadNet`: the built network (`mapNet`) or a planned route (`routeNet`).
  */
 
-import { hwAt, isRamp, roadLinked } from './highway';
+import { hwAt, isRamp, roadLinked, roadStep } from './highway';
 import { hasRailAt } from './railNet';
 import { diagCells, diagLinked, diagKey, DIR8, opp8, orthKey, roadCutAt, roundAt, roundArm } from './roadDiag';
 import { stationAt } from './stations';
@@ -161,6 +161,12 @@ export function diagOk(map: TerrainMap, x: number, z: number, nx: number, nz: nu
   if (a && b) return true;
   return a ? slantOk(map, x, z, nx, nz, nx, z) : b ? slantOk(map, x, z, nx, nz, x, nz) : false;
 }
+/** Level, free ground round a diagonal step (a motorway's, a slip road's); `beside`: road cells that may lie beside it. */
+export function diagFree(map: TerrainMap, x: number, z: number, nx: number, nz: number, beside?: (x: number, z: number) => boolean): boolean {
+  const h = map.heights[x][z];
+  if (map.heights[nx][nz] !== h || !clear(map, x, z) || !clear(map, nx, nz)) return false;
+  return [[x, nz], [nx, z]].every(([a, b]) => map.heights[a][b] === h && (diagSide(map, a, b) || (!!beside?.(a, b) && clear(map, a, b))));
+}
 /** A slanted junction: the road cell (vx, vz) beside the diagonal is joined to exactly one of its ends. */
 function slantOk(map: TerrainMap, x: number, z: number, nx: number, nz: number, vx: number, vz: number): boolean {
   if (map.cells[vx][vz] !== CellType.Road || !diagEnd(map, vx, vz) || roundArm(map, x, z) || roundArm(map, nx, nz)) return false;
@@ -183,7 +189,7 @@ export function vergeStep(map: TerrainMap, px: number, pz: number, vx: number, v
     if (link) return null;
     link = [a, b];
   }
-  if (!link) return null;
+  if (!link || link.some(([a, b]) => hwAt(map, a, b) >= 0)) return null;
   // Straight on through one of its ends, coming or going; the diagonal's far side stays free.
   const ahead: [number, number] = [2 * vx - px, 2 * vz - pz];
   for (const [a, b] of [link, [link[1], link[0]]]) {
@@ -231,15 +237,19 @@ export function tidyDiag(map: TerrainMap): TerrainMap {
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (Math.abs(a) + Math.abs(b) !== 2 || (a && b)) side.add((r.x + a) * n + r.z + b);
   for (const k of map.roadDiag ?? []) {
     const [[ax, az], [bx, bz]] = diagCells(n, k);
-    const ok = [[ax, az], [bx, bz]].every(([x, z]) => map.cells[x][z] === CellType.Road && !stationAt(map, x, z) && hwAt(map, x, z) < 0);
-    if (!ok) continue;
+    const ok = [[ax, az], [bx, bz]].every(([x, z]) => map.cells[x][z] === CellType.Road && !stationAt(map, x, z));
+    // A motorway's step / a slip road: the way its traffic goes only.
+    const mw = hwAt(map, ax, az) >= 0 || hwAt(map, bx, bz) >= 0;
+    if (!ok || (mw && !roadStep(map, ax, az, bx, bz) && !roadStep(map, bx, bz, ax, az))) continue;
     // Beside it: free, or (one of them) a road that joins at one end only.
     const cuts: number[] = [], free: number[] = [];
     for (const [vx, vz] of [[ax, bz], [bx, az]]) {
       if (SIDE_OK.has(map.cells[vx][vz])) free.push(vx * n + vz);
       else if (map.cells[vx][vz] === CellType.Road) for (const [ex, ez] of [[ax, az], [bx, bz]]) if (map.roadCut?.has(orthKey(n, vx, vz, ex, ez))) cuts.push(orthKey(n, vx, vz, ex, ez));
     }
-    if (free.length + cuts.length !== 2 || !free.length) continue;
+    // (A slip road leaves along the motorway: that's the cell beside.)
+    const along = mw && [[ax, bz], [bx, az]].some(([x, z]) => hwAt(map, x, z) >= 0) ? 1 : 0;
+    if (free.length + cuts.length + along !== 2 || !free.length) continue;
     keep.add(k);
     for (const v of free) side.add(v);
     for (const c of cuts) cut.add(c);

@@ -18,7 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BANKRUPT_MONTHS,
   GOAL_POPULATION,
-  TOOLS,
+  isInterchangeTool, TOOLS,
   DIRT_SPEED,
   useCitySnapshot,
   useGame,
@@ -56,6 +56,7 @@ const ICON: Record<ToolId, string> = {
   dirtroad: '🟫',
   highway: '🛣️',
   ramp: '↪️',
+  interchange: '🔀',
   rail: '🚆',
   station: '🚉',
   truckstop: '🚚',
@@ -83,6 +84,7 @@ const KEYS: Array<{ code: string; label: string; tool: ToolId }> = [
   { code: 'Digit1', label: '1', tool: 'road' },
   { code: 'KeyX', label: 'X', tool: 'highway' },
   { code: 'KeyC', label: 'C', tool: 'ramp' },
+  { code: 'KeyL', label: 'L', tool: 'interchange' },
   { code: 'Digit2', label: '2', tool: 'rail' },
   { code: 'Digit3', label: '3', tool: 'station' },
   { code: 'Digit4', label: '4', tool: 'truckstop' },
@@ -123,7 +125,7 @@ const PANEL_KEYS: Array<{ code: string; key?: string; label: string; panel: Pane
 const GROUPS: Array<{ title: string; tools: ToolId[] }> = [
   { title: '', tools: ['select'] },
   { title: 'Terep', tools: ['raise', 'lower', 'bulldoze'] },
-  { title: 'Építés', tools: ['dirtroad', 'road', 'highway', 'ramp', 'rail', 'bridge', 'tunnel', 'signal', 'station', 'truckstop', 'depot'] },
+  { title: 'Építés', tools: ['dirtroad', 'road', 'highway', 'ramp', 'interchange', 'rail', 'bridge', 'tunnel', 'signal', 'station', 'truckstop', 'depot'] },
   { title: 'Olaj', tools: ['pipe', 'oildepot', 'refinery'] },
   { title: 'Forgalom', tools: ['yield', 'stop', 'light', 'roundabout', 'biground'] },
 ];
@@ -136,8 +138,9 @@ const HINT: Record<ToolId, string> = {
   bulldoze: 'Bontás — út, sín, megálló, tábla, fa; húzva is',
   road: 'Főút (aszfalt) — húzd az egeret a célig: átlósan és ívben is megy, kikerüli az akadályokat, a víz fölé hidat, az autópálya alá aluljárót épít, a fákat kivágja · vagy kattintgatva, darabonként · Q: íves / derékszögű · Shift: egyenesen · földútra húzva felújítja · Ctrl+Z: visszavonás · Esc: mégse',
   dirtroad: `Földút — olcsó, kis fenntartású, de a kamionok ${Math.round(DIRT_SPEED * 100)}%-os sebességgel mennek rajta és jobban kopnak (drágább üzemeltetés) · Főúttal (1) ráhúzva felújítható · húzd az egeret, vagy kattintgass · Q: íves / derékszögű · Shift: egyenesen · Ctrl+Z: visszavonás · Esc: mégse`,
-  highway: 'Autópálya — húzd végig (egyenesek és derékszögű kanyarok): a húzott sor a menetirány, mellette balra a másik irány · víz / völgy fölött magától híd, hegyen át alagút · a végein útvég, oda köss utat · keresztezni aluljáróval lehet · Esc: mégse',
-  ramp: 'Felhajtó — az autópálya mellé, a külső oldalára (egyenes szakasz mellé): innen lehet rá- és lehajtani; köss hozzá utat · a másik irányhoz a túloldalra is kell egy',
+  highway: 'Autópálya — húzd végig: széles ívekkel fordul (Q: derékszögű sarkokkal), a vége mindig egyenes · a húzott sor a menetirány, mellette balra a másik irány · víz / völgy fölött magától híd, hegyen át alagút · a végein útvég, oda köss utat · keresztezni aluljáróval lehet, egyenes, nem átlós szakaszon · Esc: mégse',
+  ramp: 'Le- és felhajtó — egy egyenes autópálya-szakasz mellé (13 mező), arra az oldalra, ahol a kurzor van: hosszú lehajtó és felhajtó, kint találkoznak, oda köss utat · csak az egyik irányt szolgálja, a másikhoz a túloldalra is kell · Q: régi, 1 mezős felhajtó · Ctrl+Z: visszavonás',
+  interchange: 'Autópálya-csomópont — egy egyenes autópálya-szakaszra (13 mező, mindkét oldalon 3 szabad mező): mindkét irány le- és felhajtója, aluljáróval összekötve · a két végéhez köss utat · Ctrl+Z: visszavonás',
   rail: 'Sín — a legrövidebb sín a kurzorig (bármilyen hosszú), oldalra húzva kanyarodik · Shift: csak egyenesen · kattintás: lerakja és folytatod · Esc: vége · végállomáson hurok kell',
   signal: 'Vasúti jelző — kattints a sínre: arra az oldalra kerül, ahol a kurzor van, és az ott (jobb kéz felől) haladó vonatoknak szól · újra kattintva megfordul · Bontás (B): leszedi · váltótól legyen 1–2 cella távolságra',
   station: 'Vasútállomás — egy ipar telkének oldalára kattints · Q: peronhossz (6 / 8 / 10 / 12 cella; a hosszú vonatnak) · a vágány mindkét végét bekötheted (pl. hurokba)',
@@ -395,7 +398,7 @@ export function GameUI() {
                       type="button"
                       className={'ui-tool' + (active === id ? ' is-active' : '') + (poor ? ' is-poor' : '')}
                       onClick={() => pickTool(id)}
-                      title={`${t.label}${t.cost ? ` · $${t.cost}${id === 'road' || id === 'dirtroad' || id === 'highway' || id === 'rail' || id === 'raise' || id === 'lower' ? ' / cella' : ''}` : ''}${KEY_OF[id] ? ` (${KEY_OF[id]})` : ''}`}
+                      title={`${t.label}${t.cost ? ` · $${t.cost}${isInterchangeTool(id) ? '-tól' : ''}${id === 'road' || id === 'dirtroad' || id === 'highway' || id === 'rail' || id === 'raise' || id === 'lower' ? ' / cella' : ''}` : ''}${KEY_OF[id] ? ` (${KEY_OF[id]})` : ''}`}
                     >
                       {KEY_OF[id] && <kbd className="ui-tool__key">{KEY_OF[id]}</kbd>}
                       <span className="ui-tool__icon" aria-hidden>

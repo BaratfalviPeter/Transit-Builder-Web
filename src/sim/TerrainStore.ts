@@ -9,6 +9,7 @@
  * Grid indexing matches `generateTerrain`: cells[x][z], x,z in [0, size).
  */
 
+import { slipOf, type InterchangePlan } from './interchange';
 import { rampProblem, type HighwayPlan } from './highway';
 import type { RoadKind } from './roads';
 import { DEPOT_SIZE, depotCells, depotProblem, depotTracks, type DepotRot } from './depot';
@@ -235,7 +236,7 @@ export class TerrainStore {
       placed++;
     }
     this.roadCount += placed;
-    this.commit({ cells, highway, dirt, ramps }, true);
+    this.commit({ cells, highway, dirt, ramps, ...(plan.links.length ? { roadDiag: new Set([...(this.map.roadDiag ?? []), ...plan.links]) } : {}) }, true);
     this.emit();
     for (const id of spanIds) this.layOnStructure(id, 'road');
     return placed;
@@ -275,6 +276,29 @@ export class TerrainStore {
     }
     this.commit({ cells, rounds: this.map.rounds!.filter((o) => o !== r) }, true);
     this.roadCount = this.countType(CellType.Road);
+    this.emit();
+    return true;
+  }
+
+  /** Slip roads / a whole motorway junction (interchange.ts). */
+  buildInterchange(plan: InterchangePlan): boolean {
+    if (plan.problem || !plan.cells.length) return false;
+    const before = this.map;
+    if (plan.span && !this.buildStructure(plan.span.kind, plan.span.a, plan.span.b)) {
+      this.map = before;
+      return false;
+    }
+    const n = this.map.size, cells = this.map.cells.map((c) => c.slice()), dirt = new Set(this.map.dirt ?? []);
+    for (const { x, z } of plan.cells) {
+      cells[x][z] = CellType.Road;
+      dirt.delete(x * n + z);
+    }
+    this.commit({ cells, dirt, roadDiag: new Set([...(this.map.roadDiag ?? []), ...plan.links]) }, true);
+    this.roadCount = this.countType(CellType.Road);
+    if (plan.span) {
+      const all = this.map.structures!;
+      this.layOnStructure(all[all.length - 1].id, 'road');
+    }
     this.emit();
     return true;
   }
@@ -791,6 +815,20 @@ export class TerrainStore {
       next.add(key);
       this.map = { ...this.map, cleared: next };
       this.applyCell(x, z, this.map.heights[x][z] > 0 ? CellType.Hill : CellType.Empty);
+      this.emit();
+      return true;
+    }
+    // A slip road goes as a whole (a piece of it is no use).
+    const slip = current === CellType.Road ? slipOf(this.map, x, z) : [];
+    if (slip.length) {
+      const cells = this.map.cells.map((c) => c.slice()), next = new Set(cleared), dirt = new Set(this.map.dirt ?? []);
+      for (const [a, b] of slip) {
+        cells[a][b] = this.map.heights[a][b] > 0 ? CellType.Hill : CellType.Empty;
+        next.add(cellKey(this.map.size, a, b));
+        dirt.delete(cellKey(this.map.size, a, b));
+      }
+      this.commit({ cells, cleared: next, dirt }, true);
+      this.roadCount = this.countType(CellType.Road);
       this.emit();
       return true;
     }

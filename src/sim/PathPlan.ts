@@ -29,6 +29,9 @@
  * done by the canvas (TerrainStore + GameState).
  */
 
+import { hwAt } from './highway';
+import { hwNext, hwPrev } from './hwShape';
+import { DIR8, opp8 } from './roadDiag';
 import { cellsToBuild, findTrackPath, isTrackPassable, type GridCell, type TrackType } from './pathfind';
 import { interiorOf, type PlannedSpan } from './structures';
 import { canRailCell, EMPTY_NET, snapToNet } from './railNet';
@@ -88,6 +91,18 @@ const TRAIL_BEND = 0.12;
 const TRAIL_BEND_MIN = 2.5;
 /** The cursor on something no road can be on: the route goes to a free cell this near instead. */
 const GOAL_NEAR = 2;
+
+/** Carrying on a motorway from its end (or the road cell joined to it): the direction it goes on in. */
+function motorwayHead(map: TerrainMap, c: GridCell): number | undefined {
+  if (!map.highway?.size) return undefined;
+  const n = map.size, k = c.x * n + c.z, d = hwAt(map, c.x, c.z);
+  if (d >= 0) return hwNext(map.highway, n, k) < 0 ? d : hwPrev(map.highway, n, k) < 0 ? opp8(d) : undefined;
+  for (let e = 0; e < 4; e++) {
+    const x = c.x + DIR8[e][0], z = c.z + DIR8[e][1], h = hwAt(map, x, z);
+    if (h === opp8(e) || h === e) return opp8(e); // it ends here / starts from here
+  }
+  return undefined;
+}
 
 /** Why no road gets to cell `c` — Hungarian, for the plan card. */
 function roadObstacle(map: TerrainMap, c: GridCell): string {
@@ -240,7 +255,11 @@ export class PathPlan {
     const away = diag ? TRAIL_COST_DIAG : TRAIL_COST;
     const steered = !axis && near.size > 0 && (!diag || this.bent(start, to));
     const extra = steered ? (x: number, z: number) => (near.has(x * n + z) ? 0 : away) : undefined;
-    const r = findTrackPath(map, start, to, CellType.Road, { spans: !this.free, free: this.free, axis, extra, diag });
+    const curves = this.free && !this.square;
+    const opts = { spans: !this.free, free: this.free, axis, extra };
+    let r = findTrackPath(map, start, to, CellType.Road, { ...opts, diag: diag || curves, head: curves ? motorwayHead(map, start) : undefined });
+    // (Too near for curves: straight and square.)
+    if (curves && r.blocked) r = findTrackPath(map, start, to, CellType.Road, opts);
     const over = new Set(r.spans.flatMap((sp) => interiorOf(sp).map(([x, z]) => x * n + z)));
     const newCells = r.path.filter((c) => over.has(c.x * n + c.z) || map.cells[c.x][c.z] !== CellType.Road).length;
     let why: string | null = null;

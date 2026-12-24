@@ -20,6 +20,7 @@
  * `blocked: true`, so the UI can show it red.
  */
 
+import { HW_RUN } from './hwShape';
 import { interiorAt, groundStepOk, MAX_SPAN, structureProblem, structureStep, UNDERPASS_MAX, type PlannedSpan } from './structures';
 import {
   canBuildRailAt,
@@ -61,6 +62,8 @@ export interface PathOptions {
   diag?: boolean;
   /** Every cell will do (dearer where nothing can be built): the caller checks the route itself (motorway). */
   free?: boolean;
+  /** `free` + `diag` (a motorway's curves): the direction (DIR8) it has to start in. */
+  head?: number;
 }
 
 /** Cost of stepping onto a fresh (to-be-built) cell. */
@@ -224,8 +227,10 @@ export function findTrackPath(
 
   const minStep = Math.min(STEP_COST, REUSE_COST);
   const diag = !!opts.diag && !opts.free && type === CellType.Road;
-  const HEADS = diag ? 8 : 4;
-  const away = diag
+  // A motorway: bends of 45°, HW_RUN steps straight between two; both ends along an axis.
+  const wide = !!opts.diag && !!opts.free;
+  const HEADS = diag || wide ? 8 : 4;
+  const away = diag || wide
     ? (x: number, z: number) => Math.max(Math.abs(x - goal.x), Math.abs(z - goal.z)) + (Math.SQRT2 - 1) * Math.min(Math.abs(x - goal.x), Math.abs(z - goal.z))
     : (x: number, z: number) => Math.abs(x - goal.x) + Math.abs(z - goal.z);
   const h = (x: number, z: number) => away(x, z) * minStep;
@@ -245,6 +250,7 @@ export function findTrackPath(
   for (let d = 0; d < HEADS; d++) {
     if (!opts.free && !axisOk(startKind, d)) continue;
     if (opts.axis && AXIS[d] !== opts.axis) continue;
+    if (wide && (d > 3 || (opts.head !== undefined && (DX[d] !== DIR8[opts.head][0] || DZ[d] !== DIR8[opts.head][1])))) continue;
     const s = startCell * 8 + d;
     g[s] = onward >= 0 && COS[onward][d] > -0.1 ? turnCost(onward, d) : 0;
     f[s] = g[s] + h(start.x, start.z);
@@ -277,17 +283,17 @@ export function findTrackPath(
     const x = (cell / n) | 0;
     const z = cell - x * n;
 
-    if (x === goal.x && z === goal.z) {
+    if (x === goal.x && z === goal.z && (!wide || d < 4)) {
       found = s;
       break;
     }
     const dist = away(x, z);
-    if (dist < bestDist || (dist === bestDist && g[s] < bestG)) {
+    if ((!wide || d < 4) && (dist < bestDist || (dist === bestDist && g[s] < bestG))) {
       best = s;
       bestDist = dist;
       bestG = g[s];
     }
-    if (++expansions > (diag ? MAX_EXPANSIONS_DIAG : MAX_EXPANSIONS)) break;
+    if (++expansions > (diag || wide ? MAX_EXPANSIONS_DIAG : MAX_EXPANSIONS)) break;
 
     const hHere = map.heights[x][z];
     // Start states carry a dummy heading: no turn cost / U-turn rule there.
@@ -296,6 +302,26 @@ export function findTrackPath(
     // Heading along a bridge / tunnel here: up on (down in) it, no way off but its end.
     const along = !!span && isXDir(d) === (span.a[1] === span.b[1]) && d < 4;
     const seed = diag && from[s] < 0; // (its own heading only: that is what it paid for)
+    if (wide) {
+      for (let nd = 0; nd < HEADS; nd++) {
+        const first = from[s] < 0;
+        if (first ? nd !== d : COS[d][nd] < 0.5) continue;
+        if (opts.axis && AXIS[nd] !== opts.axis) continue;
+        const k = first || nd !== d ? HW_RUN : 1;
+        const nx = x + DX[nd] * k, nz = z + DZ[nd] * k;
+        if (nx < 0 || nz < 0 || nx >= n || nz >= n) continue;
+        let cost = nd === d ? 0 : FREE_TURN / 2;
+        for (let i = 1; i <= k; i++) {
+          const a = x + DX[nd] * i, b = z + DZ[nd] * i;
+          let bad = !passable(a, b);
+          // (A diagonal takes the ground beside it too.)
+          if (nd > 3) bad ||= map.heights[a][b] !== map.heights[x][z] || !passable(a, b - DZ[nd]) || !passable(a - DX[nd], b);
+          cost += (STEP_COST + (bad ? (nd > 3 ? 3 * FREE_BAD : FREE_BAD) : 0) + (opts.extra?.(a, b) ?? 0)) * (nd > 3 ? Math.SQRT2 : 1);
+        }
+        relax(s, (nx * n + nz) * 8 + nd, g[s] + cost, nx, nz);
+      }
+      continue;
+    }
     for (let nd = 0; nd < HEADS; nd++) {
       if ((seed || along) && nd !== d) continue;
       if (diag && COS[d][nd] < -0.1) continue; // never sharper than a right angle

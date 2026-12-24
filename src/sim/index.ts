@@ -37,6 +37,8 @@ export * from './roadDiag';
 export * from './rounds';
 export * from './roadShape';
 export * from './highway';
+export * from './hwShape';
+export * from './interchange';
 export {
   OIL_DEPOT_PRICE,
   REFINERY_PRICE,

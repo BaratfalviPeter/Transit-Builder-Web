@@ -23,6 +23,14 @@ export const DIR8: ReadonlyArray<readonly [number, number]> = [
 ];
 export const opp8 = (d: number) => (d < 4 ? (d + 2) % 4 : 4 + ((d - 2) % 4));
 
+export const stepLength = (d: number) => (d < 4 ? 1 : Math.SQRT2);
+export const dirCosine = (a: number, b: number) => (DIR8[a][0] * DIR8[b][0] + DIR8[a][1] * DIR8[b][1]) / (stepLength(a) * stepLength(b));
+/** Direction `d` turned by `k` × 45° to the right (+) / left (−). */
+export const turn8 = (d: number, k: number): number => {
+  const i = (((d < 4 ? d * 2 : (d - 4) * 2 + 1) + k) % 8 + 8) % 8;
+  return i % 2 ? 4 + (i - 1) / 2 : i / 2;
+};
+
 /** Key of the diagonal link between two cells (either order) in `map.roadDiag`. */
 export function diagKey(n: number, x: number, z: number, nx: number, nz: number): number {
   return nx > x ? (x * n + z) * 2 + (nz > z ? 0 : 1) : (nx * n + nz) * 2 + (z > nz ? 0 : 1);

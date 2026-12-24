@@ -9,6 +9,7 @@
  * terrain underneath. A gentle opacity pulse makes it read as a hologram.
  */
 
+import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { useLayoutEffect, useMemo } from 'react';
 import * as THREE from 'three';
@@ -17,12 +18,14 @@ import {
   interiorOf,
   levelAt,
   type GridCell,
+  type HighwayPlan,
+  type InterchangePlan,
   type PlannedSpan,
   type PlanStep,
   type TerrainMap,
 } from '../sim';
 import { groundAtGrid, sampleTrack, sweepBar, toGeometry } from './railGeometry';
-import { buildRoadHologram } from './roadMesh';
+import { buildHighwayHologram, buildRoadHologram } from './roadMesh';
 
 export const HOLO_GREEN = '#3ccf6a';
 export const HOLO_RED = '#e5483b';
@@ -38,8 +41,8 @@ export interface PathPreviewProps {
   railPts?: number[];
   /** Bridges / underpasses the route builds. */
   spans?: ReadonlyArray<PlannedSpan>;
-  /** The cells are a motorway's (all neighbours join). */
-  block?: boolean;
+  /** It is a motorway: its cells etc. */
+  highway?: HighwayPlan | null;
   /** Point A (always marked, even before the route has any piece). */
   start?: GridCell | null;
   /** Rail: the route branches off / merges into existing track at its start / end (a switch). */
@@ -200,24 +203,47 @@ function RailHologram(props: PathPreviewProps) {
 }
 
 /** Road hologram: the planned road's own shape, with a bright centre line; bridges at their deck's height. */
-function RoadHologram({ path, red, map, cellSize, spans, block }: PathPreviewProps) {
+function RoadHologram({ path, red, map, cellSize, spans, highway }: PathPreviewProps) {
   const mats = useHolo(red);
   const geo = useMemo(() => {
+    if (highway) return buildHighwayHologram(map, cellSize, highway);
     const level = new Map<number, number>();
     for (const s of spans ?? []) for (const [x, z] of interiorOf(s)) level.set(x * map.size + z, levelAt(map, s.a));
-    return buildRoadHologram(map, cellSize, path, (x, z) => level.get(x * map.size + z) ?? interiorAt(map, x, z)?.level, block);
-  }, [path, spans, block, map, cellSize]);
+    return buildRoadHologram(map, cellSize, path, (x, z) => level.get(x * map.size + z) ?? interiorAt(map, x, z)?.level);
+  }, [path, spans, highway, map, cellSize]);
   useLayoutEffect(() => () => {
     geo.top?.dispose();
     geo.line?.dispose();
   }, [geo]);
   if (path.length === 0) return null;
-  const ends = block ? [] : path.length > 1 ? [path[0], path[path.length - 1]] : [path[0]];
+  const ends = highway ? [] : path.length > 1 ? [path[0], path[path.length - 1]] : [path[0]];
   return (
     <group>
       {geo.top && <mesh geometry={geo.top} material={mats.slab} raycast={() => null} renderOrder={10} />}
       {geo.line && <mesh geometry={geo.line} material={mats.glow} raycast={() => null} renderOrder={11} />}
       <Beacons cells={ends} map={map} cellSize={cellSize} mat={mats.glow} />
+    </group>
+  );
+}
+
+/** The slip roads / motorway junction a click would build (or a mark on the spot where it can't). */
+export function InterchangePreview({ map, cellSize, plan, label, canAfford }: { map: TerrainMap; cellSize: number; plan: InterchangePlan; label: string; canAfford: boolean }) {
+  const reason = plan.problem ?? (canAfford ? null : 'Nincs elég pénz');
+  const mats = useHolo(reason !== null);
+  const { ways, x, z } = plan;
+  const geo = useMemo(() => buildHighwayHologram(map, cellSize, { ways: ways.length ? ways : [[{ x: x - 0.4, z }, { x: x + 0.4, z }]] }), [map, cellSize, ways, x, z]);
+  useLayoutEffect(() => () => {
+    geo.top?.dispose();
+    geo.line?.dispose();
+  }, [geo]);
+  const half = (map.size - 1) / 2;
+  return (
+    <group>
+      {geo.top && <mesh geometry={geo.top} material={mats.slab} raycast={() => null} renderOrder={10} />}
+      {geo.line && <mesh geometry={geo.line} material={mats.glow} raycast={() => null} renderOrder={11} />}
+      <Html zIndexRange={[10, 0]} position={[(x - half) * cellSize, (groundAtGrid(map, x, z) + 0.9) * cellSize, (z - half) * cellSize]} center style={{ pointerEvents: 'none' }}>
+        <div className={'station-tip' + (reason ? ' is-bad' : '')}>{reason ?? `${label} · $${plan.cost}`}</div>
+      </Html>
     </group>
   );
 }

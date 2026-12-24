@@ -20,6 +20,7 @@ import {
   CellType,
   cellCornerHeights,
   cutAt,
+  levelAt as levelAtCell,
   hasRailAt,
   HW_VEC,
   hwAt,
@@ -28,17 +29,17 @@ import {
   mapNet,
   routeNet,
   isDirt,
-  isRamp,
   armCell,
   roundAt,
-  rightOf,
   roadLinkDir,
   roadLinked,
   signJunction,
+  slipCells,
   stationAt,
   type HwDir,
   type TerrainMap,
 } from '../sim';
+import { band, highways, hwLines, roundedLine } from './hwMesh';
 import { roundabout } from './roundMesh';
 import { curvedCell, holoLine, isCurved, type EndMark } from './roadCurve';
 import { CELL_STYLE } from './terrainStyle';
@@ -386,6 +387,7 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
   const bit = (x: number, z: number, d: number) => inMap(map, x, z) && (links[x * n + z] & (1 << d)) !== 0;
   const COUNT = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
   const net = map.roadDiag?.size ? mapNet(map) : null;
+  const slips = slipCells(map);
   const fanout = (x: number, z: number) => (!inMap(map, x, z) ? 0 : net && hwAt(map, x, z) < 0 ? bitCount(net.dirs(x, z)) : COUNT[links[x * n + z]]);
 
   for (const k of roads) {
@@ -393,10 +395,7 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
     if (cutAt(map, x, z)) continue; // an underpass's ramp: Structures.tsx
     if (roundAt(map, x, z)) continue; // an arm of a large roundabout: below
     const D = drapeOf(map, x, z, cellSize);
-    if (hwAt(map, x, z) >= 0) {
-      highwayCell(S, map, D, x, z);
-      continue;
-    }
+    if (hwAt(map, x, z) >= 0) continue; // motorways: below
     const arms = DIRS.map((d) => bit(x, z, d)) as unknown as CellShape['arms'];
     const count = fanout(x, z);
     const dirt = isDirt(map, x, z);
@@ -416,7 +415,8 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
         return arms[d] && !arms[e] && bit(x + ax, z + az, e) && fanout(x + ax, z + az) >= 3;
       },
     };
-    if (net && isCurved(net, x, z)) {
+    const oneWay = slips.get(k);
+    if (net && (oneWay !== undefined || isCurved(net, x, z))) {
       const own = control === 'yield' || control === 'stop' ? control : null;
       const sign = own ? signJunction(map, x, z) : null;
       const end = (d: number): EndMark | null => {
@@ -426,7 +426,7 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
         return { zebra: c.town && !stationAt(map, jx, jz), bar: sign && sign[0] === jx && sign[1] === jz ? own : light ? 'stop' : null };
       };
       const drop = (dx: number, dz: number) => map.cells[x + dx]?.[z + dz] === CellType.Water;
-      curvedCell(S, drapeOver(map, x, z, cellSize), { net, x, z, dirt, town: c.town, bare: rail || !!c.full, roundabout, solid, end, drop }, dirt ? 'dirt' : c.town ? 'town' : 'asphalt', cellSize);
+      curvedCell(S, drapeOver(map, x, z, cellSize), { net, x, z, dirt, town: c.town, bare: rail || !!c.full, roundabout, solid, end, drop, oneWay, over: map.highway?.size ? (u, v) => hwAt(map, Math.round(x + u), Math.round(z + v)) >= 0 : undefined }, dirt ? 'dirt' : c.town ? 'town' : 'asphalt', cellSize);
       continue;
     }
     const lines = surface(S, D, c, dirt ? 'dirt' : c.town ? 'town' : 'asphalt');
@@ -441,6 +441,7 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
     if (!rail && !block) paint(S.marks, map, D, c, count, alongX, { bit, fanout, town: (a, b) => town[a * n + b] === 1 });
     if (!rail && !c.full) furniture(S.props, map, D, c, straight, alongX, cellSize);
   }
+  highways(S, drapeOver(map, 0, 0, cellSize), map);
   for (const r of map.rounds ?? []) {
     const arms = DIRS.map((d) => bit(...armCell(r, d), d));
     roundabout(S, drapeOver(map, r.x, r.z, cellSize), arms, DIRS.some((d) => arms[d] && town[armCell(r, d)[0] * n + armCell(r, d)[1]] === 1));
@@ -597,55 +598,41 @@ function furniture(B: Sheet, map: TerrainMap, D: Drape, c: CellShape, straight: 
   }
 }
 
-const HW_EDGE = 0.43; // edge lines: this far from the lane divider
+export const HW_EDGE = 0.43; // edge lines: this far from the lane divider
 
-/**
- * A motorway cell: one carriageway (2 lanes): the divider between them, solid
- * edge lines (open where a ramp joins), a barrier towards the other one.
- */
-function highwayCell(S: RoadSheets, map: TerrainMap, D: Drape, x: number, z: number): void {
-  const n = map.size, k = x * n + z;
-  const d = hwAt(map, x, z) as HwDir;
-  S.top.quad(D(-0.5, -0.5, Y_TOP), D(0.5, -0.5, Y_TOP), D(0.5, 0.5, Y_TOP), D(-0.5, 0.5, Y_TOP), 'highway');
-  // The direction it is entered from: the motorway cell behind flowing in.
-  let din: HwDir = d;
-  for (const dd of DIRS) {
-    const [vx, vz] = HW_VEC[dd];
-    if (hwAt(map, x - vx, z - vz) === dd) din = dd;
+/** A planned motorway (its cells with their directions, end caps, bridges) or slip roads (`ways`), as a hologram. */
+export function buildHighwayHologram(
+  map: TerrainMap,
+  cellSize: number,
+  plan: {
+    cells?: ReadonlyArray<{ x: number; z: number; d: number }>;
+    caps?: ReadonlyArray<{ x: number; z: number }>;
+    spans?: ReadonlyArray<{ a: readonly [number, number]; b: readonly [number, number]; kind: string }>;
+    ways?: ReadonlyArray<ReadonlyArray<{ x: number; z: number }>>;
+  },
+): { top: THREE.BufferGeometry | null; line: THREE.BufferGeometry | null } {
+  const S = newSheets(), line = new Sheet(), n = map.size;
+  const over = drapeOver(map, 0, 0, cellSize);
+  const D: Drape = (u, v, y) => over(u, v, y + 0.06);
+  for (const l of hwLines(new Map((plan.cells ?? []).map((c) => [c.x * n + c.z, c.d])), n)) {
+    band(S.top, D, l, -0.5, 0.5, Y_TOP, 'line');
+    band(line, D, l, -0.04, 0.04, 0.04, 'line');
   }
-  const vin = HW_VEC[din], vout = HW_VEC[d];
-  const rin = HW_VEC[rightOf(din)], rout = HW_VEC[rightOf(d)];
-  const line = (o: number, dashed: boolean) => {
-    const a: [number, number] = [-0.5 * vin[0] + o * rin[0], -0.5 * vin[1] + o * rin[1]];
-    const b: [number, number] = [0.5 * vout[0] + o * rout[0], 0.5 * vout[1] + o * rout[1]];
-    const pts: Array<[number, number]> = din === d ? [a, b] : [a, [o * (rin[0] + rout[0]), o * (rin[1] + rout[1])], b];
-    if (!dashed) return strip(S.marks, D, pts, 0.013, Y_MARK, 'line');
-    for (let i = 1; i < pts.length; i++) {
-      const [u0, v0] = pts[i - 1], [u1, v1] = pts[i];
-      // Two dashes a cell (one per half in a bend).
-      for (const t of din === d ? [0.25, 0.75] : [0.5]) {
-        const l = Math.hypot(u1 - u0, v1 - v0), h = 0.13 / l;
-        const at = (f: number): [number, number] => [u0 + (u1 - u0) * f, v0 + (v1 - v0) * f];
-        strip(S.marks, D, [at(t - h), at(t + h)], DASH_HW, Y_MARK, 'line');
-      }
-    }
-  };
-  line(0, true);
-  const [ox, oz] = HW_VEC[rightOf(d)];
-  if (!isRamp(map, x + ox, z + oz)) line(HW_EDGE, false);
-  line(-HW_EDGE, false);
-  // The barrier on each side shared with the other carriageway (drawn once).
-  const cs = D(0.5, 0, 0)[0] - D(-0.5, 0, 0)[0];
-  for (const [vx, vz] of HW_VEC) {
-    const nx = x + vx, nz = z + vz;
-    if (hwAt(map, nx, nz) < 0 || roadLinked(map, x, z, nx, nz) || nx * n + nz < k) continue;
-    const ax: [number, number] = vx !== 0 ? [0, 1] : [1, 0];
-    for (const t of [-0.25, 0.25]) {
-      const p = D(vx * 0.5 + ax[0] * t, vz * 0.5 + ax[1] * t, Y_TOP);
-      S.props.box(p, ax, 0.255 * cs, 0.034 * cs, 0.03 * cs, 'steel');
-      S.props.box(p, ax, 0.255 * cs, 0.016 * cs, 0.085 * cs, 'steel');
-    }
+  for (const c of plan.caps ?? []) S.top.quad(D(c.x - 0.45, c.z - 0.45, Y_TOP), D(c.x + 0.45, c.z - 0.45, Y_TOP), D(c.x + 0.45, c.z + 0.45, Y_TOP), D(c.x - 0.45, c.z + 0.45, Y_TOP), 'line');
+  for (const { a, b, kind } of plan.spans ?? []) {
+    const flat = drapeOf(map, 0, 0, cellSize, levelAtCell(map, a) - (kind === 'tunnel' ? 0.02 : 0));
+    const E: Drape = (u, v, y) => flat(u, v, y + 0.06);
+    const dx = Math.sign(b[0] - a[0]), dz = Math.sign(b[1] - a[1]);
+    const l = [0, 1].map((i) => ({ x: i ? b[0] - dx / 2 : a[0] + dx / 2, z: i ? b[1] - dz / 2 : a[1] + dz / 2, tx: dx, tz: dz }));
+    band(S.top, E, l, -0.45, 0.45, Y_TOP, 'line');
+    band(line, E, l, -0.04, 0.04, 0.04, 'line');
   }
+  for (const w of plan.ways ?? []) {
+    const l = roundedLine(w, 0.5);
+    band(S.top, D, l, -ROAD_HALF, ROAD_HALF, Y_TOP + 0.01, 'line');
+    band(line, D, l, -0.04, 0.04, 0.05, 'line');
+  }
+  return { top: S.top.geometry(), line: line.geometry() };
 }
 
 /** The planned route as a road-shaped hologram (surface, centre line). */
@@ -655,8 +642,6 @@ export function buildRoadHologram(
   cells: ReadonlyArray<{ x: number; z: number }>,
   /** Cells of a planned bridge: the deck's height. */
   levelAt: (x: number, z: number) => number | undefined,
-  /** Join every pair of neighbours (a motorway's rows), not just along the route. */
-  block = false,
 ): { top: THREE.BufferGeometry | null; line: THREE.BufferGeometry | null } {
   const n = map.size, S = newSheets(), line = new Sheet();
   const links = new Map<number, number>();
@@ -668,14 +653,12 @@ export function buildRoadHologram(
     links.set(key(a.x, a.z), links.get(key(a.x, a.z))! | (1 << d));
     links.set(key(b.x, b.z), links.get(key(b.x, b.z))! | (1 << (d + 2) % 4));
   };
-  if (block) {
-    for (const c of cells) for (const [dx, dz] of HW_VEC) if (links.has(key(c.x + dx, c.z + dz))) join(c, { x: c.x + dx, z: c.z + dz });
-  } else for (let i = 1; i < cells.length; i++) join(cells[i - 1], cells[i]);
+  for (let i = 1; i < cells.length; i++) join(cells[i - 1], cells[i]);
   const bit = (x: number, z: number, d: number) => ((links.get(key(x, z)) ?? 0) & (1 << d)) !== 0;
-  const net = block ? null : routeNet(map, cells);
+  const net = routeNet(map, cells);
   for (const k of links.keys()) {
     const x = Math.floor(k / n), z = k % n;
-    if (net && isCurved(net, x, z)) {
+    if (isCurved(net, x, z)) {
       const over = drapeOver(map, x, z, cellSize);
       const D: Drape = (u, v, y) => over(u, v, y + 0.06);
       curvedCell(S, D, { net, x, z, dirt: false, town: false, bare: true, roundabout: false, solid: () => false, end: () => null, drop: () => false }, 'line', cellSize);
@@ -689,8 +672,7 @@ export function buildRoadHologram(
       const [ax, az] = HW_VEC[d as HwDir], [bx, bz] = HW_VEC[e as HwDir];
       return bit(x + ax, z + az, e) && bit(x + bx, z + bz, d);
     };
-    surface(S, D, { x, z, arms, solid, branch: () => false, dirt: false, town: false, full: block }, 'line');
-    if (block) continue;
+    surface(S, D, { x, z, arms, solid, branch: () => false, dirt: false, town: false, full: false }, 'line');
     const count = arms.filter(Boolean).length;
     if (count === 2 && !(arms[0] && arms[2]) && !(arms[1] && arms[3])) strip(line, D, bendArc(arms, 0), 0.05, 0.04, 'line');
     else for (const d of DIRS) if (arms[d]) strip(line, D, [[0, 0], [HW_VEC[d][0] * 0.5, HW_VEC[d][1] * 0.5]], 0.05, 0.04, 'line');

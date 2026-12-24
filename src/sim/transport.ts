@@ -48,7 +48,7 @@
  * runtime state, read by the 3D view every frame. Pure TypeScript.
  */
 
-import { deckBoxes, groundStepOk, inBoxes, interiorAt, roadLinkFrom } from './structures';
+import { deckBoxes, groundStepOk, inBoxes, interiorAt, otherLevel, roadLinkFrom } from './structures';
 import {
   CellType,
   getSlopeKind,
@@ -91,6 +91,7 @@ import { HIGHWAY_SPEED, HW_VEC, hwAt, isRamp, roadJumpOk, roadLinked, roadStep }
 export { laneAt, nearestS, polyLane, type Lane };
 import { activeControl, lightAxis, lightState } from './traffic';
 import { diagLinked, DIR8, junctionCell, roadCell, roundArm, type Round } from './roadDiag';
+import { hwReach } from './hwShape';
 import { armCell, ROUND_R, ROUND_TURN } from './rounds';
 import { bendReach, mapNet } from './roadShape';
 import {
@@ -201,6 +202,8 @@ const RING_PAST = 1.05;
 const RING_MAX = 6;
 /** Routing cost of a quarter of the ring. */
 const RING_STEP = 4 * MAIN_STEP;
+/** Rounding of the way off / onto a motorway by a slip road. */
+export const SLIP_REACH = 0.9;
 /** Longest rounding of a hairpin at a slanted junction (cells along both roads). */
 const HAIRPIN = 0.85;
 /** Seconds stopped at a stop (un)loading. */
@@ -552,7 +555,7 @@ export function roadRoute(map: TerrainMap, from: Cell[], to: Cell[], oneWay = fa
       if (map.roadDiag?.size)
         for (let d = 4; d < 8; d++) {
           const nx = x + DIR8[d][0], nz = z + DIR8[d][1];
-          if (isRoad(nx, nz) && prev[nx * n + nz] !== -1 && diagLinked(map, x, z, nx, nz)) relax(c, nx * n + nz, Math.SQRT2);
+          if (isRoad(nx, nz) && prev[nx * n + nz] !== -1 && diagLinked(map, x, z, nx, nz) && (!hw || roadStep(map, x, z, nx, nz))) relax(c, nx * n + nz, Math.SQRT2);
         }
     }
   }
@@ -574,6 +577,8 @@ export function buildLane(
   roundabout?: (x: number, z: number) => boolean,
   reach?: (x: number, z: number) => number,
   round?: (x: number, z: number) => { r: Round; d: number } | null,
+  /** An old right-angled motorway corner there (an arc too)? */
+  hwBend?: (x: number, z: number) => boolean,
 ): Lane {
   const rings: Array<{ x: number; z: number; i0: number; on: number; off: number; i1: number; a0: number }> = [];
   const xs: number[] = [];
@@ -673,7 +678,7 @@ export function buildLane(
       if (din[0] === dout[0] && din[1] === dout[1]) continue; // straight on
       const cos = din[0] * dout[0] + din[1] * dout[1];
       const slant = (v: [number, number]) => v[0] !== 0 && v[1] !== 0;
-      if (cos > -0.99 && (slant(din) || slant(dout))) {
+      if (cos > -0.99 && (slant(din) || slant(dout) || (hwBend?.(cx, cz) ?? false))) {
         const turn = Math.acos(cos), left = din[0] * dout[1] - din[1] * dout[0] < 0;
         // A hairpin (a slanted junction, the sharp way round) swings out as far as the roads go straight.
         const room = Math.min(step(i - 1) - (straight(i - 1) ? 0 : 0.5), step(i) - (straight(i + 1) ? 0 : 0.5), HAIRPIN);
@@ -764,6 +769,8 @@ export interface TruckPose {
   rear: [number, number];
   /** Up on a bridge / down in a tunnel (another level than the ground roads). */
   deck?: boolean;
+  /** The structures its lane runs over / through (`Lane.deck`). */
+  boxes?: Lane['deck'];
 }
 
 /** A point `lat` to the right of lane `l` at `s` (lat 0: on it). */
@@ -1372,8 +1379,7 @@ export class TransportSim {
       const body: Array<[number, number]> = [op.front, [op.x, op.z], op.rear, [(op.x + op.rear[0]) / 2, (op.z + op.rear[1]) / 2]];
       for (let d = sIn; d <= (o.v === 0 ? endStill : end) + 1e-6; d += 0.1) {
         const [px, pz] = laneAt(lane, d);
-        if (inBoxes(lane.deck, px, pz) !== !!op.deck) continue;
-        for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP) return this.waitOn(t, o);
+        for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP && !otherLevel(lane.deck, px, pz, op.boxes, bx, bz)) return this.waitOn(t, o);
       }
     }
     t.holds = [...run];
@@ -1429,8 +1435,14 @@ export class TransportSim {
         const sp = interiorAt(map, Math.round(x), Math.round(z));
         return !!sp && hwAt(map, sp.a[0], sp.a[1]) >= 0;
       }
-      return hwAt(map, Math.round(x), Math.round(z)) >= 0;
+      return hwAt(map, ...roadCell(map, x, z)) >= 0;
     };
+    // Is it straight there? (In a curve nobody changes lanes.)
+    const heading = (d: number) => {
+      const [ax, az] = laneAt(lane, t.s + d), [bx, bz] = laneAt(lane, t.s + d + 0.1);
+      return Math.atan2(bz - az, bx - ax);
+    };
+    const straight = (a: number, b: number) => Math.cos(heading(a) - heading(b)) > 0.999 && Math.cos(heading(a) - heading((a + b) / 2)) > 0.999;
     let to = t.latTo ?? 0;
     // The motorway (on its straight lanes) for the next stretch?
     let ahead = true;
@@ -1456,7 +1468,7 @@ export class TransportSim {
     };
     if (!ahead || !onHw(0)) to = 0;
     // Which lane it is (heading for): left of the middle between the two = the overtaking lane.
-    else if (to > LEFT_LANE / 2 && lat > LEFT_LANE / 2) {
+    else if (to > LEFT_LANE / 2 && lat > LEFT_LANE / 2 && straight(-0.5, OVERTAKE_AHEAD)) {
       // A slower truck close ahead in my lane?
       let slow = false;
       for (const o of this.trucks) {
@@ -1466,7 +1478,7 @@ export class TransportSim {
         if (Math.abs(side) < 0.2 && along > 0 && along < 2.2 && o.v < Math.max(t.v, TRUCK_SPEED) - 0.4) slow = true;
       }
       if (slow && laneFree(LEFT_LANE, 3, 2.5)) to = LEFT_LANE;
-    } else if (to < LEFT_LANE / 2 && laneFree(0, 1.6, 2.2)) to = 0;
+    } else if (to < LEFT_LANE / 2 && straight(-1, 2) && laneFree(0, 1.6, 2.2)) to = 0;
     t.latTo = to;
     const step = LANE_CHANGE * dt;
     t.lat = Math.abs(to - lat) <= step ? to : lat + Math.sign(to - lat) * step;
@@ -1479,13 +1491,13 @@ export class TransportSim {
    */
   private mergeWait(t: Truck, map: TerrainMap, poses: Map<number, TruckPose>): boolean {
     const lane = t.lane;
-    if (!lane || !map.ramps?.size) return false;
+    if (!lane || !map.highway?.size) return false;
     const cell = (s: number) => {
       const [x, z] = laneAt(lane, s);
       return roadCell(map, x, z);
     };
     const [cx, cz] = cell(t.s);
-    if (!isRamp(map, cx, cz)) return false;
+    if (hwAt(map, cx, cz) >= 0) return false;
     let next: readonly [number, number] | null = null;
     for (let d = t.s + 0.1; d <= Math.min(lane.length, t.s + 0.8); d += 0.1) {
       const c = cell(d);
@@ -1496,7 +1508,7 @@ export class TransportSim {
     }
     if (!next) return false;
     const h = hwAt(map, next[0], next[1]);
-    if (h < 0) return false;
+    if (h < 0 || h > 3 || (!isRamp(map, cx, cz) && !diagLinked(map, cx, cz, next[0], next[1]))) return false;
     const [vx, vz] = HW_VEC[h];
     for (const o of this.trucks) {
       const op = o !== t && poses.get(o.id);
@@ -1583,20 +1595,19 @@ export class TransportSim {
     const range = (top * top) / (2 * DECEL) + LOOK_AHEAD;
     let cap = top;
     // The nearest truck body on the lane ahead.
-    const near: Array<[number, number, boolean]> = [];
+    const near: Array<[number, number, Lane['deck']]> = [];
     for (const o of this.trucks) {
       const op = o !== t && poses.get(o.id);
       if (!op || Math.hypot(op.x - me.x, op.z - me.z) > range + 1.5) continue;
       if (Math.hypot(op.x - me.x, op.z - me.z) < 0.1) continue; // same spot (see heldUp)
-      const dk = !!op.deck;
+      const dk = op.boxes;
       near.push([op.front[0], op.front[1], dk], [op.x, op.z, dk], [op.rear[0], op.rear[1], dk], [(op.x + op.rear[0]) / 2, (op.z + op.rear[1]) / 2, dk]);
     }
     if (near.length)
       for (let d = 0.12; d <= range; d += 0.1) {
         if (t.s + d > lane.length + 0.05) break;
         const [px, pz] = laneAtLat(lane, t.s + d, t.lat ?? 0);
-        const up = inBoxes(lane.deck, px, pz);
-        if (near.some(([bx, bz, dk]) => dk === up && Math.hypot(bx - px, bz - pz) < BODY_GAP)) {
+        if (near.some(([bx, bz, dk]) => Math.hypot(bx - px, bz - pz) < BODY_GAP && !otherLevel(lane.deck, px, pz, dk, bx, bz))) {
           cap = Math.sqrt(2 * DECEL * Math.max(0, d - LOOK_AHEAD));
           break;
         }
@@ -1667,8 +1678,8 @@ export class TransportSim {
 
   /** The lane along a route (round any roundabouts on it). */
   private laneOf(path: Cell[], map: TerrainMap): Lane {
-    const net = map.roadDiag?.size ? mapNet(map) : null;
-    const lane = buildLane(path, (x, z) => activeControl(map, x, z) === 'roundabout', net ? (x, z) => bendReach(net, x, z) : undefined, map.rounds?.length ? (x, z) => roundArm(map, x, z) : undefined);
+    const net = map.roadDiag?.size || map.highway?.size ? mapNet(map) : null;
+    const lane = buildLane(path, (x, z) => activeControl(map, x, z) === 'roundabout', net ? (x, z) => (hwAt(map, x, z) >= 0 ? hwReach(map.highway!, map.size, x * map.size + z) || SLIP_REACH : bendReach(net, x, z)) : undefined, map.rounds?.length ? (x, z) => roundArm(map, x, z) : undefined, map.highway?.size ? (x, z) => map.highway!.has(x * map.size + z) && hwReach(map.highway!, map.size, x * map.size + z) > 0 : undefined);
     if (map.dirt?.size || map.highway?.size) {
       const zones = speedZones(lane, map);
       if (zones.length) {
@@ -1758,8 +1769,7 @@ export class TransportSim {
       const body: Array<[number, number]> = [op.front, [op.x, op.z], op.rear];
       for (let d = -TRUCK_HITCH - TRAILER_AXLE - (fresh ? 0.2 : 0.6); d <= LOOK_AHEAD; d += 0.11) {
         const [px, pz] = laneAt(lane, s0 + d);
-        if (inBoxes(lane.deck, px, pz) !== !!op.deck) continue;
-        for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP + 0.05) return this.waitOn(t, o);
+        for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP + 0.05 && !otherLevel(lane.deck, px, pz, op.boxes, bx, bz)) return this.waitOn(t, o);
       }
     }
     return false;
@@ -1773,8 +1783,7 @@ export class TransportSim {
     for (let d = 0.12; d <= LOOK_AHEAD + 1e-6; d += 0.11) {
       if (t.s + d > lane.length + 0.05) break;
       const [px, pz] = laneAtLat(lane, t.s + d, t.lat ?? 0);
-      if (inBoxes(lane.deck, px, pz) !== !!o.deck) continue; // other level (bridge / tunnel)
-      for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP) return true;
+      for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP && !otherLevel(lane.deck, px, pz, o.boxes, bx, bz)) return true;
     }
     return false;
   }
@@ -2975,7 +2984,10 @@ export class TransportSim {
   pose(t: Truck): TruckPose | null {
     if (!t.lane) return null;
     const p = poseOnLane(t.lane, t.s, t.lat ?? 0);
-    if (t.lane.deck && inBoxes(t.lane.deck, p.x, p.z)) p.deck = true;
+    if (t.lane.deck) {
+      p.boxes = t.lane.deck;
+      if (inBoxes(t.lane.deck, p.x, p.z)) p.deck = true;
+    }
     return p;
   }
 

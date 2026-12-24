@@ -54,7 +54,7 @@ export function PathPlanInfo() {
         <span className="ppi__cost">${cost}</span>
       </div>
       <div className="ppi__status">{status}</div>
-      {!rail && !hw && <div className="ppi__hint">Q: {snap.square ? 'derékszögű út (most) → íves' : 'íves út (most) → derékszögű'}</div>}
+      {!rail && <div className="ppi__hint">Q: {snap.square ? 'derékszögű (most) → íves' : 'íves (most) → derékszögű'}</div>}
       <div className="ppi__hint">{drawing ? 'Esc: mégse' : 'Jobb klikk / Esc: mégse'}</div>
     </div>
   );

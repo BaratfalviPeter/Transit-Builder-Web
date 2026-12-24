@@ -61,7 +61,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - Amit egyszer megvettél, az a raktárba kerül, és **ingyen újra lerakható**.
 - **Víz és kockázat:** mélyebben több szivattyú kell. Az ismeretlen üregben (❓) kristály, őslény, víz vagy semmi lehet; a próbafúrás megmondja az esélyeket. Vízbetöréskor áll a munka, amíg ki nem szivattyúzzák.
 - Távoli járatba szellőző kell. A bányászok havi bért kapnak, a gépek is havonta kerülnek pénzbe; a pihenő 10%-kal gyorsítja a munkát. Szinttel nyílik a mozdony (3), a fejtőgép (4) és a tapasztalt csapat (5).
-- **Gyorsítás:** új bányánál egy gombbal akkorát építhetsz, mint a másik bányád. Régi mentésben a már használt bányák kész berendezést kapnak.
+- Kész berendezés nincs, minden bányát neked kell kiépítened. Csak régi mentésben kapnak ilyet a már használt bányák.
 
 ### A gyár belseje
 

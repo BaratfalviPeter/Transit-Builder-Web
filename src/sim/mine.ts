@@ -715,8 +715,8 @@ export class MineSim {
   /**
    * Set up galleries, crews, carts … until the mine gives about `want` units a
    * month, on the easiest seams not yet dug (`now`: dug at once). Returns the
-   * price of it all. For a second mine like the first, for mines of old saves,
-   * and for the automatic player.
+   * price of it all. Only for mines of old saves, the automatic player and the
+   * tests: the player builds their mine by hand.
    */
   settle(want: number, now = false): number {
     let cost = 0;

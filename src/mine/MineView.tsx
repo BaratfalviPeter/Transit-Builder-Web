@@ -433,10 +433,6 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
     return () => clearTimeout(id);
   }, [newsId]);
 
-  // ------------------------------------------------------------ another mine's size
-  const like = Math.max(0, ...prod.mineList().filter((m) => m.mine !== mine).map((m) => m.mine.report().out));
-  const copyPrice = like > 1 && report.out < like * 0.6 ? mine.settlePrice(like, level) : 0;
-
   const hint = plan
     ? plan.why
       ? `⛔ ${plan.why}`
@@ -530,7 +526,7 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
         </div>
       )}
 
-      <Report r={report} mine={mine} level={level} hasStops={hasStops} copy={copyPrice} like={like} poor={poor(copyPrice)} onCopy={() => pay(copyPrice, () => mine.settle(like))} />
+      <Report r={report} mine={mine} level={level} hasStops={hasStops} />
 
       <div className="fv-bottom">
         <div className={`fv-hint${hint.startsWith('⛔') ? ' is-bad' : ''}`}>{hint}</div>
@@ -673,7 +669,7 @@ const PERKS = [
   [CREW_LEVEL, '⭐ tapasztalt csapat (+15%)'],
 ] as const;
 
-function Report({ r, mine, level, hasStops, copy, like, poor, onCopy }: { r: MineReport; mine: MineSim; level: number; hasStops: boolean; copy: number; like: number; poor: boolean; onCopy: () => void }) {
+function Report({ r, mine, level, hasStops }: { r: MineReport; mine: MineSim; level: number; hasStops: boolean }) {
   const [open, setOpen] = useState(true);
   const bars = [
     ['cut', '👷 Fejtés', r.cut],
@@ -721,11 +717,6 @@ function Report({ r, mine, level, hasStops, copy, like, poor, onCopy }: { r: Min
               </div>
               <Advice r={r} mine={mine} />
             </>
-          )}
-          {copy > 0 && (
-            <button type="button" className="fv-main" disabled={poor} onClick={onCopy} title="Megépíti a legkönnyebben elérhető telepeken">
-              ✨ Legyen akkora, mint a másik bányád ({Math.round(like)} / hó) · {money(copy)}
-            </button>
           )}
           {stored.length > 0 && <p className="fv-dim">📦 Raktárban, ingyen lerakható: {stored.join(', ')}</p>}
           {!hasStops && <p className="fv-tip is-bad">⚠️ A bányának nincs megállója: építs mellé rakodót vagy vasútállomást.</p>}

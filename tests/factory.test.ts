@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { BAY, CellType, FactoryFloor, INTAKE, PIECES, STARTER, costOf, pieceProblem, portOf, sizeOf, type FloorHost, type Piece, type PieceKind, type Rot } from '../src/sim';
+import { BAY, CityDevelopment, TransportSim, CellType, DOUBLE, FactoryFloor, INTAKE, LINE_STEPS, PIECES, PLANKS_PER_LOAD, STARTER, findProblems, costOf, pieceProblem, portOf, sizeOf, type FloorHost, type Piece, type PieceKind, type Rot } from '../src/sim';
 import { ProductionSim } from '../src/sim/production';
 import { flatWorld, stop } from './helpers/world';
 
 /** A factory's side of the hall: `n` planks, room for `space` goods. */
 function host(n: number, space = Infinity) {
-  const h = { planks: n, goods: 0, took: 0 };
+  const h = { planks: n, goods: 0 };
   const io: FloorHost = {
-    plank: () => (h.planks >= 1 ? (h.planks--, h.took++, true) : false),
+    load: () => (h.planks >= PLANKS_PER_LOAD ? ((h.planks -= PLANKS_PER_LOAD), true) : false),
     room: () => space - h.goods,
     goods: (k) => void (h.goods += k),
   };
@@ -28,19 +28,24 @@ const put = (f: FactoryFloor, kind: PieceKind, x: number, z: number, rot: Rot = 
 };
 
 describe('a gyár belseje', () => {
-  it('a mintasor lerakható, és 1 deszkából 1,5 árut ad', () => {
-    let ps: Piece[] = [];
-    for (const [i, p] of STARTER.entries()) {
-      expect(pieceProblem(ps, p, 1)).toBeNull();
-      ps = [...ps, { ...p, id: i + 1 }];
+  it('a két mintasor lerakható, és 2 deszkából 3 árut ad', () => {
+    for (const plan of [STARTER, DOUBLE]) {
+      let ps: Piece[] = [];
+      for (const [i, p] of plan.entries()) {
+        expect(pieceProblem(ps, p, 1)).toBeNull();
+        ps = [...ps, { ...p, id: i + 1 }];
+      }
+      const f = new FactoryFloor(), { h, io } = host(41);
+      f.set(ps);
+      expect(f.report(41)).toMatchObject({ step: LINE_STEPS, spot: null });
+      run(f, io, 300);
+      // (One plank is no load.)
+      expect(h).toEqual({ planks: 1, goods: 60 });
+      expect(f.report(1).state).toBe('noplank');
     }
-    const f = starter(), { h, io } = host(20);
-    run(f, io, 200);
-    expect(h.goods).toBe(30);
-    expect(f.report(0).state).toBe('noplank');
   });
 
-  it('a festett szék 2 árut ér; a gépet a szalagra is rá lehet tenni', () => {
+  it('a festett székből 2 deszkánként 4 áru lesz; a gépet a szalagra is rá lehet tenni', () => {
     const f = starter();
     put(f, 'paint', 11, 5, 1);
     const { h, io } = host(20);
@@ -71,30 +76,13 @@ describe('a gyár belseje', () => {
 
   it('elosztóval két fűrész és két összeszerelő is dolgozik, a találkozó sorok felváltva mennek', () => {
     const f = new FactoryFloor();
-    put(f, 'split', 2, 3);
-    // Straight on, and a second lane below.
-    for (const [z, zz] of [[3, 2], [6, 5]] as const) {
-      put(f, 'saw', 4, zz);
-      put(f, 'belt', 3, z);
-      put(f, 'belt', 6, z);
-      put(f, 'assembler', 7, zz);
-      put(f, 'belt', 9, z);
-    }
-    put(f, 'belt', 2, 4, 1);
-    put(f, 'belt', 2, 5, 1);
-    put(f, 'belt', 2, 6, 0);
-    for (const z of [3, 4, 5, 6, 7, 8]) put(f, 'belt', 10, z, 1);
-    put(f, 'belt', 10, 9, 2);
-    put(f, 'packer', 8, 8, 2);
-    for (const x of [7, 6, 5, 4]) put(f, 'belt', x, 9, 2);
-    put(f, 'belt', 4, 9, 3);
-    put(f, 'belt', 4, 8, 2);
+    f.set(f.with(DOUBLE));
     const { h, io } = host(1e6);
     run(f, io, 600);
     const r = f.report(1000);
     expect(r.spot).toBeNull();
-    // Two assemblers: 16 a month; one alone 8.
-    expect(h.goods / 1.5 / 20).toBeGreaterThan(14.5);
+    // Two assemblers: 32 planks a month; one alone 16.
+    expect(h.goods / 1.5 / 20).toBeGreaterThan(29);
     const [a, b] = f.pieces.filter((p) => p.kind === 'assembler').map((p) => f.machine(p.id).busy);
     expect(Math.min(a, b)).toBeGreaterThan(0.85);
     expect(r.slow).toBe('assembler');
@@ -106,16 +94,15 @@ describe('a gyár belseje', () => {
     expect(h.goods).toBe(15);
     expect(f.report(h.planks).state).toBe('full');
     const wip = () => f.exportState().wip;
-    expect(h.planks + wip() + h.goods / 1.5).toBe(60);
+    expect(h.planks + (wip() + h.goods / 3) * PLANKS_PER_LOAD).toBe(60);
     // Taking the whole line away: what was on it goes back to the beginning.
     f.set([]);
-    expect(h.planks + wip() + h.goods / 1.5).toBe(60);
+    expect(h.planks + (wip() + h.goods / 3) * PLANKS_PER_LOAD).toBe(60);
   });
 
   it('megmondja, hol szakad meg a sor és mi hiányzik', () => {
     const f = new FactoryFloor();
     expect(f.report(50).state).toBe('empty');
-    expect(f.reserve()).toBe(0);
     put(f, 'belt', 2, 3);
     expect(f.report(50)).toMatchObject({ state: 'missing', slow: 'saw' });
     const g = starter();
@@ -161,33 +148,62 @@ describe('a gyár belseje', () => {
     return { map: store.getMap(), prod: new ProductionSim(), s: stop(store, [20, 20], 'S', 'truck'), store };
   };
 
-  it('a gyárban: a sor többet ad, amit nem bír, azt a gyár dolgozza fel, mint eddig', () => {
+  const month = (prod: ProductionSim, map: ReturnType<ReturnType<typeof factory>['store']['getMap']>) => {
+    for (let i = 0; i < 300; i++) prod.tick(0.1, map);
+  };
+
+  it('üres gyár vagy hiányos sor nem termel: a deszka megmarad, és jelzés jön', () => {
     const { prod, s, store } = factory();
     const f = prod.floor([20, 20]);
+    const line = () =>
+      findProblems({ map: store.getMap(), transport: new TransportSim(), production: prod, city: new CityDevelopment(store.getMap()).getSnapshot(), history: [] }).filter((p) => p.key.startsWith('line'));
+    prod.deliver(s.id, 'plank', 60);
+    for (let m = 0; m < 6; m++) month(prod, store.getMap());
+    expect(prod.planksAt(store.getMap(), [20, 20])).toBe(60);
+    expect(prod.stationStock(s.id).goods ?? 0).toBe(0);
+    expect(line()).toMatchObject([{ text: 'A gyár üres: még nem termel' }]);
+    f.set(f.with(STARTER.slice(0, 4)));
+    for (let m = 0; m < 6; m++) month(prod, store.getMap());
+    expect(prod.stationStock(s.id).goods ?? 0).toBe(0);
+    expect(line()).toMatchObject([{ text: 'A gyár nem termel: nincs kész a gyártósor' }]);
     f.set(f.with(STARTER));
-    let planks = 0, goods = 0;
-    for (let m = 0; m < 12; m++)
-      for (let i = 0; i < 300; i++) {
-        if (i % 150 === 0) planks += prod.deliver(s.id, 'plank', 15); // 30 a month: far more than the line takes
-        prod.tick(0.1, store.getMap());
-        if (i % 50 === 0) goods += prod.take(s.id, 'goods', 100);
-      }
-    const waiting = prod.planksAt(store.getMap(), [20, 20]) + (prod.exportState().floors?.['20,20'].wip ?? 0);
-    // 12 months × 8 planks × 0.5 more each.
-    expect(goods + (prod.stationStock(s.id).goods ?? 0) - (planks - waiting)).toBeGreaterThan(35);
-    expect(f.report(50).extra).toBeGreaterThan(3);
-    expect(f.report(50).planksIn).toBeGreaterThan(7);
-    expect(prod.planksAt(store.getMap(), [20, 20])).toBeLessThan(40);
+    for (let m = 0; m < 6; m++) month(prod, store.getMap());
+    expect(prod.stationStock(s.id).goods).toBe(90);
+    expect(line()).toEqual([]);
   });
 
-  it('a hibás sor nem tartja vissza a deszkát a gyártól', () => {
-    const { prod, s, store } = factory();
-    const f = prod.floor([20, 20]);
-    f.set(f.with(STARTER.slice(0, 4)));
-    prod.deliver(s.id, 'plank', 60);
-    for (let i = 0; i < 4000; i++) prod.tick(0.1, store.getMap());
-    expect(prod.planksAt(store.getMap(), [20, 20])).toBe(0);
-    expect(prod.stationStock(s.id).goods).toBeGreaterThan(45);
+  it('lépésről lépésre: melyik géphez jut már el a deszka', () => {
+    const f = new FactoryFloor();
+    const step = () => f.report(20).step;
+    expect(step()).toBe(0);
+    put(f, 'saw', 3, 2);
+    expect(step()).toBe(0); // no belt to it yet
+    put(f, 'belt', 2, 3);
+    expect(step()).toBe(1);
+    put(f, 'packer', 6, 2);
+    put(f, 'belt', 5, 3);
+    expect(step()).toBe(1); // parts are nothing for a packer
+    for (const [i, want] of [[5, 2], [17, 3], [STARTER.length, LINE_STEPS]] as const) {
+      f.set([]);
+      f.set(f.with(STARTER.slice(0, i)));
+      expect(step()).toBe(want);
+    }
+  });
+
+  it('a szint visszaesik, ha senki nem viszi el az árut, és nő, ha igen', () => {
+    for (const taken of [true, false]) {
+      const { prod, s, store } = factory();
+      const f = prod.floor([20, 20]);
+      f.set(f.with(STARTER));
+      for (let m = 0; m < 14; m++) {
+        prod.deliver(s.id, 'plank', 16);
+        month(prod, store.getMap());
+        if (taken) prod.take(s.id, 'goods', 100);
+        prod.closeMonth();
+      }
+      if (taken) expect(prod.industry([20, 20]).level).toBeGreaterThan(2);
+      else expect(prod.industry([20, 20]).level).toBe(1);
+    }
   });
 
   it('forgatás: a gép a helyén marad, csak elfordul; ha nincs hely, nem fordul', () => {
@@ -208,7 +224,7 @@ describe('a gyár belseje', () => {
     expect(f.turned(f.pieces[0])).toBeNull();
   });
 
-  it('mentés: az elrendezés és a soron lévő deszka megmarad, régi mentésből üres csarnok lesz', () => {
+  it('mentés: az elrendezés és a soron lévő deszka megmarad', () => {
     const { prod, s, store } = factory();
     const f = prod.floor([20, 20]);
     f.set(f.with(STARTER));
@@ -219,8 +235,34 @@ describe('a gyár belseje', () => {
     next.importState(saved);
     expect(next.floor([20, 20]).pieces.length).toBe(STARTER.length);
     expect(next.exportState().floors).toEqual(saved.floors);
-    delete saved.floors;
-    next.importState(saved);
+  });
+
+  it('régi mentés: a használt gyár kész sort kap, a játékosé marad, az új játék üres', () => {
+    const { prod, s, store } = factory();
+    prod.deliver(s.id, 'plank', 20);
+    const old = JSON.parse(JSON.stringify(prod.exportState()));
+    delete old.handmade;
+    const next = new ProductionSim();
+    next.importState(old);
+    next.tick(0.1, store.getMap());
+    expect(next.floor([20, 20]).report(0).step).toBe(LINE_STEPS);
+    expect(next.exportState().handmade).toBe(true);
+    // Taken down since: it doesn't come back.
+    next.floor([20, 20]).set([]);
+    const again = new ProductionSim();
+    again.importState(JSON.parse(JSON.stringify(next.exportState())));
+    again.tick(0.1, store.getMap());
+    expect(again.floor([20, 20]).pieces).toEqual([]);
+    // The player's own line of before stays as it is.
+    prod.floor([20, 20]).set(prod.floor([20, 20]).with(STARTER));
+    const own = JSON.parse(JSON.stringify(prod.exportState()));
+    delete own.handmade;
+    next.importState(own);
+    next.tick(0.1, store.getMap());
+    expect(next.floor([20, 20]).pieces.length).toBe(STARTER.length);
+    // An unused factory gets nothing.
+    next.importState(old);
+    next.tick(0.1, { ...store.getMap(), stations: [] });
     expect(next.floor([20, 20]).pieces).toEqual([]);
   });
 });

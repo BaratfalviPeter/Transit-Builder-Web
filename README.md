@@ -31,9 +31,10 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 
 1. **Rakodó** (4) egy fatelep és egy gyár oldalára, köztük **út** (1). A rakodó mindkét végéhez kell út.
 2. **Járat** (J): kattints sorban a két megállóra, és vegyél rá kamiont.
-3. Újabb rakodó a gyár másik oldalára és a városhoz, és egy járat, ami az árut a városba viszi.
-4. **Bánya:** kijelölés → „Belépés a bányába”, építsd ki, majd vidd a szenet az erőműbe. Ettől lesz áram.
-5. Figyeld a pénzt (P) és a jelzéseket (🔔), és bővíts, ahol sok áru vár.
+3. **Gyár:** kijelölés → „Belépés a gyárba”, és rakd össze a gyártósort (lépésről lépésre segít): enélkül nem termel.
+4. Újabb rakodó a gyár másik oldalára és a városhoz, és egy járat, ami az árut a városba viszi.
+5. **Bánya:** kijelölés → „Belépés a bányába”, építsd ki, majd vidd a szenet az erőműbe. Ettől lesz áram.
+6. Figyeld a pénzt (P) és a jelzéseket (🔔), és bővíts, ahol sok áru vár.
 
 ## Mi van a játékban?
 
@@ -47,7 +48,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 | Olajfúró | olaj, csővezetéken | Olajdepó → Finomító |
 | Finomító | benzin (olajból) | Város (gyorsabban nő tőle) |
 
-- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát előbb belül is ki kell építeni.
+- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát és a gyárat előbb belül is ki kell építeni.
 - Egy térképen több is van a legtöbb iparból; a helyüket a térkép adja, te a szállítást építed.
 - **Szintek (1–5):** ha elviszed, amit termel, fejlődik; ha nem, visszaesik.
 - Szállításkor a **mennyiség, a távolság és a menetidő** számít: a lassú út kevesebbet ér.
@@ -64,8 +65,10 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 
 ### A gyár belseje
 
-- Kijelölés → gyárra kattintva **„Belépés a gyárba”**: saját gyártósort építhetsz szalagokból és gépekből (fűrész → összeszerelő → festőkabin → csomagoló → rakodó).
-- **Nem kötelező:** enélkül 1 deszkából 1 áru lesz; ami a te sorodon megy végig, abból 1,5, festve 2.
+- Kijelölés → gyárra kattintva **„Belépés a gyárba”**. A gyár **üresen indul, és csak azt adja, ami a te gyártósorodon végigmegy**: fűrész → összeszerelő → csomagoló → rakodó, szalaggal összekötve. Kész sor nincs, neked kell összeraknod; a kártya lépésenként segít.
+- **2 deszkából 3 áru** lesz, festve (festőkabin a csomagoló előtt) 4.
+- Egy egyszerű sor havi 16 deszkát bír, nagyjából egy kezdő fatelepét. A kártya mutatja, melyik gép a leglassabb: tegyél mellé még egyet, elosztóval. Amit a sor nem bír, az a rakodónál gyűlik.
+- Ha a gyárnak van megállója, de nincs kész a sora, a 🔔 szól. Régi mentésben a már használt gyárak kész sort kapnak; amit te építettél, az marad.
 - A gyár szintjével nyílik a festőkabin (3), a robotok (4) és a targonca (5). Bontáskor minden visszajár.
 
 ### Utak

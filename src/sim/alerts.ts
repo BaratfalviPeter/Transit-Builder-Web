@@ -15,6 +15,7 @@ import type { CitySnapshot } from './CityDevelopment';
 import type { MonthRecord } from './GameState';
 import { ACCEPTS, INDUSTRY_ICON, INDUSTRY_NAME, ITEMS } from './interior';
 import { isRefinery } from './oilDepot';
+import { LINE_STEPS, PLANKS_PER_LOAD } from './factory';
 import { SOON, VERY_SOON } from './mine';
 import { FIXED_PRODUCTION, STATION_CAPACITY, type ProductionSim } from './production';
 import { stopGivesOut, stopTakesIn, type Station } from './stations';
@@ -88,11 +89,25 @@ export function findProblems({ map, transport, production, city, history }: Aler
     if (!p) continue;
     const base = { icon: INDUSTRY_ICON[type] ?? '🏭', at: [ax + 2.5, az + 2.5] as const, anchor: [ax, az] as const };
     const name = the(INDUSTRY_NAME[type] ?? 'épület');
+    if (type === CellType.Factory) {
+      const r = production.floor([ax, az]).report(0);
+      if (r.step < LINE_STEPS) {
+        out.push({
+          ...base,
+          key: `line ${key}`,
+          text: r.state === 'empty' ? 'A gyár üres: még nem termel' : 'A gyár nem termel: nincs kész a gyártósor',
+          hint: `Kijelölés → gyár → Belépés a gyárba: ${r.why && r.state === 'broken' ? r.why.toLowerCase() : 'fűrész → összeszerelő → csomagoló → rakodó, szalaggal összekötve'}.`,
+          tone: 'bad',
+          after: 3,
+        });
+        continue;
+      }
+    }
     const takes = ACCEPTS[type] ?? [];
     if (takes.length) {
       const brought = stops.some((s) => stopTakesIn(s) && served.has(s.id));
       const stock = stops.reduce((a, s) => a + takes.reduce((b, i) => b + (production.inboundStock(s.id)[i] ?? 0), 0), 0);
-      if (brought && stock < 1)
+      if (brought && stock < (p.turns ? PLANKS_PER_LOAD : 1))
         out.push({
           ...base,
           key: `input ${key}`,

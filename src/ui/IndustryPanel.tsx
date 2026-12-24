@@ -30,6 +30,7 @@ import {
   useGame,
   useGameSnapshot,
   FIXED_PRODUCTION,
+  LINE_STEPS,
   INDUSTRY_ICON,
   INDUSTRY_NAME,
   ITEMS,
@@ -86,7 +87,9 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
   // (A mine gives what is built in it.)
   const mine = type === CellType.Mine ? prod.mine(map, anchor) : null;
   const below = mine?.report();
-  const perMonth = below ? Math.round(below.out) : fixed ? Math.round(fixed.rate * LEVEL_RATE[st.level - 1] * 30) : 0;
+  // (A factory: what its line makes.)
+  const line = type === CellType.Factory ? prod.floor(anchor).report(0) : null;
+  const perMonth = line ? Math.round(line.goodsOut) : below ? Math.round(below.out) : fixed ? Math.round(fixed.rate * LEVEL_RATE[st.level - 1] * 30) : 0;
 
   const setRole = (s: Station, role: StopRole) => terrain.setStopRole(s.id, { role });
   const setShare = (s: Station, share: number) => terrain.setStopRole(s.id, { share });
@@ -102,7 +105,7 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
             Termel: {ITEMS[makes].icon} {ITEMS[makes].label}
             {fixed?.turns && <> (ebből: {ITEMS[fixed.turns.from].icon} {ITEMS[fixed.turns.from].label})</>}
           </span>
-          <span className="ind__dim">{fixed?.turns ? `max. ${perMonth}` : perMonth} / hó</span>
+          <span className="ind__dim">{perMonth} / hó</span>
         </div>
       )}
       {makes && (
@@ -131,7 +134,7 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
       {type === CellType.Factory && (
         <button type="button" className="ind__enter" onClick={() => interiors.open(anchor)}>
           <b>🪑 Belépés a gyárba</b>
-          <span>{prod.floor(anchor).pieces.length ? `a saját sorod: +${prod.floor(anchor).report(0).extra.toFixed(0)} áru / hó` : 'építs saját gyártósort: több áru ugyanannyi deszkából'}</span>
+          <span>{line && line.step >= LINE_STEPS ? `a sorod most ${perMonth} árut ad havonta` : line?.state === 'empty' ? 'még üres: gyártósor nélkül nem termel' : 'a gyártósor még nincs kész: nem termel'}</span>
         </button>
       )}
 

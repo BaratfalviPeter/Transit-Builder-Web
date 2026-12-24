@@ -694,7 +694,7 @@ function Report({ r, mine, level, hasStops, copy, like, poor, onCopy }: { r: Min
           {setup ? (
             <>
               <p className="fv-dim">Amíg ez a négy nincs meg, nem jön fel szén.</p>
-              <ol className="mnv-steps">
+              <ol className="fv-steps">
                 {STEPS.map(([name, text], i) => (
                   <li key={name} className={i < r.step ? 'is-done' : i === r.step ? 'is-now' : ''}>
                     {i < r.step ? '✅' : `${i + 1}.`} {i === r.step ? text : name}

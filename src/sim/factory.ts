@@ -4,9 +4,9 @@
  *
  *   planks → 🪚 saw → parts → 🦾 assembler → chair (→ 🎨 paint) → 📦 packer → box
  *
- * It is optional, and only ever a bonus: planks the line can't take are turned
- * into goods 1 : 1 by the factory as before (production.ts); each plank that
- * goes through the line gives more goods (BOX_GOODS).
+ * A factory starts empty and gives only what comes off its line: without a line
+ * from the planks' pile to the loading bay its planks just pile up. What moves
+ * on the belts is a LOAD of PLANKS_PER_LOAD planks; a box holds BOX_GOODS goods.
  *
  * Grid: tiles (x, z), FLOOR_W × FLOOR_D. Fixed places: the INTAKE (the planks'
  * pile and two belts bringing them in) and the BAY (boxes go in at PORT; from
@@ -70,15 +70,17 @@ export const MACHINES: Record<MachineKind, MachineDef> = {
   saw: { takes: ['plank'], makes: () => 'parts', seconds: 2.5 },
   assembler: { takes: ['parts'], makes: () => 'chair', seconds: 3.75 },
   paint: { takes: ['chair'], makes: () => 'painted', seconds: 2 },
-  packer: { takes: ['chair', 'painted'], makes: (s) => (s === 'painted' ? 'finebox' : 'box'), seconds: 1.5 },
+  packer: { takes: ['chair', 'painted'], makes: (s) => (s === 'painted' ? 'finebox' : 'box'), seconds: 1.25 },
 };
 export const isMachine = (k: PieceKind): k is MachineKind => k in MACHINES;
 export const STAGE_LABEL: Record<Stage, string> = { plank: 'deszka', parts: 'alkatrész', chair: 'szék', painted: 'festett szék', box: 'doboz', finebox: 'doboz' };
 
-/** Goods in a box (of one plank): plain / painted chair. Outside the line a plank gives 1. */
-export const BOX_GOODS = { box: 1.5, finebox: 2 } as const;
+/** Planks in one load (what goes along the belts, and into one box). */
+export const PLANKS_PER_LOAD = 2;
+/** Goods in a box: plain / painted chairs. */
+export const BOX_GOODS = { box: 3, finebox: 4 } as const;
 /** Tiles a second. */
-export const BELT_SPEED = 1.5;
+export const BELT_SPEED = 2;
 /** From this level on robots put the chairs together, ROBOT_SPEED × as fast. */
 export const ROBOT_LEVEL = 4;
 export const ROBOT_SPEED = 1.5;
@@ -99,8 +101,14 @@ const FIXED: readonly Piece[] = [
   { id: -2, kind: 'belt', x: 1, z: 3, rot: 0 },
 ];
 
-/** A small complete line to begin with. */
-export const STARTER: ReadonlyArray<Omit<Piece, 'id'>> = [
+type Layout = ReadonlyArray<Omit<Piece, 'id'>>;
+const belts = (rot: Rot, ...at: Array<[number, number]>): Layout => at.map(([x, z]) => ({ kind: 'belt', x, z, rot }));
+/**
+ * Two complete lines, one machine of each kind / two saws and assemblers. Never
+ * offered to the player, who has to put their own together: they are for the
+ * factories of old saves, the balance bot and the tests (see `settle`).
+ */
+export const STARTER: Layout = [
   { kind: 'belt', x: 2, z: 3, rot: 0 },
   { kind: 'saw', x: 3, z: 2, rot: 0 },
   ...[5, 6].map((x) => ({ kind: 'belt' as const, x, z: 3, rot: 0 as Rot })),
@@ -110,6 +118,21 @@ export const STARTER: ReadonlyArray<Omit<Piece, 'id'>> = [
   ...[12, 11, 10].map((x) => ({ kind: 'belt' as const, x, z: 8, rot: 2 as Rot })),
   { kind: 'packer', x: 8, z: 7, rot: 2 },
   ...[7, 6, 5, 4].map((x) => ({ kind: 'belt' as const, x, z: 8, rot: 2 as Rot })),
+];
+export const DOUBLE: Layout = [
+  { kind: 'split', x: 2, z: 3, rot: 0 },
+  ...belts(1, [2, 4], [2, 5]),
+  ...belts(0, [2, 6]),
+  ...([2, 5] as const).flatMap((z): Layout => [
+    ...belts(0, [3, z + 1], [6, z + 1], [9, z + 1]),
+    { kind: 'saw', x: 4, z, rot: 0 },
+    { kind: 'assembler', x: 7, z, rot: 0 },
+  ]),
+  ...belts(1, [10, 3], [10, 4], [10, 5], [10, 6], [10, 7], [10, 8]),
+  ...belts(2, [10, 9], [7, 9], [6, 9], [5, 9]),
+  { kind: 'packer', x: 8, z: 8, rot: 2 },
+  ...belts(3, [4, 9]),
+  ...belts(2, [4, 8]),
 ];
 
 /** Its tiles in x and z, as turned. */
@@ -188,8 +211,8 @@ export interface Drawn {
 }
 /** What the hall gets from / gives to the factory. */
 export interface FloorHost {
-  /** Take a plank from the stock; false: there is none. */
-  plank(): boolean;
+  /** Take a load of planks from the stock; false: there aren't enough. */
+  load(): boolean;
   /** Units of goods there is still room for. */
   room(): number;
   goods(n: number): void;
@@ -197,11 +220,16 @@ export interface FloorHost {
 
 export interface FloorSave {
   pieces: Array<Omit<Piece, 'id'>>;
-  /** Planks that were on the line (they go back to its beginning). */
+  /** Loads that were on the line (they go back to its beginning). */
   wip: number;
 }
 
 const BUF = 2;
+/** The line is complete once its boxes get to the loading bay (FloorReport.step). */
+export const LINE_STEPS = 4;
+const STEP_OF: Record<MachineKind, number> = { saw: 1, assembler: 2, paint: 2, packer: 3 };
+/** More planks waiting than this (about two truckloads): the line is too slow for them. */
+const MANY = 45;
 /** Averages of the rates are taken over about this many seconds. */
 const TAU = 40;
 type Listener = () => void;
@@ -221,18 +249,16 @@ export class FactoryFloor {
   private nextPiece = 1;
   private nextWork = 1;
   private wip = 0;
-  private part = 0;
   private readonly listeners = new Set<Listener>();
   private past: Array<readonly Piece[]> = [];
   private drawnNow = new Map<number, Drawn>();
   private level = 1;
 
-  /** Smoothed, a second: planks in, goods out, boxes out. */
+  /** Smoothed, a second: loads in, goods out. */
   private inRate = 0;
   private outRate = 0;
-  private boxRate = 0;
-  private lately = { in: 0, out: 0, box: 0 };
-  /** Seconds it has been waiting: for a plank / for room for the goods / since the last box. */
+  private lately = { in: 0, out: 0 };
+  /** Seconds it has been waiting: for planks / for room for the goods / since the last box. */
   private dry = 0;
   private full = 0;
   private sinceBox = 0;
@@ -401,24 +427,22 @@ export class FactoryFloor {
     const cosy = this.list.some((p) => p.kind === 'sofa') ? SOFA_SPEED : 1;
     return cosy * (this.level >= FORKLIFT_LEVEL ? FORKLIFT_SPEED : 1) * (kind === 'assembler' && this.level >= ROBOT_LEVEL ? ROBOT_SPEED : 1);
   }
-  /** Pieces a month one machine of `kind` can make. */
+  /** Planks a month one machine of `kind` can work up. */
   rateOf(kind: MachineKind): number {
-    return (MONTH / MACHINES[kind].seconds) * this.speedOf(kind);
+    return (MONTH / MACHINES[kind].seconds) * this.speedOf(kind) * PLANKS_PER_LOAD;
   }
 
   /** Hand `w` on to `t`; false if it has to wait. */
   private give(from: number, t: Target, w: Work, over: number, host: FloorHost): boolean {
     if (t.kind === 'bay') {
       if (w.stage !== 'box' && w.stage !== 'finebox') return false;
-      const n = this.part + BOX_GOODS[w.stage];
-      if (host.room() < Math.ceil(n)) {
+      const n = BOX_GOODS[w.stage];
+      if (host.room() < n) {
         this.full += 0.0001; // (marks it for this tick; see tick)
         return false;
       }
-      host.goods(Math.floor(n));
-      this.part = n - Math.floor(n);
-      this.lately.out += BOX_GOODS[w.stage];
-      this.lately.box++;
+      host.goods(n);
+      this.lately.out += n;
       this.shipped++;
       this.lastFine = w.stage === 'finebox';
       this.sinceBox = 0;
@@ -457,7 +481,7 @@ export class FactoryFloor {
     // The planks come in.
     const first = this.belt(-1);
     if (!first.item) {
-      const got = this.wip > 0 ? (this.wip--, true) : this.opens() && host.plank();
+      const got = this.wip > 0 ? (this.wip--, true) : this.opens() && host.load();
       if (got) {
         first.item = { id: this.nextWork++, stage: 'plank' };
         first.p = -0.6;
@@ -475,8 +499,7 @@ export class FactoryFloor {
     const a = 1 - Math.exp(-dt / TAU);
     this.inRate += (this.lately.in / dt - this.inRate) * a;
     this.outRate += (this.lately.out / dt - this.outRate) * a;
-    this.boxRate += (this.lately.box / dt - this.boxRate) * a;
-    this.lately = { in: 0, out: 0, box: 0 };
+    this.lately = { in: 0, out: 0 };
     this.draw();
   }
 
@@ -531,9 +554,31 @@ export class FactoryFloor {
     m.busy += ((m.state === 'work' ? 1 : 0) - m.busy) * (1 - Math.exp(-dt / TAU));
   }
 
-  /** Planks the factory keeps for the line (the rest is worked up outside it). */
-  reserve(): number {
-    return this.opens() && (!this.belt(-1).item || this.inRate * MONTH > 0.5) && this.list.length ? Math.min(150, 6 + Math.ceil(this.inRate * 2 * MONTH)) : 0;
+  /** Goods a second it could make, but there is no room for them at the stops (it counts as offered and not taken). */
+  heldBack(): number {
+    if (this.full <= 2) return 0;
+    const { cap, slow } = this.report(0);
+    return slow ? (cap[slow] / PLANKS_PER_LOAD / MONTH) * BOX_GOODS.box : 0;
+  }
+
+  /** What a ready line for `planks` a month would cost more than what stands here (0: it is there already). */
+  settlePrice(planks: number): number {
+    const plan = this.plan(planks);
+    return plan ? Math.max(0, costOf(plan) - costOf(this.list)) : 0;
+  }
+  /** Put a ready line in for about `planks` a month, unless the one here does (old saves, the bot; not the player). */
+  settle(planks: number): void {
+    const plan = this.plan(planks);
+    if (!plan) return;
+    this.list = [];
+    this.set(this.with(plan), false);
+    this.past = [];
+  }
+  private plan(planks: number): Layout | null {
+    const r = this.report(0);
+    const makes = r.step === LINE_STEPS && r.slow ? r.cap[r.slow] : 0;
+    if (makes >= planks || (makes > 0 && this.list.length >= DOUBLE.length)) return null;
+    return makes > 0 || planks > this.rateOf('assembler') ? DOUBLE : STARTER;
   }
 
   // ---------------------------------------------------------------- for the view
@@ -569,21 +614,23 @@ export class FactoryFloor {
     const cap = Object.fromEntries((Object.keys(count) as MachineKind[]).map((k) => [k, count[k] * this.rateOf(k)])) as Record<MachineKind, number>;
     for (const k of kinds) busy[k] /= count[k];
     const slow = kinds.filter((k) => k !== 'paint' || busy.paint > 0.02).reduce<MachineKind | null>((a, k) => (a === null || cap[k] < cap[a] ? k : a), null);
-    const base = { count, busy, cap, slow, planksIn: this.inRate * MONTH, goodsOut: this.outRate * MONTH, extra: Math.max(0, this.outRate - this.boxRate) * MONTH, spot: null };
+    const { step, wrong } = this.walk();
+    const base = { step, count, busy, cap, slow, planksIn: this.inRate * MONTH * PLANKS_PER_LOAD, goodsOut: this.outRate * MONTH, spot: null };
     const missing = (['saw', 'assembler', 'packer'] as const).find((k) => !count[k]);
     if (!this.list.length) return { ...base, state: 'empty' };
     if (missing) return { ...base, state: 'missing', slow: missing };
     if (this.full > 2) return { ...base, state: 'full' };
-    const wrong = this.wrongTurn();
     if (wrong) return { ...base, state: 'broken', ...wrong };
-    if (planks < 1 && this.dry > 3) return { ...base, state: 'noplank' };
-    if (planks > 12 && this.sinceBox < 30) return { ...base, state: 'slow' };
+    if (planks < PLANKS_PER_LOAD && this.dry > 3) return { ...base, state: 'noplank' };
+    if (planks > MANY && this.sinceBox < 30) return { ...base, state: 'slow' };
     return { ...base, state: 'ok' };
   }
 
-  /** Walk on from the planks: the first place where goods can't go on, or null. */
-  private wrongTurn(): { spot: [number, number]; why: string } | null {
+  /** Walk on from the planks: how far the line gets (see FloorReport.step), and the first place where goods can't go on. */
+  private walk(): { step: number; wrong: { spot: [number, number]; why: string } | null } {
     type Step = { p: Piece; s: Stage };
+    let step = 0;
+    let first: { spot: [number, number]; why: string } | null = null;
     const todo: Step[] = [{ p: FIXED[0], s: 'plank' }];
     const seen = new Set<string>();
     while (todo.length) {
@@ -594,18 +641,22 @@ export class FactoryFloor {
       const ways = this.targets(p);
       const [w, d] = sizeOf(p.kind, p.rot);
       const spot: [number, number] = [p.x + w / 2, p.z + d / 2];
-      if (!ways.length) return { spot, why: isMachine(p.kind) ? `Innen nem megy tovább a ${STAGE_LABEL[out]}: kösd rá egy szalagra` : 'Itt megszakad a szalag' };
+      if (!ways.length) first ??= { spot, why: isMachine(p.kind) ? `Innen nem megy tovább a ${STAGE_LABEL[out]}: kösd rá egy szalagra` : 'Itt megszakad a szalag' };
       let wrong = '';
       for (const t of ways) {
         if (t.kind === 'bay') {
-          if (out !== 'box' && out !== 'finebox') wrong = `A rakodóhoz csak doboz mehet (ez ${STAGE_LABEL[out]})`;
+          if (out === 'box' || out === 'finebox') step = LINE_STEPS;
+          else wrong = `A rakodóhoz csak doboz mehet (ez ${STAGE_LABEL[out]})`;
         } else if (isMachine(t.piece.kind) && !MACHINES[t.piece.kind].takes.includes(out))
           wrong = `${PIECES[t.piece.kind].label}: ${MACHINES[t.piece.kind].takes.map((q) => STAGE_LABEL[q])[0]} kell bele, nem ${STAGE_LABEL[out]}`;
-        else todo.push({ p: t.piece, s: out });
+        else {
+          if (isMachine(t.piece.kind)) step = Math.max(step, STEP_OF[t.piece.kind]);
+          todo.push({ p: t.piece, s: out });
+        }
       }
-      if (wrong) return { spot, why: wrong };
+      if (wrong) first ??= { spot, why: wrong };
     }
-    return null;
+    return { step, wrong: first };
   }
 
   // ---------------------------------------------------------------- saving
@@ -629,18 +680,19 @@ export class FactoryFloor {
 }
 
 export interface FloorReport {
+  /** How far the planks get: 1 to a saw, 2 its parts to an assembler, 3 the chairs to a packer, LINE_STEPS the boxes to the loading bay (it works). */
+  step: number;
   /** `slow`: planks pile up, the slowest machine holds the line back. */
   state: 'empty' | 'missing' | 'broken' | 'noplank' | 'full' | 'slow' | 'ok';
   count: Record<MachineKind, number>;
-  /** Pieces a month all machines of a kind can make / share of the time they work. */
+  /** Planks a month all machines of a kind can work up / share of the time they work. */
   cap: Record<MachineKind, number>;
   busy: Record<MachineKind, number>;
   /** The kind that limits the line (state 'missing': the one there is none of). */
   slow: MachineKind | null;
-  /** A month: planks taken in, goods made, and how many of those only thanks to the line. */
+  /** A month: planks taken in, goods made. */
   planksIn: number;
   goodsOut: number;
-  extra: number;
   /** Where the line is broken (tiles), and why. */
   spot: [number, number] | null;
   why?: string;

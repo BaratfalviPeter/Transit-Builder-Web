@@ -63,8 +63,8 @@ async function mine(page) {
 async function factory(page) {
   const view = await enterIndustry(page, 'Factory', 'Belépés a gyárba', 'a gyár belseje');
   if (!view) return;
-  await view.getByText('Kész kis sor').click({ timeout: 90_000 });
-  check(await view.getByText('Hogy megy a sor?').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'a kész gyártósor lerakható');
+  // (A used one works in an old save, the others wait to be built in.)
+  check(await view.getByText(/Hogy megy a sor|Rakd össze a gyártósort/).waitFor({ timeout: 90_000 }).then(() => true, () => false), 'a gyár kártyája');
   await page.waitForTimeout(8000);
   await page.screenshot({ path: `${out}factory.png` });
   await back(view, 'a gyár belseje');

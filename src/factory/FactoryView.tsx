@@ -16,7 +16,7 @@ import {
   MAX_INDUSTRY_LEVEL,
   PIECES,
   PORT,
-  STARTER,
+  LINE_STEPS,
   STATION_CAPACITY,
   cornerFor,
   costOf,
@@ -410,7 +410,9 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
     };
   }, [keys]);
 
-  const starterCost = costOf(STARTER);
+  /** What the line needs next (while it isn't complete): the tool to take. */
+  const due = LINE[report.step];
+  const next: Tool = report.step >= LINE_STEPS ? null : due && !report.count[due] ? due : 'belt';
   const spot = report.spot ? `${report.spot.join()}` : '';
   const spotAt = useMemo(() => {
     const [x, z] = spot.split(',').map(Number);
@@ -476,7 +478,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
         ← Vissza a térképre
       </button>
 
-      <Report report={report} level={level} hasStops={stops.length > 0} starter={pieces.length ? null : starterCost} poor={!game.canAfford(starterCost)} onStarter={() => apply(floor.with(STARTER))} />
+      <Report report={report} level={level} hasStops={stops.length > 0} />
 
       <div className="fv-bottom">
         <div className={`fv-hint${draft?.why ? ' is-bad' : ''}`}>{hint}</div>
@@ -484,7 +486,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
           {TOOLS.map((k, i) => {
             const d = PIECES[k], locked = level < (d.level ?? 1);
             return (
-              <button key={k} type="button" className={`fv-tool${tool === k ? ' is-on' : ''}`} disabled={locked} onClick={() => pick(k)} title={`${d.label} (${i + 1}): ${d.hint}`}>
+              <button key={k} type="button" className={`fv-tool${tool === k ? ' is-on' : next === k ? ' is-next' : ''}`} disabled={locked} onClick={() => pick(k)} title={`${d.label} (${i + 1}): ${d.hint}`}>
                 <span className="fv-tool__icon">{d.icon}</span>
                 <span>{SHORT[k] ?? d.label}</span>
                 <span className="fv-tool__cost">{locked ? `${d.level}. szinttől` : `$${d.cost}`}</span>
@@ -532,7 +534,7 @@ function PieceCard({ pins, at, floor, piece, onTurn, onRemove }: { pins: Pins; a
       </b>
       {m && isMachine(piece.kind) && (
         <small>
-          {STATE[m.state]} · az idő {Math.round(m.busy * 100)}%-ában · max. {Math.round(floor.rateOf(piece.kind))} / hó
+          {STATE[m.state]} · az idő {Math.round(m.busy * 100)}%-ában · max. {Math.round(floor.rateOf(piece.kind))} deszka / hó
         </small>
       )}
       {!m && <small>{d.hint}</small>}
@@ -548,13 +550,20 @@ function PieceCard({ pins, at, floor, piece, onTurn, onRemove }: { pins: Pins; a
   );
 }
 
+const LINE: ReadonlyArray<MachineKind | undefined> = ['saw', 'assembler', 'packer'];
+const STEPS = [
+  ['Fűrész', 'Tegyél le egy 🪚 fűrészt, és vezesd bele ➡️ szalaggal a deszkát (a hátsó falnál érkezik).'],
+  ['Összeszerelő', 'A fűrész után jöjjön a 🦾 összeszerelő: az alkatrészből széket rak össze.'],
+  ['Csomagoló', 'A széket vezesd a 📦 csomagolóba.'],
+  ['Rakodó', 'A dobozokat vidd szalaggal a 🚚 rakodó görgős asztaláig (a teherautónál).'],
+] as const;
 const PERKS = [
   [3, '🎨 festőkabin'],
   [4, '🤖 robotok (az összeszerelés 1,5×)'],
   [5, '🚜 targonca (minden gép +25%)'],
 ] as const;
 
-function Report({ report: r, level, hasStops, starter, poor, onStarter }: { report: FloorReport; level: number; hasStops: boolean; starter: number | null; poor: boolean; onStarter: () => void }) {
+function Report({ report: r, level, hasStops }: { report: FloorReport; level: number; hasStops: boolean }) {
   const [open, setOpen] = useState(true);
   const name = (k: MachineKind) => `${PIECES[k].icon} ${PIECES[k].label}`;
   const kinds = (Object.keys(MACHINES) as MachineKind[]).filter((k) => r.count[k] > 0);
@@ -563,26 +572,22 @@ function Report({ report: r, level, hasStops, starter, poor, onStarter }: { repo
   return (
     <div className={`ui-card fv-report${open ? '' : ' is-shut'}`}>
       <button type="button" className="fv-report__head" onClick={() => setOpen(!open)} title={open ? 'Összecsukás' : 'Kinyitás'}>
-        <b>{r.state === 'empty' ? 'Építs saját gyártósort!' : 'Hogy megy a sor?'}</b>
+        <b>{r.step < LINE_STEPS ? 'Rakd össze a gyártósort!' : 'Hogy megy a sor?'}</b>
         <span>{open ? '▾' : '▸'}</span>
       </button>
       {open && (
         <>
-          {r.state === 'empty' ? (
+          {r.step < LINE_STEPS ? (
             <>
-              <p>
-                <b>🟫 deszka → 🪚 → 🦾 → 📦 → 🚚</b>
-              </p>
-              <p>
-                A gyár enélkül is működik: 1 deszkából 1 árut ad. Ami viszont a te sorodon megy végig, abból <b>1,5 áru</b> lesz, festve <b>2</b>. Kösd össze a gépeket szalaggal, a végén a doboz
-                menjen a rakodóhoz.
-              </p>
-              {starter !== null && (
-                <button type="button" className="fv-main" disabled={poor} onClick={onStarter}>
-                  ✨ Kész kis sor lerakása · ${starter}
-                </button>
-              )}
-              <p className="fv-dim">Utána kedvedre bővítheted. Vagy kezdd üresen, a lenti eszközökkel.</p>
+              <p className="fv-dim">Amíg a deszka nem jut végig a soron, a gyár nem termel.</p>
+              <ol className="fv-steps">
+                {STEPS.map(([name, text], i) => (
+                  <li key={name} className={i < r.step ? 'is-done' : i === r.step ? 'is-now' : ''}>
+                    {i < r.step ? '✅' : `${i + 1}.`} {i === r.step ? text : name}
+                  </li>
+                ))}
+              </ol>
+              <p className="fv-dim">2 deszkából 3 áru lesz, festve 4. A gépet Q-val forgathatod: a nyíl mutatja, merre adja ki.</p>
             </>
           ) : (
             <>
@@ -592,7 +597,7 @@ function Report({ report: r, level, hasStops, starter, poor, onStarter }: { repo
                     {name(k)}
                     {r.count[k] > 1 && <i> ×{r.count[k]}</i>}
                   </span>
-                  <b>{Math.round(r.cap[k])} / hó</b>
+                  <b>{Math.round(r.cap[k])} deszka / hó</b>
                   <div>
                     <i style={{ width: `${(r.cap[k] / top) * 100}%` }} className={r.slow === k ? 'is-slow' : ''} />
                   </div>
@@ -602,12 +607,9 @@ function Report({ report: r, level, hasStops, starter, poor, onStarter }: { repo
                 {r.goodsOut < 0.5 ? (
                   <span className="fv-dim">Még nem ért a végére semmi.</span>
                 ) : (
-                  <>
-                    <span>
-                      🟫 {r.planksIn.toFixed(0)} → 📦 {r.goodsOut.toFixed(0)} áru / hó
-                    </span>
-                    <b title="Ennyivel több, mint amennyit a gyár a sorod nélkül adna">+{r.extra.toFixed(0)} áru</b>
-                  </>
+                  <span>
+                    🟫 {r.planksIn.toFixed(0)} deszka → 📦 {r.goodsOut.toFixed(0)} áru / hó
+                  </span>
                 )}
               </div>
               <Advice r={r} name={name} />

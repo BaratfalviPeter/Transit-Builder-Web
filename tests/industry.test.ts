@@ -23,13 +23,14 @@ describe('termelés', () => {
     expect(prod.stationTotal(s.id)).toBe(100);
   });
 
-  it('a gyár alapanyag nélkül nem termel, és annyi árut ad, amennyi deszkát kapott', () => {
+  it('a gyár alapanyag nélkül nem termel, és 2 deszkából 3 árut ad', () => {
     const { store, prod, s } = world(CellType.Factory);
+    prod.floor([20, 20]).settle(16);
     run(prod, store, 60);
     expect(prod.stationTotal(s.id)).toBe(0);
     expect(prod.deliver(s.id, 'plank', 30)).toBe(30);
     run(prod, store, 100);
-    expect(prod.stationStock(s.id).goods).toBe(30);
+    expect(prod.stationStock(s.id).goods).toBe(45);
     expect(prod.inboundStock(s.id).plank).toBe(0);
   });
 

@@ -43,8 +43,8 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## Belső nézet — későbbi finomítások
 
-> A **gyár belseje** (`src/factory/`) és a **bánya belseje** (`src/mine/`) kész. A gyáré csak ráadás, a bányáé kötelező:
-> üresen indul, és enélkül nem termel (lásd lent). Ha a bányáé beválik, lehet, hogy a gyár is ilyen lesz.
+> A **gyár belseje** (`src/factory/`) és a **bánya belseje** (`src/mine/`) kész. Mindkettő kötelező:
+> üresen indul, és csak azt adja, amit a játékos bent épített. A gyárban nincs egy gombos kész sor (a felhasználó kérte: tényleg össze kelljen rakni).
 > Utánuk jöhet: a város, az erőmű, a finomító és a fatelep belseje. Az olajfúró, az olajdepó és a raktár nem kap.
 
 - **Minden iparnak saját, a modelljéhez illő belső tere:** ne egy általános

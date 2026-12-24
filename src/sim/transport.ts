@@ -195,6 +195,8 @@ const BODY_GAP = 0.27;
 const DEADLOCK_CHECK = 3;
 /** Seconds a deadlocked truck may drive ignoring the others. */
 const DEADLOCK_PASS = 2;
+/** Slower than this (cells/s) the truck ahead counts as standing in a queue. */
+const CRAWL = 0.7;
 /** A truck waiting at a line stops this far (cells) before the junction. */
 const STOP_LINE = 0.18;
 /** Seconds a truck halts at a STOP sign. */
@@ -919,6 +921,8 @@ export class TransportSim {
   clock = 0;
   /** Trucks waiting at a yard's gate for a bay (this tick). */
   private atGate = new Set<number>();
+  /** Where trucks on a lane wait for the yard at its end (see gateHold). */
+  private gates = new WeakMap<Lane, { version: number; hold: number }>();
   /** Real time (ms) of the last tick and the usual gap between ticks (drawing in between). */
   private tickAt = 0;
   private tickGap = 50;
@@ -1555,13 +1559,13 @@ export class TransportSim {
     if (this.ringWait(t, sOut - t.s + 1.2) >= 0) return true;
     // Room past the junction for the whole truck (or up to the stop).
     const end = Math.min(lane.length, sOut + TRUCK_HITCH + TRAILER_AXLE + 0.4);
-    // Behind one standing there it has to stop with its trailer out of the junction too.
+    // Behind one standing (or crawling in a queue) there it has to stop with its trailer out of the junction too.
     const endStill = Math.min(lane.length, sOut + TRUCK_HITCH + TRAILER_AXLE + 0.25 + LOOK_AHEAD);
     for (const o of this.trucks) {
       const op = o !== t && poses.get(o.id);
       if (!op) continue;
       const body: Array<[number, number]> = [op.front, [op.x, op.z], op.rear, [(op.x + op.rear[0]) / 2, (op.z + op.rear[1]) / 2]];
-      for (let d = sIn; d <= (o.v === 0 ? endStill : end) + 1e-6; d += 0.1) {
+      for (let d = sIn; d <= (o.v < CRAWL ? endStill : end) + 1e-6; d += 0.1) {
         const [px, pz] = laneAt(lane, d);
         for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP && !otherLevel(lane.deck, px, pz, op.boxes, bx, bz)) return this.waitOn(t, o);
       }
@@ -2035,17 +2039,39 @@ export class TransportSim {
 
   /**
    * How far before the end of its route (a depot's entrance) a truck waits
-   * for the yard: GATE_HOLD — or before the junction(s) right in front of
-   * the entrance, so a waiting truck never blocks a junction.
+   * for the yard: GATE_HOLD — or before the junction(s) in front of the
+   * entrance, if its trailer would stand in one there: a waiting truck never
+   * blocks a junction.
    */
   private gateHold(t: Truck, map: TerrainMap): number {
-    const path = t.path;
-    if (!path || path.length < 2) return GATE_HOLD;
+    const { path, lane } = t;
+    if (!path || !lane || path.length < 2) return GATE_HOLD;
+    const known = this.gates.get(lane);
+    if (known?.version === map.cellsVersion) return known.hold;
     const jm = this.junctionMap(map);
     const n = map.size;
     let k = path.length - 2;
     while (k >= 0 && jm[path[k][0] * n + path[k][1]] === 1) k--;
-    return Math.max(GATE_HOLD, path.length - 1 - k - 0.45);
+    let hold = Math.max(GATE_HOLD, path.length - 1 - k - 0.45);
+    const inJunction = (d: number) => {
+      const [x, z] = laneAt(lane, d);
+      if (inBoxes(lane.deck, x, z)) return false;
+      const [cx, cz] = junctionCell(map, x, z);
+      return cx >= 0 && cz >= 0 && cx < n && cz < n && jm[cx * n + cz] === 1;
+    };
+    // A junction under the truck standing there? Then it waits before that
+    // (and before the one behind it, if they are close to each other).
+    for (;;) {
+      const at = lane.length - hold;
+      let d = at;
+      while (d > at - JUNCTION_TAIL && !inJunction(d)) d -= 0.05;
+      if (d <= at - JUNCTION_TAIL) break;
+      while (d > 0 && inJunction(d)) d -= 0.05;
+      if (d < STOP_LINE + 0.1) break; // (it starts in there)
+      hold = lane.length - d + STOP_LINE;
+    }
+    this.gates.set(lane, { version: map.cellsVersion, hold });
+    return hold;
   }
 
   /** The trucks manoeuvring in a depot's yard (gone trucks dropped). */

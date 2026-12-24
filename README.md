@@ -95,6 +95,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - **Autópálya:** két egyirányú pálya előzéssel, felhajtókkal és kész csomóponttal.
 - **Csomópontok:** ferde becsatlakozás, kis és nagy körforgalom, lámpa, elsőbbségadás és STOP tábla.
 - A kamionok követési távolságot tartanak, elsőbbséget adnak, kanyar előtt fékeznek.
+- **A sor nem áll bele a kereszteződésbe:** aki túl rajta nem férne el, az előtte vár, így a kikanyarodó kifér.
 
 ### Vasút
 

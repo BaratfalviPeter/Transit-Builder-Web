@@ -86,8 +86,6 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## További irányok (a megbeszélt sorrend után)
 
-- Zsúfolt kereszteződésben egy ritkább irány kamionja sokáig várhat: igazságosabb sorrend (aki régebben vár, előbb menjen).
-  (A bot 9-es térképén is ez látszik: egy túlterhelt gyári rakodó előtti elágazásnál az egyik ág 100+ mp-et vár, aztán magától feloldódik.)
 - A város növekedése függjön az utasoktól is (az árutól, deszkától, áramtól már függ).
 - Új járműtípusok az évek múlásával (a játék 1970-ben indul).
 

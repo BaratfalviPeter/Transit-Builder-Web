@@ -42,21 +42,27 @@ describe('kamionrakodó', () => {
 
   // A real, crowded network (map 3, 33 trucks, three lines through one yard): it
   // used to lock up for good, the same truck getting every deadlock pass.
-  it('zsúfolt, valódi hálózaton sem ragad be senki végleg', () => {
+  it('zsúfolt, valódi hálózaton sem ragad be senki végleg, és a sor nem áll bele a kereszteződésbe', () => {
     const d = migrate(JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/busy-network.json.gz', import.meta.url))).toString()))!;
     const map = mapOf(d);
     const sim = new TransportSim(), prod = new ProductionSim(), city = new CityDevelopment(map);
     city.importState(d.city, map);
     prod.importState(d.production);
     sim.reset(d.lines);
-    let worst = 0, paid = 0;
+    let worst = 0, paid = 0, blocking = 0;
     for (let i = 0; i < 230 * 20; i++) {
       prod.tick(0.05, map);
       sim.tick(0.05, map, prod, () => paid++, city);
-      for (const t of sim.allTrucks()) worst = Math.max(worst, t.blocked);
+      for (const t of sim.allTrucks()) {
+        worst = Math.max(worst, t.blocked);
+        // Standing (for a while) in a junction it reserved: nobody can cross it.
+        if (t.state === 'drive' && t.v < 0.05 && t.blocked > 2 && t.holds.length && t.s < t.holdUntil) blocking += 0.05;
+      }
     }
     expect(worst).toBeLessThan(90);
     expect(paid).toBeGreaterThan(70);
+    // (Before the ones waiting for a full yard kept clear of the junction by it: hundreds of seconds.)
+    expect(blocking).toBeLessThan(15);
   }, 30_000);
 
   it('nem rakható le, ha az egyik végéhez nem férne oda út', () => {

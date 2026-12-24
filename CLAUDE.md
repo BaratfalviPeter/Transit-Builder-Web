@@ -354,10 +354,13 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   beállás / udvar. (2) A kapunál váró kamion elengedi az előtte lévő kereszteződést. (3) `breakDeadlocks`: sorban kapnak elsőbbséget (`passed`), és a kapura
   váró (`atGate`) nem — előtte mindig ugyanaz kapta, örök dugó lett. (4) `stationProblem`: rakodó csak oda, ahol MINDKÉT végéhez férhet út.
 - EGYENSÚLY-BOT: `npm run bot -- <térképek, pl. 3,4,5> [nap] [tőke] [quiet] [nocontracts]` (`scripts/bot.ts`; a bányákat is kiépíti). 2026-12, a kötelező gyárral, bányával és fateleppel: 6 térképből (3, 4, 5, 7, 9, 11) 6 eléri az 5000
-  lakost az 599–675. napon, 1000 nap alatt csőd nélkül (a 9-esen a végén egy túlterhelt gyári rakodó előtt az egyik ág sokat vár: `ötletek.md`); bányák $17–38 000, gyártósorok ~$3800. A bot visszavesz a deszkás kamionokból, ha a gyárban > 200 deszka áll (enélkül a hiába járó kamionok eldugítják az
+  lakost az 599–684. napon, 1000 nap alatt csőd és tartós dugó nélkül; bányák $17–38 000, gyártósorok ~$3800. A bot visszavesz a deszkás kamionokból, ha a gyárban > 200 deszka áll (enélkül a hiába járó kamionok eldugítják az
   udvart, és a 3-as, 4-es térkép csődbe ment: embernél erre a „Nincs hely” jelzés van). Gazdasági / forgalmi változás után futtasd le (térképenként külön folyamatban, párhuzamosan).
 - KAPUNÁL BERAGADT KAMION (2026-12, a bot találta): a rakodó vonala előtt egy hajszállal megálló kamion se nem várt, se nem ment, és örökre lezárta az udvart; most ott állónak számít (`gate - 0.03`, csak ha áll). Külön teszt
   nincs rá (nem sikerült kis pályán előidézni), a bot 4-es térképe mutatta.
+- KERESZTEZŐDÉS SZABADON (2026-12, a felhasználó kérte: mint a KRESZ-ben, a sor ne álljon bele, hogy a kikanyarodó kiférjen): a szabad helyre váró behajtás (`junctionWait`) megvolt, de a teli rakodóra váró kamion a kapu vonalánál
+  a pótkocsijával a kereszteződésben állt. Most a `gateHold` a kereszteződés ELÉ teszi a várakozást, ha a szerelvény belelógna (`gates`: sávonként gyorsítótárazva), és az araszoló sort (`CRAWL`) is állónak veszi. Zsúfolt hálózaton (`busy-network`) 1851 → ~0 mp
+  elzárás, túlterhelt rakodónál ~10%-kal kevesebb forduló (messzebbről áll be). Azt, hogy egy túlterhelt kereszteződésnél a ritkább ág sokat vár, NEM javítjuk: a játékos dolga (nagyobb út, körforgalom, 2. rakodó; a felhasználó döntése). Teszt: `tests/yard.test.ts`.
 - Raktár: modell `DepotModel.tsx` (6×6, ipari egység ×2; `DepotDynamic` = lámpák +
   raklapok, a StaticBatch-en KÍVÜL), logika `depot.ts` + `transport.ts`. Megálló
   `kind: 'depot'` + `rot` a `map.stations`-ben (anchor = telek sarka). Lokális sorok:
@@ -752,7 +755,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#123): ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
 - Mergelve (#124): GYÁR BELSEJE + JELZÉSEK + SZERZŐDÉSEK + KIHASZNÁLTSÁG / FORGALOM + dugó-javítások; előtte ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése + raktár-korlátok, ❗ jelzés.
 - Mergelve (#125): bánya belseje + forgalmi vonalak + kötelező gyár.
-- Nyitott PR: FATELEP BELSEJE.
+- Mergelve (#126): FATELEP BELSEJE (tetszett neki).
+- Nyitott PR: a kereszteződésben nem áll meg a sor.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -778,7 +782,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 ## Következő lépések
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
   játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a
-  GYÁR: KÉSZ (tetszett neki), majd a BÁNYA: KÉSZ egyben (tetszett neki, egy-két simítást később mond) → FATELEP: KÉSZ (a felhasználó átnézi) → utána a többi belső: város, erőmű, finomító (az olajfúró, olajdepó, raktár nem kap) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
+  GYÁR: KÉSZ (tetszett neki), majd a BÁNYA: KÉSZ egyben (tetszett neki, egy-két simítást később mond) → FATELEP: KÉSZ (tetszett neki) → utána a többi belső: város, erőmű, finomító (az olajfúró, olajdepó, raktár nem kap) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
 - ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
   körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).

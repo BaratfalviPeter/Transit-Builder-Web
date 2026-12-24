@@ -6,7 +6,7 @@ import { flatWorld, stop } from './helpers/world';
 
 const DAY = 864e5;
 const run = (prod: ProductionSim, store: TerrainStore, seconds: number) => {
-  for (let i = 0; i < seconds * 10; i++) prod.tick(0.1, [], store.getMap());
+  for (let i = 0; i < seconds * 10; i++) prod.tick(0.1, store.getMap());
 };
 
 describe('termelés', () => {
@@ -35,7 +35,7 @@ describe('termelés', () => {
 
   it('megállt idővel nem történik semmi', () => {
     const { store, prod, s } = world(CellType.Mine);
-    for (let i = 0; i < 1000; i++) prod.tick(0, [], store.getMap());
+    for (let i = 0; i < 1000; i++) prod.tick(0, store.getMap());
     expect(prod.stationTotal(s.id)).toBe(0);
   });
 

@@ -491,6 +491,10 @@ export function GameUI() {
                   <kbd>Ctrl+Z</kbd>
                   <span>Az utolsó út / sín visszavonása (1 percig)</span>
                 </div>
+                <div className="ui-help__row">
+                  <kbd>V</kbd>
+                  <span>+ kattintás egy gyárra: belépés, saját gyártósor</span>
+                </div>
               </div>
               <div>
                 <h4>Játék</h4>

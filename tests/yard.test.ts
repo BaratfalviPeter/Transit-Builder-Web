@@ -51,7 +51,7 @@ describe('kamionrakodó', () => {
     sim.reset(d.lines);
     let worst = 0, paid = 0;
     for (let i = 0; i < 230 * 20; i++) {
-      prod.tick(0.05, [], map);
+      prod.tick(0.05, map);
       sim.tick(0.05, map, prod, () => paid++, city);
       for (const t of sim.allTrucks()) worst = Math.max(worst, t.blocked);
     }

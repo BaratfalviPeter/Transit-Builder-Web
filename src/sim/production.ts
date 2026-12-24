@@ -1,48 +1,24 @@
 /**
- * ProductionSim — runs the industry interiors: machines make items, belts
- * carry them, and a belt leaving the grid through a GATE drops its item into
- * the outside station's storage (the hand-over to the macro map).
+ * ProductionSim — what the industries make, use up and keep:
  *
- * The runtime state (items on belts, machine buffers and progress, station
- * stock) is mutable and changes many times a second, so it lives here, not
- * in the immutable layouts of InteriorStore. The 3D view reads it every
- * frame; React subscribers get a throttled notification (`subscribe`).
+ *   - every industry with a stop runs on FIXED production (see
+ *     FIXED_PRODUCTION below), scaled by its level;
+ *   - a factory may also have its own line inside (factory.ts), which gets
+ *     more goods out of the planks it takes;
+ *   - the stock of the stops, depots, refineries and power plants.
  *
- * Rules:
- *   - Extractors (no input) make one item per `seconds` per covered resource
- *     tile; converters take one input item and make one output.
- *   - A machine outputs on its `rot` side: onto an empty belt there, or
- *     straight into a machine that takes the item.
- *   - A belt moves its one item BELT_SPEED tiles/s; at the end it hands it on
- *     (belt / machine / gate) or waits.
- *
- * While the micro view is off (INTERIORS_ENABLED = false) the interiors are
- * skipped and every industry with a stop runs on FIXED production instead
- * (see FIXED_PRODUCTION below).
- *
- * Pure TypeScript.
+ * The state is mutable and changes many times a second; React subscribers get
+ * a throttled notification (`subscribe`). Pure TypeScript.
  */
 
-import { stationOn, stopGivesOut, stopShare, type Side, type Station } from './stations';
+import { stopGivesOut, stopShare, type Station } from './stations';
+import { FactoryFloor, type FloorHost, type FloorSave } from './factory';
 import { DEPOT_CAPACITY } from './depot';
 import { pipedDepots, rigAnchor, rigShore } from './pipes';
 import { REFINERY_RATE, isRefinery, oilCenter } from './oilDepot';
 import { CellType, type TerrainMap } from './terrain';
-import {
-  INTERIORS_ENABLED,
-  INTERIOR_SIZE,
-  MACHINES,
-  ROT_DIR,
-  footprint,
-  gateTiles,
-  resourceTiles,
-  type Interior,
-  type Item,
-  type Machine,
-} from './interior';
+import type { Item } from './interior';
 
-/** Belt speed (tiles per second). */
-export const BELT_SPEED = 1.5;
 /** Items a station on an industry side can hold (all kinds together). */
 export const STATION_CAPACITY = 100;
 /** Delivered items a stop can hold for its industry (a power plant's coal stock). */
@@ -50,12 +26,8 @@ export const INBOUND_CAPACITY = 300;
 /** Smoothing of a refinery's activity / shown output (seconds). */
 const REFINE_TAU = 3;
 const REFINE_RATE_TAU = 20;
-/** Machine input / output buffer sizes. */
-const IN_CAP = 4;
-const OUT_CAP = 3;
-
 /**
- * Fixed production (micro view off), per game second:
+ * Production, per game second:
  *   - `makes`: an extractor puts `rate` units of its product into its stops;
  *   - `turns`: a processor turns up to `rate` delivered units into its product;
  *   - `burns`: a consumer uses up to `rate` delivered units.
@@ -124,34 +96,13 @@ export interface ProductionSave {
   since?: Record<string, Partial<Record<Item, number>>>;
   industries?: Record<string, IndustryState>;
   power?: Record<string, number>;
-}
-
-export type MachineStatus = 'work' | 'wait' | 'blocked' | 'idle';
-
-interface MachineRt {
-  progress: number;
-  inBuf: number;
-  inItem: Item | null;
-  outBuf: number;
-  outItem: Item | null;
-  /** Round-robin start among the output tiles. */
-  rr: number;
-  status: MachineStatus;
-}
-
-interface BeltRt {
-  item: Item | null;
-  /** 0 = entered the tile, 1 = at its far edge. */
-  progress: number;
+  /** The insides of the factories (factory.ts), by anchor. */
+  floors?: Record<string, FloorSave>;
 }
 
 type Listener = () => void;
 
-const N = INTERIOR_SIZE;
-
 export class ProductionSim {
-  private machines = new Map<number, MachineRt>();
-  private belts = new Map<number, BeltRt>();
   private stock = new Map<number, Partial<Record<Item, number>>>();
   /** Delivered goods waiting at a stop to go IN through its gate. */
   private inbound = new Map<number, Partial<Record<Item, number>>>();
@@ -169,6 +120,8 @@ export class ProductionSim {
   /** This month, per industry: units offered (it would have made) / taken away from its stops. */
   private offered = new Map<string, number>();
   private taken = new Map<string, number>();
+  /** Factory (anchor key) → its hall. */
+  private floors = new Map<string, FactoryFloor>();
   /** Power plant (anchor key) → its output now (MW, smoothed). */
   private power = new Map<string, number>();
   /** Output handed to each stop so far (for the shares between them). */
@@ -178,7 +131,7 @@ export class ProductionSim {
   /** Stop id → its industry's key (for counting what is taken). */
   private stopIndustry = new Map<number, string>();
 
-  /** Stop stocks (what a save keeps; see save.ts). Machines / belts are not saved. */
+  /** Stop stocks and the factories' halls (what a save keeps; see save.ts). */
   exportState(): ProductionSave {
     const obj = <T>(m: Map<number | string, T>) => Object.fromEntries(m) as Record<string, T>;
     return {
@@ -189,6 +142,7 @@ export class ProductionSim {
       since: obj(this.since),
       power: Object.fromEntries(this.power),
       industries: Object.fromEntries([...this.industries].map(([k, v]) => [k, { ...v }])),
+      floors: Object.fromEntries([...this.floors].filter(([, f]) => f.pieces.length).map(([k, f]) => [k, f.exportState()])),
     };
   }
 
@@ -205,37 +159,29 @@ export class ProductionSim {
     this.industries = new Map(Object.entries(s?.industries ?? {}).map(([k, v]) => [k, { ...v }]));
     this.offered.clear();
     this.taken.clear();
-    this.machines.clear();
-    this.belts.clear();
+    this.floors = new Map(Object.entries(s?.floors ?? {}).map(([k, v]) => [k, FactoryFloor.from(v)]));
     this.version++;
     for (const l of this.listeners) l();
   }
 
-  /** Advance every interior by `dt` game seconds. */
-  tick(dt: number, interiors: Iterable<Interior>, map: TerrainMap): void {
+  /** The hall of the factory at `anchor` (an empty one the first time). */
+  floor(anchor: readonly [number, number]): FactoryFloor {
+    const key = `${anchor[0]},${anchor[1]}`;
+    let f = this.floors.get(key);
+    if (!f) this.floors.set(key, (f = new FactoryFloor()));
+    return f;
+  }
+
+  /** Advance everything by `dt` game seconds. */
+  tick(dt: number, map: TerrainMap): void {
     if (dt <= 0) return;
-    const live = new Set<number>();
-    if (INTERIORS_ENABLED) for (const it of interiors) this.tickInterior(it, map, dt, live);
-    else this.tickFixed(map, dt);
-    // Machines / belts that were removed lose their contents.
-    for (const id of this.machines.keys()) if (!live.has(id)) this.machines.delete(id);
-    for (const id of this.belts.keys()) if (!live.has(id)) this.belts.delete(id);
+    this.tickFixed(map, dt);
     this.sincePublish += dt;
     if (this.sincePublish >= 0.5) {
       this.sincePublish = 0;
       this.version++;
       for (const l of this.listeners) l();
     }
-  }
-
-  /** Item on a belt (for drawing): null when empty. */
-  beltItem(id: number): { item: Item; progress: number } | null {
-    const b = this.belts.get(id);
-    return b?.item ? { item: b.item, progress: b.progress } : null;
-  }
-
-  machineStatus(id: number): MachineStatus {
-    return this.machines.get(id)?.status ?? 'idle';
   }
 
   /** What a station holds. */
@@ -521,8 +467,19 @@ export class ProductionSim {
         this.power.set(key, was + (mw - was) * (1 - Math.exp(-dt / POWER_TAU)));
         continue;
       }
+      // A factory's own line (factory.ts) takes its planks first, and gives more goods for them.
+      const outs = stops.filter(stopGivesOut);
+      const floor = p.turns ? this.floors.get(key) : undefined;
+      let keep = 0;
+      if (floor) {
+        floor.tick(dt, this.hostOf(key, stops, outs), level);
+        keep = floor.reserve();
+      }
       if (p.turns) {
-        let used = 0;
+        // (What the line will need soon stays for it.)
+        let used = 0, free = -keep;
+        for (const st of stops) free += this.inbound.get(st.id)?.[p.turns.from] ?? 0;
+        units = Math.min(units, Math.max(0, Math.floor(free)));
         for (const st of stops) {
           const inb = this.inbound.get(st.id);
           if (!inb) continue;
@@ -540,189 +497,59 @@ export class ProductionSim {
       if (item && units > 0) this.offered.set(key, (this.offered.get(key) ?? 0) + units);
       // Split between the stops that take output, by their shares (a stop
       // with room, furthest behind its share, gets the next unit).
-      const outs = stops.filter(stopGivesOut);
-      const anyShare = outs.some((st) => stopShare(st) > 0);
-      for (let i = 0; item && i < units; i++) {
-        let best: Station | null = null;
-        let bestScore = Infinity;
-        for (const st of outs) {
-          const w = anyShare ? stopShare(st) : 1;
-          if (w <= 0 || this.stationTotal(st.id) >= STATION_CAPACITY) continue;
-          const score = ((this.outCount.get(st.id) ?? 0) + 1) / w;
-          if (score < bestScore) {
-            bestScore = score;
-            best = st;
-          }
-        }
-        if (!best) break;
-        this.outCount.set(best.id, (this.outCount.get(best.id) ?? 0) + 1);
-        const s = this.stock.get(best.id) ?? {};
-        s[item] = (s[item] ?? 0) + 1;
-        this.stock.set(best.id, s);
-      }
+      if (item) for (let i = 0; i < units; i++) if (!this.putOut(outs, item)) break;
     }
   }
 
-  private tickInterior(it: Interior, map: TerrainMap, dt: number, live: Set<number>): void {
-    // Tile → machine occupancy.
-    const grid: Array<Machine | null> = new Array(N * N).fill(null);
-    for (const m of it.machines) {
-      live.add(m.id);
-      for (const [x, z] of footprint(m.kind, m.x, m.z)) grid[x * N + z] = m;
-    }
-    const at = (x: number, z: number) => (x >= 0 && z >= 0 && x < N && z < N ? grid[x * N + z] : null);
-    const res = resourceTiles(it.type, it.anchor);
-
-    // Gate exits: (tile, outward direction) → station id.
-    const exits = new Map<string, number>();
-    for (const side of ['N', 'S', 'W', 'E'] as Side[]) {
-      const st = stationOn(map, it.anchor, side);
-      if (!st) continue;
-      const d = side === 'N' ? '0,-1' : side === 'S' ? '0,1' : side === 'W' ? '-1,0' : '1,0';
-      for (const [x, z] of gateTiles(side)) exits.set(`${x},${z},${d}`, st.id);
-    }
-
-    /** Hand `item` to the machine/belt at (x, z); true if taken. */
-    const deliver = (x: number, z: number, item: Item): boolean => {
-      const t = at(x, z);
-      if (!t) return false;
-      if (t.kind === 'conveyor') {
-        const b = this.belt(t.id);
-        if (b.item) return false;
-        b.item = item;
-        b.progress = 0;
-        return true;
-      }
-      return this.accept(t, item);
-    };
-
-    // 0) Delivered goods enter through the gates onto inward-pointing belts.
-    for (const side of ['N', 'S', 'W', 'E'] as Side[]) {
-      const st = stationOn(map, it.anchor, side);
-      const inb = st && this.inbound.get(st.id);
-      if (!inb) continue;
-      const inward: [number, number] = side === 'N' ? [0, 1] : side === 'S' ? [0, -1] : side === 'W' ? [1, 0] : [-1, 0];
-      for (const [x, z] of gateTiles(side)) {
-        const t = at(x, z);
-        if (!t || t.kind !== 'conveyor') continue;
-        const [dx, dz] = ROT_DIR[t.rot];
-        if (dx !== inward[0] || dz !== inward[1]) continue;
-        const b = this.belt(t.id);
-        if (b.item) continue;
-        const item = (Object.keys(inb) as Item[]).find((k) => (inb[k] ?? 0) > 0);
-        if (!item) break;
-        inb[item] = (inb[item] ?? 0) - 1;
-        b.item = item;
-        b.progress = 0;
+  /** One unit of a product into the stop furthest behind its share; false: they are all full. */
+  private putOut(outs: Station[], item: Item): boolean {
+    const anyShare = outs.some((st) => stopShare(st) > 0);
+    let best: Station | null = null;
+    let bestScore = Infinity;
+    for (const st of outs) {
+      const w = anyShare ? stopShare(st) : 1;
+      if (w <= 0 || this.stationTotal(st.id) >= STATION_CAPACITY) continue;
+      const score = ((this.outCount.get(st.id) ?? 0) + 1) / w;
+      if (score < bestScore) {
+        bestScore = score;
+        best = st;
       }
     }
-
-    // 1) Belts move (this frees room for the machines below).
-    for (const m of it.machines) {
-      if (m.kind !== 'conveyor') continue;
-      const b = this.belt(m.id);
-      if (!b.item) continue;
-      b.progress = Math.min(1, b.progress + dt * BELT_SPEED);
-      if (b.progress < 1) continue;
-      const [dx, dz] = ROT_DIR[m.rot];
-      const tx = m.x + dx, tz = m.z + dz;
-      if (tx >= 0 && tz >= 0 && tx < N && tz < N) {
-        if (deliver(tx, tz, b.item)) b.item = null;
-      } else {
-        const st = exits.get(`${m.x},${m.z},${dx},${dz}`);
-        if (st !== undefined && this.stationTotal(st) < STATION_CAPACITY) {
-          const s = this.stock.get(st) ?? {};
-          s[b.item] = (s[b.item] ?? 0) + 1;
-          this.stock.set(st, s);
-          b.item = null;
-        }
-      }
-    }
-
-    // 2) Machines work and push their output.
-    for (const m of it.machines) {
-      const def = MACHINES[m.kind];
-      const r = def.recipe;
-      if (!r) continue;
-      const rt = this.machine(m.id);
-      if (!r.input) {
-        // Extractor: faster on more resource tiles.
-        let cover = 0;
-        for (const [x, z] of footprint(m.kind, m.x, m.z)) if (res[x * N + z] === def.needs) cover++;
-        if (rt.progress < 1) rt.progress = Math.min(1, rt.progress + (dt * cover) / r.seconds);
-        if (rt.progress >= 1 && rt.outBuf < OUT_CAP && r.output) {
-          rt.outBuf++;
-          rt.outItem = r.output;
-          rt.progress = 0;
-        }
-      } else {
-        if (rt.progress <= 0 && rt.inBuf > 0) {
-          rt.inBuf--;
-          rt.progress = 1e-6; // started
-          if (rt.inBuf === 0) rt.inItem = null;
-        }
-        if (rt.progress > 0 && rt.progress < 1) rt.progress = Math.min(1, rt.progress + dt / r.seconds);
-        if (rt.progress >= 1) {
-          if (!r.output) rt.progress = 0;
-          else if (rt.outBuf < OUT_CAP) {
-            rt.outBuf++;
-            rt.outItem = r.output;
-            rt.progress = 0;
-          }
-        }
-      }
-      // Output onto the tiles beyond the `rot` side of the footprint.
-      if (rt.outBuf > 0 && rt.outItem) {
-        const outs = outputTiles(m);
-        for (let k = 0; k < outs.length && rt.outBuf > 0; k++) {
-          const [x, z] = outs[(rt.rr + k) % outs.length];
-          if (deliver(x, z, rt.outItem)) {
-            rt.outBuf--;
-            rt.rr = (rt.rr + k + 1) % outs.length;
-          }
-        }
-      }
-      const full = rt.outBuf >= OUT_CAP && rt.progress >= 1;
-      // Extractors always work unless full; converters wait for input.
-      rt.status = full ? 'blocked' : !r.input || rt.progress > 0 ? 'work' : 'wait';
-    }
-  }
-
-  /** Can machine `m` take `item` into its input buffer? (takes it if so) */
-  private accept(m: Machine, item: Item): boolean {
-    const r = MACHINES[m.kind].recipe;
-    if (!r?.input) return false;
-    const ins = Array.isArray(r.input) ? r.input : [r.input];
-    if (!ins.includes(item)) return false;
-    const rt = this.machine(m.id);
-    if (rt.inBuf >= IN_CAP || (rt.inItem && rt.inItem !== item)) return false;
-    rt.inBuf++;
-    rt.inItem = item;
+    if (!best) return false;
+    this.outCount.set(best.id, (this.outCount.get(best.id) ?? 0) + 1);
+    const s = this.stock.get(best.id) ?? {};
+    s[item] = (s[item] ?? 0) + 1;
+    this.stock.set(best.id, s);
     return true;
   }
 
-  private machine(id: number): MachineRt {
-    let rt = this.machines.get(id);
-    if (!rt) this.machines.set(id, (rt = { progress: 0, inBuf: 0, inItem: null, outBuf: 0, outItem: null, rr: 0, status: 'idle' }));
-    return rt;
+  /** The factory as its hall sees it: planks from its stops, goods into them. */
+  private hostOf(key: string, stops: Station[], outs: Station[]): FloorHost {
+    return {
+      plank: () => {
+        for (const st of stops) {
+          const inb = this.inbound.get(st.id);
+          if (!inb || (inb.plank ?? 0) < 1) continue;
+          inb.plank = (inb.plank ?? 0) - 1;
+          return true;
+        }
+        return false;
+      },
+      room: () => {
+        const anyShare = outs.some((st) => stopShare(st) > 0);
+        return outs.reduce((a, st) => a + (anyShare && stopShare(st) <= 0 ? 0 : Math.max(0, STATION_CAPACITY - this.stationTotal(st.id))), 0);
+      },
+      goods: (n) => {
+        for (let i = 0; i < n; i++) if (!this.putOut(outs, 'goods')) break;
+        this.offered.set(key, (this.offered.get(key) ?? 0) + n);
+      },
+    };
   }
 
-  private belt(id: number): BeltRt {
-    let b = this.belts.get(id);
-    if (!b) this.belts.set(id, (b = { item: null, progress: 0 }));
-    return b;
+  /** Planks waiting at a factory (all its stops). */
+  planksAt(map: TerrainMap, anchor: readonly [number, number]): number {
+    let n = 0;
+    for (const st of map.stations ?? []) if (st.anchor[0] === anchor[0] && st.anchor[1] === anchor[1]) n += this.inbound.get(st.id)?.plank ?? 0;
+    return n;
   }
-}
-
-/** Tiles just past a machine's output side (rot). */
-export function outputTiles(m: Machine): Array<[number, number]> {
-  const n = MACHINES[m.kind].size;
-  const out: Array<[number, number]> = [];
-  for (let k = 0; k < n; k++) {
-    if (m.rot === 0) out.push([m.x + n, m.z + k]);
-    else if (m.rot === 1) out.push([m.x + k, m.z + n]);
-    else if (m.rot === 2) out.push([m.x - 1, m.z + k]);
-    else out.push([m.x + k, m.z - 1]);
-  }
-  return out;
 }

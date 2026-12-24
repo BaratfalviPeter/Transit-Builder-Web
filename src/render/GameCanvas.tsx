@@ -64,7 +64,6 @@ import {
   industryAnchorOf,
   interiorAt,
   interiorOf,
-  INTERIORS_ENABLED,
   structurePrice,
   snapSpan,
   type StructureKind,
@@ -85,7 +84,6 @@ import {
   useTerrainMap,
   useTerrainStore,
   useInteriorSnapshot,
-  useInteriorStore,
   useTransport,
   useTransportSnapshot,
   type StopKind,
@@ -108,7 +106,7 @@ import { getDev } from '../dev/modelEditorStore';
  * useFrame; it mutates GameState imperatively and only publishes on whole-day
  * changes (no per-frame React re-renders).
  */
-function GameClock() {
+export function GameClock() {
   const game = useGame();
   useFrame((_, delta) => {
     game.tickClock(delta);
@@ -331,7 +329,6 @@ function Scene() {
   const planSnap = useTerraformSnapshot();
   const pathPlan = usePathPlan();
   const pathSnap = usePathPlanSnapshot();
-  const interiors = useInteriorStore();
   const transport = useTransport();
   const { view: networkView } = useTransportSnapshot();
   const map = useTerrainMap();
@@ -744,8 +741,7 @@ function Scene() {
           // An industry (or one of its stops): its panel (stops in / out, shares); a depot: its limits.
           const st = stationAt(m, x, z);
           const a = industryAnchorOf(m, x, z) ?? (st && m.cells[st.anchor[0]][st.anchor[1]] !== CellType.CityCenter ? st.anchor : null);
-          if (a && INTERIORS_ENABLED) interiors.open(a, m.cells[a[0]][a[1]]);
-          else selection.set(a ? [a[0], a[1]] : null);
+          selection.set(a ? [a[0], a[1]] : null);
           return;
         }
         const sk = structKindOf(tool.id);
@@ -876,7 +872,7 @@ function Scene() {
         else pathPlan.continueRoad(terrain.getMap(), p.previewPath[p.previewPath.length - 1]);
       },
     }),
-    [game, terrain, pathPlan, gridOf, stationTarget, trafficTarget, depotTarget, cellOf, interiors, transport, finishDrawing, buildPlan, structTo, buildStructPlan, setStructPlan],
+    [game, terrain, pathPlan, gridOf, stationTarget, trafficTarget, depotTarget, cellOf, transport, finishDrawing, buildPlan, structTo, buildStructPlan, setStructPlan],
   );
 
   // Switching tool (or road <-> rail) drops an unfinished plan.
@@ -1116,8 +1112,8 @@ function Scene() {
 }
 
 export function GameCanvas() {
-  // While an interior (micro view) is open, the map isn't visible: stop
-  // rendering it (this also pauses the in-game clock).
+  // While a factory's inside is open the map isn't visible: stop rendering it
+  // (the clock goes on in there, see FactoryView).
   const { open } = useInteriorSnapshot();
   const q = useQuality();
   return (

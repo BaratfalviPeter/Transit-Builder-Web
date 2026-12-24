@@ -54,6 +54,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
 
   const newGame = useCallback(() => {
     clearSave();
+    interiors.close();
     terrain.regenerate({ size: terrain.getMap().size });
     city.reset(terrain.getMap());
     transport.reset([]);

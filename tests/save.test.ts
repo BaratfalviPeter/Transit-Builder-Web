@@ -91,7 +91,7 @@ describe('mentés', () => {
     const city = new CityDevelopment(map);
     for (let d = 1; d < 70; d++) city.advance(1, Date.UTC(1970, 0, 1) + d * DAY, random(d));
     const prod = new ProductionSim();
-    for (let i = 0; i < 200; i++) prod.tick(0.5, [], map);
+    for (let i = 0; i < 200; i++) prod.tick(0.5, map);
     prod.closeMonth();
 
     const text = JSON.stringify(toSave({ map, lines: [], game: game.exportState(), city: city.exportState(), production: prod.exportState() }));

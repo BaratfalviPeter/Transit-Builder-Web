@@ -21,6 +21,27 @@ const check = (ok, what) => {
   if (!ok) problems.push(what);
 };
 
+/** Into a factory: its icon floats above it, so clicks go in a line under that. */
+async function factory(page) {
+  const enter = page.getByText('Belépés a gyárba');
+  await page.keyboard.press('v');
+  const icon = await page.locator('.bicon__glyph[aria-label="Factory"]').first().boundingBox();
+  for (let y = 20; icon && y <= 90 && !(await enter.isVisible()); y += 7) {
+    await page.mouse.click(icon.x + icon.width / 2, icon.y + y);
+    await page.waitForTimeout(300);
+  }
+  if (!(await enter.isVisible())) return check(false, 'a gyár panelje');
+  await enter.click();
+  const view = page.locator('.fv');
+  check(await view.locator('canvas').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'a gyár belseje megnyílik');
+  await view.getByText('Kész kis sor').click({ timeout: 10_000 }).catch(() => {});
+  check(await view.getByText('Hogy megy a sor?').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'a kész gyártósor lerakható');
+  await page.waitForTimeout(8000);
+  await page.screenshot({ path: `${out}factory.png` });
+  await view.getByText('Vissza a térképre').click();
+  check(await view.waitFor({ state: 'detached', timeout: 20_000 }).then(() => true, () => false), 'vissza a térképre');
+}
+
 async function play(name, stored) {
   console.log(name);
   const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
@@ -44,6 +65,7 @@ async function play(name, stored) {
     if (key === 'j' && stored) check((await page.locator('.lines__item').count()) > 0, 'a mentett járatok megvannak');
     await page.keyboard.press(key);
   }
+  if (stored) await factory(page);
   await page.screenshot({ path: `${out}${stored ? 'save' : 'new'}.png` });
   await page.close();
 }

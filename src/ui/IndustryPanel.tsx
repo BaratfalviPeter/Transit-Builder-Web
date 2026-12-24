@@ -6,6 +6,7 @@
  */
 
 import {
+  CellType,
   MAX_RAIL_TRACKS,
   MAX_TRUCK_BAYS,
   OIL_BAY_PRICE,
@@ -67,7 +68,8 @@ const stockText = (stock: Partial<Record<Item, number>>) =>
 export function IndustryPanel({ anchor }: { anchor: readonly [number, number] }) {
   const map = useTerrainMap();
   const terrain = useTerrainStore();
-  const prod = useInteriorStore().production;
+  const interiors = useInteriorStore();
+  const prod = interiors.production;
   useProductionVersion();
   const oil = (map.stations ?? []).find((s) => isOilLot(s) && s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
   if (oil) return <OilDepotPanel st={oil} />;
@@ -121,6 +123,13 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
             Átvesz: {takes.filter((i) => i !== 'crushed').map((i) => `${ITEMS[i].icon} ${ITEMS[i].label}`).join(', ')}
           </span>
         </div>
+      )}
+
+      {type === CellType.Factory && (
+        <button type="button" className="ind__enter" onClick={() => interiors.open(anchor)}>
+          <b>🪑 Belépés a gyárba</b>
+          <span>{prod.floor(anchor).pieces.length ? `a saját sorod: +${prod.floor(anchor).report(0).extra.toFixed(0)} áru / hó` : 'építs saját gyártósort: több áru ugyanannyi deszkából'}</span>
+        </button>
       )}
 
       <div className="ind__head">Megállók</div>

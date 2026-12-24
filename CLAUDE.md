@@ -13,7 +13,7 @@ Tycoon-szerű). Domborzat, utak, sínek, iparágak, állomások, ipari belső n�
 - **Stack:** React 18 + React Three Fiber v8 + drei + three r169 + Vite + TypeScript
 - `src/sim/`: tiszta TS szimuláció (megfigyelhető store-ok + `useSyncExternalStore`)
 - `src/render/`: R3F 3D render (modellek, terep, járművek)
-- `src/interior/`: ipari belső nézet (saját Canvas)
+- `src/factory/`: a GYÁR BELSEJE (saját Canvas, sima three.js jelenet)
 - `src/ui/`: DOM UI — `GameUI.tsx` (felső sáv, panelgombok, alsó eszköztár, oldalpanel:
   Járatok / Pénzügyek / Dev, súgó, gyorsbillentyűk). A régi SidePanel / Hud megszűnt.
 - `src/dev/`: fejlesztői eszközök (modellszerkesztő, modellnéző, perf mérő)
@@ -109,9 +109,16 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   hónapforduló előtt a megállóban váró, később elvitt rakomány elveszett — a felhasználó jelezte, hogy
   így a hosszú körű, de mindent elvivő járatnál sem fejlődött.) Teszt: scratchpad `lvl.ts`. UI: pöttyök az ipari ikon fölött
   (`BuildingIcons` `Level`). Mentve: `ProductionSave.industries`.
-- **Belső (mikro) nézet kikapcsolva** (`INTERIORS_ENABLED = false`, `interior.ts`): a
-  felhasználó kérésére, előbb a szállítás legyen jó. A kód megvan (12×12 rács, gépek,
-  szalag 1,5 mező/s), később visszajön.
+- **GYÁR BELSEJE** (2026-12, a felhasználó a képtervek / videó alapján jóváhagyta; a régi `src/interior/` törölve). NEM KÖTELEZŐ: enélkül a gyár
+  1 deszka → 1 áru, mint eddig; ami a játékos során megy végig, abból 1,5 áru, festve 2 (`BOX_GOODS`). A sor előbb kap deszkát, a gyár a maradékot
+  alakítja át. SZABÁLYOK: `src/sim/factory.ts` (`FactoryFloor`, tiszta TS): 18×12-es csarnok, deszka → `saw` → `assembler` → (`paint`, 3. szint) → `packer` →
+  rakodóasztal (`PORT`); gép 2×3 mező, közte szalag / elosztó. 4. szint: robotok (összeszerelés 1,5×), 5.: targonca (minden gép 1,25×). Bontás teljes
+  visszatérítéssel. `report(planks)`: gépenként max / hó, a szűk keresztmetszet, mi a baj. A termelésben: `ProductionSim.floor(anchor)`, mentve
+  (`ProductionSave.floors`, nem kötelező mező). LÁTVÁNY: `hall.ts` (csarnok, tető, udvar), `pieces.ts` (gépek, bútor, emberek, járművek, `modelKit`-tel),
+  `FactoryStage.ts` (a jelenet: `frame()` rajzolja, amit a szimuláció mutat; áruk, szalagok, por instancolva; a rakodó — robot / munkás → raklap →
+  targonca / kézi emelő → teherautó — csak játssza a `shipped` számlálót), `FactoryView.tsx` (Canvas, eszközök, panelek, billentyűk, `GameClock`, mert
+  közben a térkép Canvasa áll), `useFactorySound.ts`. Megnyitás: Kijelölés → gyár → „Belépés a gyárba” (`InteriorStore.open`). Szünet / T bent is megy, a térkép
+  többi billentyűje nem. Teszt: `tests/factory.test.ts`, a `smoke` is belép. Még nincs: a többi ipar belseje.
 - Járatok (`transport.ts`): teherautó $1500, 20 egység, sebesség 3. Fizetés:
   egység × érték × (1 + táv/25) × `timeFactor` (MENETIDŐ: várt idő = táv / PAY_SPEED 1,2 + 12 s;
   lassabbnál arányosan kevesebb, min. 0,4). A rakomány betöltési ideje `since` (TransportSim `clock`,
@@ -713,7 +720,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
 - Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Mergelve (#122): FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
 - Mergelve (#123): ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
-- Nyitott PR (#124): JELZÉSEK + SZERZŐDÉSEK + KIHASZNÁLTSÁG / FORGALOM + dugó-javítások; előtte ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése + raktár-korlátok, ❗ jelzés.
+- Nyitott PR (#124): GYÁR BELSEJE + JELZÉSEK + SZERZŐDÉSEK + KIHASZNÁLTSÁG / FORGALOM + dugó-javítások; előtte ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése + raktár-korlátok, ❗ jelzés.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -739,7 +746,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 ## Következő lépések
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
   játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a
-  GYÁR (nem kötelező, a szintekhez kötve, mentve); a felhasználó szól, ha kezdhető → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
+  GYÁR: KÉSZ egyben (a felhasználó átnézi, véleményt mond) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
 - ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
   körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).

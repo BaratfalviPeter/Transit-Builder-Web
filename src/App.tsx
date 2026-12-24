@@ -10,7 +10,7 @@ import { TerraformConfirm } from './ui/TerraformConfirm';
 import { VisualTuner } from './ui/VisualTuner';
 import { InteriorProvider, ProductionDriver } from './sim/useInterior';
 import { TransportDriver, TransportProvider } from './sim/useTransport';
-import { InteriorView } from './interior/InteriorView';
+import { FactoryView } from './factory/FactoryView';
 import { CityDriver, CityProvider } from './sim/useCityDevelopment';
 import { ContractProvider, EventDriver } from './sim/useContracts';
 import { FinanceDriver } from './sim/useFinance';
@@ -25,8 +25,8 @@ import { SaveProvider } from './sim/useSave';
  *     selection shared by the canvas grids and the confirm panel.
  *   - PathPlanProvider: the two-click (A → B) road/rail route planner shared
  *     by the canvas (input + hologram) and the cost/hint overlay.
- *   - InteriorProvider: industry interiors (micro view) — opened from the map,
- *     shown by <InteriorView>.
+ *   - InteriorProvider: the industries' production, and which factory's inside is
+ *     open (from its panel), shown by <FactoryView>.
  *   - TransportProvider: lines and trucks (network view in the side panel's
  *     "Járatok" tab).
  *   - SaveProvider: saving / loading in the browser (autosave; useSave()).
@@ -58,8 +58,8 @@ export default function App() {
             <TerraformConfirm />
             <PathPlanInfo />
             <VisualTuner />
-            {/* Micro view: an industry's interior (opened by clicking it). */}
-            <InteriorView />
+            {/* The inside of a factory (opened from its panel). */}
+            <FactoryView />
             </SaveProvider>
             </ContractProvider>
             </CityProvider>

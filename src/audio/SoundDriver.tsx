@@ -127,7 +127,8 @@ export function SoundDriver({ cellSize }: { cellSize: number }): null {
   const terrain = useTerrainStore();
   const transport = useTransport();
   const game = useGame();
-  const { production } = useInteriorStore();
+  const interiors = useInteriorStore();
+  const { production } = interiors;
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as unknown as { target: THREE.Vector3 } | null;
 
@@ -193,6 +194,16 @@ export function SoundDriver({ cellSize }: { cellSize: number }): null {
       at: new THREE.Vector3(),
     }),
     [],
+  );
+
+  // Inside a factory the map isn't heard (nor drawn: no frames come here then).
+  useEffect(
+    () =>
+      interiors.subscribe(() => {
+        const v = voices.current;
+        if (v && interiors.getSnapshot().open) for (const l of [v.wind, v.water, v.city, v.hum, ...v.trucks.values(), ...v.trains.values()]) l.place(0);
+      }),
+    [interiors],
   );
 
   useFrame((_, dt) => {

@@ -101,3 +101,22 @@
   display: flex;
   background: rgba(255, 255, 255, 0.12);
 }
+.ind__enter {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 9px;
+  background: linear-gradient(100deg, #a8603f, #c98544);
+  text-align: left;
+  cursor: pointer;
+}
+.ind__enter:hover {
+  filter: brightness(1.12);
+}
+.ind__enter span {
+  font-size: 12px;
+  opacity: 0.88;
+}

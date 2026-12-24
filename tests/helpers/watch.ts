@@ -73,7 +73,7 @@ export class World {
       this.time = this.step * STEP;
       each?.(this.time, this.step);
       const map = this.store.getMap();
-      this.prod.tick(STEP, [], map);
+      this.prod.tick(STEP, map);
       this.sim.tick(
         STEP,
         map,

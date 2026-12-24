@@ -125,7 +125,7 @@ function play(seed: number, DAYS: number, start: number): string {
   let month = new Date(game.getSnapshot().dateMs).getUTCMonth();
   for (day = 1; day <= DAYS; day++) {
     for (let i = 0; i < 20; i++) {
-      prod.tick(0.05, [], terrain.getMap());
+      prod.tick(0.05, terrain.getMap());
       sim.tick(0.05, terrain.getMap(), prod, (a, id) => game.earn(a, id), city);
     }
     for (let i = 0; i < 4; i++) game.tickClock(0.25);

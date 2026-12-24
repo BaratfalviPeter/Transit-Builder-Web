@@ -41,6 +41,12 @@ A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egysz
 - **Szintek (1–5):** ha elviszed, amit termel, fejlődik; ha nem, visszaesik.
 - Szállításkor a **mennyiség, a távolság és a menetidő** számít: a lassú út kevesebbet ér.
 
+### A gyár belseje
+
+- Kijelölés → gyárra kattintva **„Belépés a gyárba”**: saját gyártósort építhetsz szalagokból és gépekből (fűrész → összeszerelő → festőkabin → csomagoló → rakodó).
+- **Nem kötelező:** enélkül 1 deszkából 1 áru lesz; ami a te sorodon megy végig, abból 1,5, festve 2.
+- A gyár szintjével nyílik a festőkabin (3), a robotok (4) és a targonca (5). Bontáskor minden visszajár.
+
 ### Utak
 
 - **Földút, főút, autópálya:** olcsóbb és lassabb, illetve drágább és gyorsabb. A földút főúttá alakítható.
@@ -102,7 +108,7 @@ src/
   render/    3D megjelenítés: terep, utak, épület- és járműmodellek, kamera
   ui/        felület: eszköztár, panelek, bemutató, statisztika
   audio/     hangok és zene, mind kódból készül
-  interior/  az iparágak belső nézete (egyelőre kikapcsolva)
+  factory/   a gyár belseje: 3D-s csarnok, gépek, építés
   dev/       fejlesztői eszközök: modellnéző, modellszerkesztő, teljesítménymérő
 tests/       a szimuláció tesztjei
 scripts/     modellek renderelése, böngészős próba

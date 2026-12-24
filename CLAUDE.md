@@ -294,6 +294,10 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   új útvonalat kap; ha nincs, az út végéig megy (`Truck.cut`), ott vár, és `LOST_TIME` (12 s) után az előző megállójából indul újra (előtte átment
   a füvön, házon is). Megszűnt megállójú járat kamionja eltűnik az útról. Teszt: scratchpad `t/hub.ts <kamion/járat> <mp> <0–3 szerkesztés> <forgatás>`
   (raktár, 5 járat: ütközés 0).
+- ÉJSZAKAI ÁTNÉZÉS EGYÉB (2026-12): az úttervező kikerüli a rakodóudvar / raktár saját behajtóját (`alongYard`, `YARD_COST` 12; előtte azon
+  vezetett át, a megálló túlsó vége bekötetlen maradt → „nincs út”). Be nem tölthető mentés félretéve: `transit-builder:save:broken`. Betöltés után a
+  Járatok panel „múlt hónap” adatai a mentett statisztikából jönnek. Teszt: scratchpad `t/sv.ts` (mentés oda-vissza azonos), `t/mk.ts` + `play.cjs` /
+  `ind.cjs` (kész állás betöltve, minden panel).
 - Raktár: modell `DepotModel.tsx` (6×6, ipari egység ×2; `DepotDynamic` = lámpák +
   raklapok, a StaticBatch-en KÍVÜL), logika `depot.ts` + `transport.ts`. Megálló
   `kind: 'depot'` + `rot` a `map.stations`-ben (anchor = telek sarka). Lokális sorok:
@@ -671,7 +675,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
 - Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Mergelve (#122): FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
 - Mergelve (#123): ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
-- Nyitott PR (#124): ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része).
+- Nyitott PR (#124): ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -696,8 +700,10 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 
 ## Következő lépések
 - ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
-  körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ.
+  körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).
+- DÖNTÉSRE VÁR (éjszakai átnézésből): a raktár 400-as helye közös, a visszúton hozott, el nem szállított áru (pl. gyárból) megtöltheti, és akkor a
+  deszka sem fér be → legyen árufajtánként korlát, vagy a járaton állítható, mit vigyen vissza?
 - Javasolt, még nem döntött el: fejlesztések (főút, autópálya, hosszabb vonat, finomító megnyitása teljesítményért / pénzért),
   új árulánc (farm → malom → élelmiszergyár → város), az ipari épületek szintenként (1–5) láthatóan bővüljenek a saját telkükön (a rakodó külön marad, mert a játékos választja az oldalát és a számát).
 - A gazdaság hangolása játék közben (díjak, kereslet, növekedési ütem, PAY_SPEED, LEVEL_RATE)

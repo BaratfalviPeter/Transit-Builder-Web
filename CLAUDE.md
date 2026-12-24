@@ -290,6 +290,10 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   a tényleg a sínen álló kamionnál fékez (`ON_CROSSING` 0,56; előtte a sorompónál szabályosan álló kamiont is kivárta → örök holtpont);
   a kamion nem áll meg a síneken (nem hajt rá, ha túl nincs hely; egymáshoz közeli keresztezések egynek számítanak); a hurokban
   kétszer keresztezett út mindkétszer zár. Teszt: scratchpad `t/tr.ts <dumb|dumbpass|ring> <vonat> <kamion> <mp> <jelző> <átépítés>`.
+- ELBONTOTT ÚT MENET KÖZBEN (2026-12, `settleTrucks`, cellsVersion-váltáskor): ha a kamion előtt megszakadt az út (`brokenStep`), onnan, ahol van,
+  új útvonalat kap; ha nincs, az út végéig megy (`Truck.cut`), ott vár, és `LOST_TIME` (12 s) után az előző megállójából indul újra (előtte átment
+  a füvön, házon is). Megszűnt megállójú járat kamionja eltűnik az útról. Teszt: scratchpad `t/hub.ts <kamion/járat> <mp> <0–3 szerkesztés> <forgatás>`
+  (raktár, 5 járat: ütközés 0).
 - Raktár: modell `DepotModel.tsx` (6×6, ipari egység ×2; `DepotDynamic` = lámpák +
   raklapok, a StaticBatch-en KÍVÜL), logika `depot.ts` + `transport.ts`. Megálló
   `kind: 'depot'` + `rot` a `map.stations`-ben (anchor = telek sarka). Lokális sorok:

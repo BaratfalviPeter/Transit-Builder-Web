@@ -111,7 +111,18 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 - Jól illik a mikro nézethez és a „lyukból induló bánya” B tervhez: a saját
   gyáradat rendezed be belülről.
 
+## Terv: a finomító belseje (2026-12, látványterv kész, a felhasználó eltette későbbre)
+
+Képek: `docs/tervek/finomito/`. Még nincs belőle semmi a játékban.
+
+- **Lepárlótorony a főszereplő:** elöl nyitott, látszik, ahogy szétválik az olaj. A játékos emeletenként rakja össze (daruval); magasabb torony = több benzin ugyanannyi olajból.
+- Olaj → kemence → torony → csapok (benzin / középpárlat / maradék) → tartályok → keverő → kamion / vonat. A csövet ugyanúgy húzod, mint az erőműben.
+- **Ne vesszen kárba:** ha megtelik a maradék tartálya, a felesleg a fáklyán ég el. **Krakkoló** (4. szint): a maradékból is benzin. **Keverő:** sima / jó / prémium; a jobbért többet fizet a város.
+- Üresen indul, nincs egy gombos kész finomító, magától szabályoz. A városba továbbra is csak benzin megy. A „+1 lepárlóoszlop” gomb megszűnne; a meglévő finomítók egyszer kész berendezést kapnának.
+
 ## Terv: a város belső (mikro) nézete
+
+> 2026-12: látványterv is készült, a felhasználó véleményére vár. Képek: `docs/tervek/varos/` (vonalrajzoló „papírváros” nézet, elosztóraktár, metró a föld metszetében).
 
 > A felhasználó jóváhagyta irányként („ez mehet a tervekbe”). Kint Transport
 > Tycoon, bent egy kicsi, letisztult Cities: Skylines / Mini Motorways.

@@ -7,18 +7,20 @@ lépések” részt.
 
 ## A projekt röviden
 Magyar nyelvű, böngészős 3D logisztikai/városépítő játék (Transport
-Tycoon-szerű). Domborzat, utak, sínek, iparágak, állomások, ipari belső nézet
-(futószalagok, gépek), teherautó-járatok, bevétel.
+Tycoon-szerű). Domborzat, utak, autópálya, sínek, iparágak, állomások, raktár, olajlánc,
+kamion- és vonatjáratok, város árammal és kereslettel, szerződések, jelzések; a gyár és a bánya belseje.
 
 - **Stack:** React 18 + React Three Fiber v8 + drei + three r169 + Vite + TypeScript
 - `src/sim/`: tiszta TS szimuláció (megfigyelhető store-ok + `useSyncExternalStore`)
 - `src/render/`: R3F 3D render (modellek, terep, járművek)
 - `src/factory/`: a GYÁR BELSEJE (saját Canvas, sima three.js jelenet); `src/mine/`: a BÁNYA BELSEJE (ugyanígy)
 - `src/ui/`: DOM UI — `GameUI.tsx` (felső sáv, panelgombok, alsó eszköztár, oldalpanel:
-  Járatok / Pénzügyek / Dev, súgó, gyorsbillentyűk). A régi SidePanel / Hud megszűnt.
+  Járatok / Pénzügyek / Szerződések / Jelzések / Játék / Dev, súgó, gyorsbillentyűk).
+- `src/audio/`: hangok és zene, kódból
 - `src/dev/`: fejlesztői eszközök (modellszerkesztő, modellnéző, perf mérő)
 - `dev/modelEditorPlugin.ts`: Vite-plugin, a szerkesztő ezen át írja vissza a `.tsx` forrást
-- `ötletek.md`: későbbre félretett ötletek (a felhasználó kérte)
+- `ötletek.md`: későbbre félretett ötletek (a felhasználó kérte), az elején „Hol tartunk” táblázat
+- `README.md`: a játékosnak és a fejlesztőnek (mi van a játékban, vezérlés, felépítés); `docs/model-style.md`: modellek stílusa
 
 ## ⛔ A LEGFONTOSABB SZABÁLY (a felhasználó többször, nyomatékosan kérte)
 **SEHOVA SOHA ne kerüljön „Generated with/by Claude Code” sor, Co-Authored-By vagy Claude-Session sor**:
@@ -34,6 +36,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - **Magyarul** válaszolj.
 - Ezt a `CLAUDE.md`-t **magadtól frissítsd**, amikor jónak látod (új funkció, új
   szabály vagy tény, változott állapot). Nem kell hozzá engedélyt kérni.
+- **A dokumentáció mindig legyen naprakész** (a felhasználó többször kérte): minden lezárt résznél a README, az `ötletek.md` (kész / következik / ötlet)
+  és ez a fájl is, ugyanabban a PR-ben.
 - Fejlesztési ág: `claude/gallant-archimedes-4snxvs`. Ide commitolj és pusholj.
 - **PR-t magadtól nyiss**, ha kész egy rész. A PR leírása **magyarul, vázlatosan**
   (pontokba szedve, nem túl részletesen).
@@ -97,7 +101,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   (`BURN_SPREAD` 30 s), 1 egység/s = `MW_PER_FUEL` 1000 MW, simítva (`POWER_TAU` 20 s) →
   `powerSupply()` / `plantPower()`; a `CityDriver` átadja (`city.setPower`). A város igénye
   `POWER_PER_POP` 0,5 MW/lakos; a havi átlagos ellátottság (`powerSat`) < `POWER_MIN` 0,8 → a 40-es
-  méret fölött nem nő ('nopower'). Egy 5. szintű bánya (1,5/s) kb. 3700 lakosig elég (a felhasználó
+  méret fölött nem nő ('nopower'). Havi 45 szén (1,5/s) kb. 3700 lakosig elég (a felhasználó
   kérte, hogy 4–5000-hez ne legyen elég). Térképenként 3 bánya, 3 erőmű. A megálló bejövő készlete
   `INBOUND_CAPACITY` 300. UI: városkártya ⚡ sor (`formatPower`), az erőmű ikonja fölött MW.
   Csak megállóval rendelkező ipar termel, a legüresebb megállóba (kapacitás 100).
@@ -632,6 +636,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   ÚJ SZABÁLYHOZ / JAVÍTOTT HIBÁHOZ IDE ÍRJ TESZTET, ne a scratchpadba; és győződj meg róla, hogy a hiba visszarontva tényleg elbukik.
   A leírásokban említett „scratchpad” tesztek ideiglenesek voltak, a fontosakat ezek váltják.
 - `npm run smoke` (build után): a kész játék böngészőben: új játék + mentett játék, telik az idő, panelek, konzolhiba. Képek: `renders/smoke/`.
+- SonarCloud is fut minden PR-en, és elbukik, ha az új kódban megbízhatósági hiba van; a helyét a check annotációi adják
+  (`gh api …/check-runs/<id>/annotations`). Gyakori: `reduce` kezdőérték nélkül, `| 0`.
 - GitHub: `.github/workflows/checks.yml` (típus, teszt, build, smoke) minden PR-en és a kiadás előtt (`deploy-pages.yml` `needs: checks`).
 - MENTÉS FORMÁTUMA: `migrate` + `MIGRATIONS` (`save.ts`): `SAVE_VERSION` emelésekor lépés kell ide + minta a `tests/fixtures`-be (a régi minták
   maradnak). Be nem tölthető mentésről mindig másolat készül (`:broken`).
@@ -768,9 +774,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   új árulánc (farm → malom → élelmiszergyár → város), az ipari épületek szintenként (1–5) láthatóan bővüljenek a saját telkükön (a rakodó külön marad, mert a játékos választja az oldalát és a számát).
 - A gazdaság hangolása játék közben (díjak, kereslet, növekedési ütem, PAY_SPEED, LEVEL_RATE)
 - Jelzők / vonatok finomítása (a felhasználó jóváhagyta; konkrétumok tőle)
-- Úttípusok: földút + főút + felújítás KÉSZ; autópálya 1–2. rész KÉSZ; később: látványosabb csomópont (rombusz, lóhere)
+- Úttípusok és autópálya KÉSZ (rombusz csomóponttal); később: látványosabb csomópont (pl. lóhere)
 - Ötletek (`ötletek.md`): sokszínű ipar (rakománycsoportok, lépcsőzetes láncok), épületek anyagból,
   sínépítő vonat
 - Döntés a lerakható iparágakról (`ötletek.md`)
-- Később (`ötletek.md`): a bányát a játékos építi fel (lyukból indul), modellenként
-  saját belső tér, többsávos szalagok, hidak, járművek fejlődése az évek során
+- Később (`ötletek.md`): munkások a városból (busz), a kinti modell is mutassa, amit bent építettek, többsávos szalagok,
+  járművek fejlődése az évek során

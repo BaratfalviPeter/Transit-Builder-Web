@@ -72,3 +72,21 @@
   font-weight: 600;
   letter-spacing: 0;
 }
+
+/* Something is wrong here (alerts.ts). */
+.bicon__alert {
+  position: absolute;
+  top: -8px;
+  right: -10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #f0a52c;
+  color: #fff;
+  font: 800 22px/30px system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 0 0 3px rgba(18, 20, 28, 0.8);
+}
+.bicon__alert.is-bad {
+  background: #e5484d;
+}

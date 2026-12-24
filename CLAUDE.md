@@ -244,7 +244,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   kisiklik, a zoomtól függ; érzékenység `cameraSettings.ts` (Dev fül csúszka, localStorage),
   a forgatás/zoom sebességét is szorozza.
 - Gyorsbillentyűk (`GameUI.tsx` KEYS / PANEL_KEYS): V/Esc, R/F/B, E földút, X autópálya, C felhajtó, L autópálya-csomópont, O nagy körforgalom, 1–9 eszközök, G jelző, N híd, U alagút, Szóköz, T,
-  J/P/M/0 panelek (M = Játék: mentés, új játék; a 0 a beírt karakter szerint is: magyar billentyűzeten
+  J/P/I/M/0 panelek (I = Szerződések, M = Játék: mentés, új játék; a 0 a beírt karakter szerint is: magyar billentyűzeten
   az 1 bal oldalán van, code 'Backquote'), H súgó; WASD a kamera (CameraRig). Az egy példányos listener ref-en át
   hívja a friss kezelőt (különben az Esc-re újrarajzolás közben elveszik a billentyű).
 - Modell-segéd: `lowPoly.ts` (`box`/`cyl`/rock részek → `buildParts` anyagonként összevont
@@ -304,6 +304,23 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   vezetett át, a megálló túlsó vége bekötetlen maradt → „nincs út”). Be nem tölthető mentés félretéve: `transit-builder:save:broken`. Betöltés után a
   Járatok panel „múlt hónap” adatai a mentett statisztikából jönnek. Teszt: scratchpad `t/sv.ts` (mentés oda-vissza azonos), `t/mk.ts` + `play.cjs` /
   `ind.cjs` (kész állás betöltve, minden panel).
+- JELZÉSEK (2026-12, `src/sim/alerts.ts`): `findProblems` (tiszta: áll a gyár / erőmű / finomító, senki nem viszi el, nincs út, vonatok egymásra várnak,
+  nincs hely, 3 hónapja veszteséges, a város nem nő, dugó; `after` = ennyi nap után szól) → `AlertCenter` (`alertCenter`, nem mentett; egy hiba
+  egyszer ugrik fel, 120 napig nem ismétli, megoldás után 4 nappal eltűnik, elrejthető). UI: `src/ui/EventsPanel.tsx` (🔔 gomb számmal, `AlertsPanel`,
+  `Toasts`), „Mutasd” → `render/cameraFocus.ts` (`focusCamera([x, z])`, a `CameraRig` odacsúszik); „!” az ipari ikonon (`BuildingIcons`).
+- SZERZŐDÉSEK (`src/sim/contracts.ts` `ContractBoard`, `useContracts.ts` `EventDriver`): havonta max. 3 ajánlat (2 hónapig él), max. 3 vállalt. A mennyiség az
+  utóbbi hónapok szállításából (`avg` × 0,9–1,6), a jutalom a szokásos ár MELLÉ jár; késés: 25% kötbér. Hírnév 0–10 (+1 / −2, +5% jutalom / pont).
+  „Új piac” (`fresh`): amit még nem szállít, 6 hónap, 2,2× jutalom. A szállítást a `TransportSim.onDeliver` számolja, a pénz `GameState.settleContract`
+  (`MonthBooks.contracts`). Mentve (`SaveData.contracts`, nem kötelező mező). Panel: I; a legsürgősebb a felső sávban (`ContractChip`, piros, ha lemaradásban van).
+- KIHASZNÁLTSÁG + FORGALOM: `LineFigures.loadedDist / loadW / wait` → `lineUse(f)` (rakomány %, üres út, várakozás, állás; tanács a Járatok panelen);
+  `TransportSim.trafficCells()` → Járatok → „Forgalom” (`NetTraffic`: zöld → sárga → piros mezők).
+- KÖZÖS ÓRA (`src/sim/pace.ts`, `GameState.elapsed`): lassú gépen (< 20 kép/mp) a járművek lemaradtak a naptártól, a havi költség jött, a bevétel nem.
+  Most a `TransportDriver` / `ProductionDriver` bepótolja (max. 5 lépés egyszerre). Új, időzített hajtónál is ezt használd.
+- UDVAR + HOLTPONT (2026-12, a bot találta): (1) `yardFits`: a kihajtó mögé / a beálló után hamarabb jöhet a következő (`BAY_MOUTH`, `gone`): havi 4 helyett 6
+  beállás / udvar. (2) A kapunál váró kamion elengedi az előtte lévő kereszteződést. (3) `breakDeadlocks`: sorban kapnak elsőbbséget (`passed`), és a kapura
+  váró (`atGate`) nem — előtte mindig ugyanaz kapta, örök dugó lett. (4) `stationProblem`: rakodó csak oda, ahol MINDKÉT végéhez férhet út.
+- EGYENSÚLY-BOT: `npm run bot -- <térképek, pl. 3,4,5> [nap] [tőke] [quiet] [nocontracts]` (`scripts/bot.ts`). 2026-12: 6 térképből 6 csőd nélkül, 5 eléri az 5000
+  lakost a 666–709. napon, a 4-es 900 nap alatt 4960-ig jut. Szerződésekkel 1500–12 000 $-ral több marad 900 nap után. Gazdasági / forgalmi változás után futtasd le.
 - Raktár: modell `DepotModel.tsx` (6×6, ipari egység ×2; `DepotDynamic` = lámpák +
   raklapok, a StaticBatch-en KÍVÜL), logika `depot.ts` + `transport.ts`. Megálló
   `kind: 'depot'` + `rot` a `map.stations`-ben (anchor = telek sarka). Lokális sorok:
@@ -587,7 +604,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
     localStorage-ban tárolódik.
 
 ## Tesztek a repóban (2026-12)
-- `npm test` (Vitest, `tests/`, ~20 mp): `roads` (tervező + véletlen építés / bontás valódi térképen, autópálya, kamionforgalom), `trains`, `depot`
+- `npm test` (Vitest, `tests/`, ~25 mp): `yard` (rakodó átbocsátása, zsúfolt valódi hálózat: `fixtures/busy-network.json.gz`), `events` (szerződések, jelzések), `roads` (tervező + véletlen építés / bontás valódi térképen, autópálya, kamionforgalom), `trains`, `depot`
   (korlátok, teli raktár), `refinery`, `industry` (termelés, város, pénz), `save`. Segédek: `tests/helpers/world.ts` (sík próbapálya, `road` / `rail` /
   `stop` / `line`), `watch.ts` (`World.run`: futtat és figyel → `report`: ütközés, ugrás, hiba, fizetés, várakozás), `hub.ts` (raktár 5 iparral).
   ÚJ SZABÁLYHOZ / JAVÍTOTT HIBÁHOZ IDE ÍRJ TESZTET, ne a scratchpadba; és győződj meg róla, hogy a hiba visszarontva tényleg elbukik.
@@ -694,7 +711,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#117): ÚTTÍPUSOK 1. rész (földút + főút + felújítás, kopás, bontás → földút).
 - Mergelve (#121): hangok, háttérzene, kamionrakodó udvara, hegyi alagutak. Mergelve (#122): FINOMÍTÓ új modellje + állapota + holtpont-javítás; a HUD minden ablakméretben kifér; MINDEN MODELL felújítva (bánya, fatelep, raktár, olajfúró, olajdepó, város).
 - Mergelve (#123): ÚTRENDSZER felújítása (rajz, tervező, automatikus híd / aluljáró, visszavonás).
-- Nyitott PR (#124): ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése + raktár-korlátok, ❗ jelzés.
+- Nyitott PR (#124): JELZÉSEK + SZERZŐDÉSEK + KIHASZNÁLTSÁG / FORGALOM + dugó-javítások; előtte ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése + raktár-korlátok, ❗ jelzés.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -719,8 +736,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 
 ## Következő lépések
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
-  játsszon vele) → 2) értesítések („leállt a gyár, nincs deszka”), járművek kihasználtsága, zöld–piros forgalmi nézet → 3) szerződések („vigyél 200
-  deszkát 3 hónap alatt”) → 4) csak ezután új árulánc (élelmiszer). A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
+  játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a
+  GYÁR (nem kötelező, a szintekhez kötve, mentve); a felhasználó szól, ha kezdhető → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
 - ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
   körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).

@@ -19,6 +19,7 @@ npm run typecheck    # típusellenőrzés (játék + tesztek)
 npm test             # a szimuláció tesztjei (~20 mp)
 npm run test:watch   # ugyanez, mentéskor újrafut
 npm run smoke        # a kész buildet böngészőben is elindítja (előtte: npm run build)
+npm run bot -- 3,4,5 # automata játékos: végigjátssza a megadott térképeket (egyensúly, dugók)
 ```
 
 A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egyszer:
@@ -64,6 +65,7 @@ A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egysz
 ### Járatok, pénz, város
 
 - **Járatok** (J): kattints sorban a megállókra. Állítható a járművek száma, a vonat hossza, hogy csak tele induljon-e, és hogy mit vigyen.
+- **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
 - **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Hat mínuszos hónap után csőd.
 - **Város:** árut, deszkát és benzint kér; 40-es méret fölött csak ellátva és árammal nő.
 - **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is.
@@ -86,7 +88,7 @@ A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egysz
 | 5 / 6 / 7 / 8 / O | elsőbbségadás / STOP / lámpa / körforgalom / nagy körforgalom |
 | G / N / U | vasúti jelző / híd / alagút |
 | Szóköz / T | szünet / gyorsítás |
-| J / P / K / M / H | járatok / pénzügyek / statisztika / játék / súgó |
+| J / P / I / K / M / H | járatok / pénzügyek / szerződések / statisztika / játék / súgó |
 
 ## Felépítés
 

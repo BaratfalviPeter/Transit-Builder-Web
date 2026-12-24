@@ -23,6 +23,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { MapControls as MapControlsImpl } from 'three-stdlib';
+import { takeFocus } from './cameraFocus';
+import { useTerrainMap } from '../sim';
 import { cameraSens, useCameraSens, useZoomToCursor } from './cameraSettings';
 
 /** Pan speed (world units/s) at full ramp: PAN_BASE + PAN_PER_DIST × the camera's distance. */
@@ -35,7 +37,12 @@ const PAN_BOOST_TIME = 2.5;
 /** How quickly the velocity follows (1/s); lower = longer glide. */
 const PAN_FOLLOW = 7;
 
-export function CameraRig() {
+/** Gliding to a place asked for (cameraFocus.ts): how quickly (1/s), and from no farther than this. */
+const FOCUS_FOLLOW = 5;
+const FOCUS_DIST = 45;
+
+export function CameraRig({ cellSize }: { cellSize: number }) {
+  const half = (useTerrainMap().size - 1) / 2;
   const controlsRef = useRef<MapControlsImpl | null>(null);
   const camera = useThree((s) => s.camera);
   const sens = useCameraSens();
@@ -96,6 +103,7 @@ export function CameraRig() {
   const move = useRef(new THREE.Vector3());
   const vel = useRef(new THREE.Vector3());
   const held = useRef(0);
+  const goal = useRef<THREE.Vector3 | null>(null);
 
   useFrame((_, rawDelta) => {
     const controls = controlsRef.current;
@@ -107,6 +115,23 @@ export function CameraRig() {
     const dx = (r ? 1 : 0) - (l ? 1 : 0);
     const moving = dx !== 0 || dz !== 0;
     held.current = moving ? held.current + delta : 0;
+
+    // Asked to show a place: glide there (a movement key takes over).
+    const ask = takeFocus();
+    if (ask) goal.current = new THREE.Vector3((ask.x - half) * cellSize, controls.target.y, (ask.z - half) * cellSize);
+    if (moving) goal.current = null;
+    if (goal.current) {
+      const k = 1 - Math.exp(-delta * FOCUS_FOLLOW);
+      const off = camera.position.clone().sub(controls.target);
+      const d = off.length();
+      if (d > FOCUS_DIST) off.setLength(d + (FOCUS_DIST - d) * k);
+      controls.target.lerp(goal.current, k);
+      camera.position.copy(controls.target).add(off);
+      controls.update();
+      if (controls.target.distanceTo(goal.current) < 0.05 && off.length() < FOCUS_DIST + 0.5) goal.current = null;
+      vel.current.set(0, 0, 0);
+      return;
+    }
     if (!moving && vel.current.lengthSq() < 1e-4) {
       vel.current.set(0, 0, 0);
       return;

@@ -143,6 +143,8 @@ export interface TransportSnapshot {
   lines: readonly Line[];
   /** The network (lines) view is open. */
   view: boolean;
+  /** …showing the traffic (green – red roads) instead of the lines. */
+  traffic: boolean;
   /** Stops picked so far for a new line, or null when not drafting. */
   draft: readonly number[] | null;
   /** What kind of line the draft is. */
@@ -182,6 +184,8 @@ const LANE = 0.2;
 /** Front of the tractor → its fifth wheel (hitch), and hitch → trailer axles (cells). */
 export const TRUCK_HITCH = 0.22;
 export const TRAILER_AXLE = 0.5;
+/** A junction stays reserved until the truck's front is this far past it (its trailer is out). */
+const JUNCTION_TAIL = TRUCK_HITCH + TRAILER_AXLE + 0.2;
 /** Clear road wanted ahead of the tractor's front (cells). */
 const LOOK_AHEAD = 0.55;
 /** Two body points closer than this collide (lanes are 2·LANE apart). */
@@ -240,11 +244,30 @@ export interface LineFigures {
   /** Vehicle-seconds on the line / of them held up (traffic, signals, full yards). */
   time: number;
   held: number;
-  /** Cells driven (trucks), of them on a dirt road (roads.ts: wear → running cost). */
+  /** Cells driven, of them on a dirt road (roads.ts: wear → running cost). */
   dist: number;
   dirt: number;
+  /** How the vehicles are used: cells driven with cargo, Σ cells × how full (0–1), seconds standing for a full load. */
+  loadedDist: number;
+  loadW: number;
+  wait: number;
 }
-const noFigures = (): LineFigures => ({ units: 0, paidW: 0, time: 0, held: 0, dist: 0, dirt: 0 });
+const noFigures = (): LineFigures => ({ units: 0, paidW: 0, time: 0, held: 0, dist: 0, dirt: 0, loadedDist: 0, loadW: 0, wait: 0 });
+
+/** How well a line's vehicles are used (from its figures). */
+export interface LineUse {
+  /** Mean load of the vehicles when they carry something (0–1), and the share of the way they carry something. */
+  load: number;
+  loaded: number;
+  /** Share of the time standing for a full load / held up. */
+  wait: number;
+  held: number;
+}
+/** Null: too little driven to tell. */
+export function lineUse(f: LineFigures): LineUse | null {
+  if (f.dist < 20 || f.time <= 0) return null;
+  return { load: f.loadedDist > 0 ? f.loadW / f.loadedDist : 0, loaded: f.loadedDist / f.dist, wait: f.wait / f.time, held: f.held / f.time };
+}
 /** Held-up seconds per cell this month above which it shows as a jam (network view). */
 export const HOTSPOT_MIN = 20;
 
@@ -289,6 +312,8 @@ export interface Truck {
   waitFor: number | null;
   /** Seconds left of a deadlock pass (ignores the traffic). */
   pass: number;
+  /** When it last got one (`clock`): they take turns. */
+  passed?: number;
   /** The road ahead was pulled up: how far along its lane it still goes, and how long it has waited there. */
   cut?: number;
   lost?: number;
@@ -299,6 +324,8 @@ export interface Truck {
   origin: Partial<Record<Item, [number, number]>>;
   /** When each kind of cargo was loaded (`clock`, weighted mean; for the time pay). */
   since: Partial<Record<Item, number>>;
+  /** Standing at a stop until it is full. */
+  filling?: boolean;
   /** What it couldn't get rid of (or didn't load, going empty), and at which stop: no room there. */
   full?: FullMark;
 }
@@ -322,6 +349,9 @@ const GATE_HOLD = 1.0;
 /** Speed (cells/s) in a depot's yard, and backing in. */
 const YARD_SPEED = 2.2;
 const REVERSE_SPEED = 1.3;
+/** Along a bay's path (bayPath, from the dock): the front in the bay's mouth / on the drive, turned. */
+const BAY_MOUTH = 1.4;
+const BAY_TURN = 2.2;
 /**
  * Two trucks may manoeuvre in a yard at once when their bays are at least
  * this many apart and the one driving in goes to the bay nearer the
@@ -334,6 +364,8 @@ interface YardClaim {
   truck: number;
   kind: 'in' | 'out';
   bay: number;
+  /** Pulling out: already along the drive, on its way out (the next one may drive in behind it). */
+  gone?: boolean;
 }
 
 /** Prices: a locomotive and each wagon; half is refunded when sold. */
@@ -392,6 +424,8 @@ export interface Train {
   cargo: Partial<Record<Item, number>>;
   origin: Partial<Record<Item, [number, number]>>;
   since: Partial<Record<Item, number>>;
+  /** Standing at a stop until it is full. */
+  filling?: boolean;
   /** What it couldn't get rid of (or didn't load, going empty), and at which stop: no room there. */
   full?: FullMark;
   /** Its wagons (the line's choice, taken on at a stop) and its length (cells). */
@@ -863,7 +897,7 @@ function poseOnLane(l: Lane, s: number, lat = 0): TruckPose {
 // ---------------------------------------------------------------- sim
 
 export class TransportSim {
-  private snap: TransportSnapshot = { lines: [], view: false, draft: null, draftKind: 'truck', noRoute: [], stalled: [], fleet: 0 };
+  private snap: TransportSnapshot = { lines: [], view: false, traffic: false, draft: null, draftKind: 'truck', noRoute: [], stalled: [], fleet: 0 };
   private trucks: Truck[] = [];
   private trains: Train[] = [];
   private nextLine = 1;
@@ -882,6 +916,8 @@ export class TransportSim {
   private bays = new Map<number, Array<number | null>>();
   /** Game seconds since the start (drives the traffic lights). */
   clock = 0;
+  /** Trucks waiting at a yard's gate for a bay (this tick). */
+  private atGate = new Set<number>();
   /** Real time (ms) of the last tick and the usual gap between ticks (drawing in between). */
   private tickAt = 0;
   private tickGap = 50;
@@ -898,6 +934,8 @@ export class TransportSim {
   private stats = new Map<number, { month: LineFigures; last: LineFigures | null }>();
   /** Held-up vehicle-seconds per cell (x·n + z) this month (smoothed with the last). */
   private heldCells = new Map<number, number>();
+  /** Vehicle-seconds per cell, the same way (how busy it is). */
+  private busyCells = new Map<number, number>();
   private mapSize = 0;
   /** The city behind the market (set every tick). */
   private market: MarketSink | null = null;
@@ -935,6 +973,20 @@ export class TransportSim {
     return out.sort((a, b) => b.secs - a.secs).slice(0, 12);
   }
 
+  /**
+   * The traffic per cell for the traffic view: `secs` = vehicle-seconds a
+   * month spent there, `held` = the share of them standing (0–1).
+   */
+  trafficCells(): Array<{ x: number; z: number; secs: number; held: number }> {
+    const out: Array<{ x: number; z: number; secs: number; held: number }> = [];
+    const n = this.mapSize || 1;
+    for (const [k, secs] of this.busyCells) if (secs >= 0.4) out.push({ x: Math.floor(k / n), z: k % n, secs, held: Math.min(1, (this.heldCells.get(k) ?? 0) / secs) });
+    return out;
+  }
+
+  /** What was just delivered (units, to a stop of `to`; the contracts count it). */
+  onDeliver: ((item: Item, n: number, to: Station) => void) | null = null;
+
   /** A month is over: this month's figures become the last. */
   closeMonth(): void {
     for (const st of this.stats.values()) {
@@ -942,10 +994,11 @@ export class TransportSim {
       st.month = noFigures();
     }
     // Jams fade: half carries over.
-    for (const [k, v] of this.heldCells) {
-      if (v < 2) this.heldCells.delete(k);
-      else this.heldCells.set(k, v / 2);
-    }
+    for (const cells of [this.heldCells, this.busyCells])
+      for (const [k, v] of cells) {
+        if (v < 0.5) cells.delete(k);
+        else cells.set(k, v / 2);
+      }
   }
 
   private figures(lineId: number): LineFigures {
@@ -969,8 +1022,13 @@ export class TransportSim {
     this.set({ view: on, draft: on ? this.snap.draft : null });
   }
 
+  /** The network view shows the traffic / the lines. */
+  setTraffic(on: boolean): void {
+    if (this.snap.traffic !== on) this.set({ traffic: on, draft: on ? null : this.snap.draft });
+  }
+
   startDraft(kind: LineKind = 'truck'): void {
-    this.set({ draft: [], draftKind: kind });
+    this.set({ draft: [], draftKind: kind, traffic: false });
   }
 
   cancelDraft(): void {
@@ -1005,6 +1063,7 @@ export class TransportSim {
     this.payments.length = 0;
     this.stats.clear();
     this.heldCells.clear();
+    this.busyCells.clear();
     this.nextLine = lines.reduce((m, l) => Math.max(m, l.id), 0) + 1;
     this.set({ lines: lines.slice(), view: false, draft: null, noRoute: [], stalled: [], fleet: this.snap.fleet + 1 });
   }
@@ -1164,6 +1223,7 @@ export class TransportSim {
     this.settleTrucks(byId, map);
     for (const t of this.trucks) this.checkMark(t, byId, prod);
     this.zones = [];
+    this.atGate.clear();
     for (const t of this.trucks) {
       const v = t.depot;
       if (!v || (v.phase !== 'in' && v.phase !== 'back')) continue;
@@ -1255,9 +1315,13 @@ export class TransportSim {
         if (t.s >= gate) {
           const bay = this.pickBay(here, t);
           if (bay < 0) {
+            // (It may have reserved the junction ahead when there still was a
+            // bay: free it, or the one who got the bay can never drive in.)
+            if (t.holds.length && t.s < t.holdUntil - JUNCTION_TAIL) this.release(t);
             t.blocked += dt;
             t.v = 0;
             t.waitFor = this.yardList(here.id)[0]?.truck ?? null;
+            this.atGate.add(t.id);
             continue;
           }
           this.bayList(here.id)[bay] = t.id;
@@ -1344,36 +1408,35 @@ export class TransportSim {
     // Line figures: time on the line / held up, and where (the jams).
     const n = map.size;
     const dirtMap = map.dirt?.size ? map : null;
-    for (const t of this.trucks) {
+    const note = (t: Truck | Train, cap: number, at: readonly [number, number] | null) => {
       const f = this.figures(t.lineId);
+      const held = t.blocked > (blockedBefore.get(t) ?? 0);
       f.time += dt;
+      if (held) f.held += dt;
       if (t.v > 0) {
         const ds = t.v * dt;
+        t.filling = false;
         f.dist += ds;
-        const p = dirtMap && (poses.get(t.id) ?? this.pose(t));
-        if (p && isDirt(dirtMap, ...roadCell(dirtMap, p.x, p.z))) f.dirt += ds;
-      }
-      if (t.blocked > (blockedBefore.get(t) ?? 0)) {
-        f.held += dt;
-        const p = poses.get(t.id) ?? this.pose(t);
-        if (p) {
-          const k = Math.round(p.x) * n + Math.round(p.z);
-          this.heldCells.set(k, (this.heldCells.get(k) ?? 0) + dt);
+        let load = 0;
+        for (const v of Object.values(t.cargo)) load += v ?? 0;
+        if (load > 0) {
+          f.loadedDist += ds;
+          f.loadW += ds * Math.min(1, load / cap);
         }
+        if (at && dirtMap && isDirt(dirtMap, ...roadCell(dirtMap, at[0], at[1]))) f.dirt += ds;
+      } else if (t.filling && !held) f.wait += dt;
+      if (at) {
+        const k = Math.round(at[0]) * n + Math.round(at[1]);
+        if (held) this.heldCells.set(k, (this.heldCells.get(k) ?? 0) + dt);
+        // (Standing at a stop, in a yard's bay is its job, not traffic.)
+        if (held || t.v > 0) this.busyCells.set(k, (this.busyCells.get(k) ?? 0) + dt);
       }
+    };
+    for (const t of this.trucks) {
+      const p = poses.get(t.id) ?? this.pose(t);
+      note(t, TRUCK_CAPACITY, p ? [p.x, p.z] : null);
     }
-    for (const t of this.trains) {
-      const f = this.figures(t.lineId);
-      f.time += dt;
-      if (t.blocked > (blockedBefore.get(t) ?? 0)) {
-        f.held += dt;
-        if (t.path) {
-          const [x, z] = laneAt(t.path, Math.min(t.s, t.path.length));
-          const k = Math.round(x) * n + Math.round(z);
-          this.heldCells.set(k, (this.heldCells.get(k) ?? 0) + dt);
-        }
-      }
-    }
+    for (const t of this.trains) note(t, t.wagons * WAGON_CAPACITY, t.path ? laneAt(t.path, Math.min(t.s, t.path.length)) : null);
   }
 
   /** Note that `t` waits for `o`; returns true (= wait). */
@@ -1385,7 +1448,7 @@ export class TransportSim {
   /**
    * Deadlock breaker: follow who-waits-for-whom from every truck that has
    * waited a while; a chain that comes back to itself is a circle (a queue
-   * just ends at someone moving). The lowest id of the circle gets a pass.
+   * just ends at someone moving). They take turns getting a pass.
    */
   private breakDeadlocks(): void {
     const byId = new Map(this.trucks.map((t) => [t.id, t]));
@@ -1398,8 +1461,13 @@ export class TransportSim {
         cur = byId.get(cur.waitFor);
       }
       if (cur !== t) continue;
-      const first = circle.reduce((a, b) => (b.id < a.id ? b : a));
+      // The one who got it longest ago (always the same one may not help). Only
+      // the traffic can be passed by: not one waiting for a free bay / door.
+      const able = circle.filter((c) => c.state === 'drive' ? !this.atGate.has(c.id) : c.depot?.phase === 'out' || c.depot?.phase === 'in');
+      if (!able.length) continue;
+      const first = able.reduce((a, b) => ((b.passed ?? 0) - (a.passed ?? 0) || b.id - a.id) < 0 ? b : a);
       first.pass = DEADLOCK_PASS;
+      first.passed = this.clock;
     }
   }
 
@@ -1497,7 +1565,7 @@ export class TransportSim {
     }
     t.holds = [...run];
     for (const c of run) this.reserved.set(c, t.id);
-    t.holdUntil = sOut + TRUCK_HITCH + TRAILER_AXLE + 0.2;
+    t.holdUntil = sOut + JUNCTION_TAIL;
     return false;
   }
 
@@ -1987,14 +2055,15 @@ export class TransportSim {
 
   /**
    * May truck `t` (null: any) start manoeuvring `kind` at bay `bay` beside
-   * the others in the yard? One driving in must stay clear of everyone (its
-   * bay BAY_APART nearer the entrance than theirs); one pulling out must not
-   * pass anyone backing in (they are BAY_APART nearer the entrance).
+   * the others in the yard? Driving in: only to a bay BAY_APART nearer the
+   * entrance than another one's, and not past a door someone is pulling out of.
+   * Pulling out: not in front of one going to a bay farther in, and one after
+   * the other. (On the drive they watch each other as on the road, see heldUp.)
    */
   private yardFits(id: number, kind: 'in' | 'out', bay: number, t: Truck | null): boolean {
     for (const c of this.yardList(id)) {
-      if (c.truck === t?.id) continue;
-      if (kind === 'in' ? c.bay - bay < BAY_APART : c.kind === 'out' || bay - c.bay < BAY_APART) return false;
+      if (c.truck === t?.id || c.gone) continue;
+      if (kind === 'in' ? (c.kind === 'in' ? c.bay - bay < BAY_APART : c.bay <= bay) : c.kind === 'out' || bay <= c.bay) return false;
     }
     return true;
   }
@@ -2133,13 +2202,15 @@ export class TransportSim {
       const cap = Math.max(Math.min(REVERSE_SPEED, Math.sqrt(2 * DECEL * 0.5 * Math.max(0, t.s - v.sDock))), CREEP * 0.6);
       t.v = Math.min(t.v + ACCEL * 0.6 * dt, cap);
       t.s -= dt * t.v;
+      // Its front is in the bay's mouth, the drive clear: the next one may manoeuvre.
+      if (t.s <= BAY_MOUTH) this.freeYard(t);
       if (t.s <= v.sDock) {
         t.s = v.sDock;
         t.v = 0;
         this.serveStop(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn);
         t.timer = STOP_TIME;
         v.phase = 'load';
-        this.freeYard(t); // docked: the next truck may manoeuvre
+        this.freeYard(t);
       }
     } else if (v.phase === 'load') {
       t.timer -= dt;
@@ -2163,6 +2234,7 @@ export class TransportSim {
       }
     } else if (v.phase === 'out' && t.lane) {
       if (!this.yardDrive(t, dt, map, poses)) return;
+      if (t.s > BAY_TURN) for (const c of this.yardList(here.id)) if (c.truck === t.id) c.gone = true;
       if (t.s < t.lane.length) {
         this.updatePose(t, poses);
         return;
@@ -2363,12 +2435,12 @@ export class TransportSim {
   }
 
   /** Full load at an oil depot / refinery: not full yet (up to `cap`), and a later stop takes its product. */
-  private oilWaits(t: Pick<Truck, 'cargo'>, cap: number, line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap, prod: ProductionSim): boolean {
+  private oilWaits(t: Pick<Truck, 'cargo' | 'filling'>, cap: number, line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap, prod: ProductionSim): boolean {
     if (!line.fullLoad || this.starved(line, here, byId, map, prod)) return false;
     let load = 0;
     for (const n of Object.values(t.cargo)) load += n ?? 0;
     if (load >= cap) return false;
-    return this.lotGives(line, here, byId, map);
+    return (t.filling = this.lotGives(line, here, byId, map));
   }
 
   /** Does this vehicle carry something refinery `here` takes in? */
@@ -2425,7 +2497,7 @@ export class TransportSim {
    * counts its time from leaving (waiting to fill up doesn't cut the pay).
    */
   private waitForLoad(
-    t: Pick<Truck, 'cargo' | 'origin' | 'since' | 'full'>,
+    t: Pick<Truck, 'cargo' | 'origin' | 'since' | 'full' | 'filling'>,
     cap: number,
     line: Line,
     here: Station,
@@ -2451,7 +2523,7 @@ export class TransportSim {
     if (o && o[0] === hx && o[1] === hz) t.since[makes] = this.clock;
     let load = 0;
     for (const v of Object.values(t.cargo)) load += v ?? 0;
-    return load < cap;
+    return (t.filling = load < cap);
   }
 
   /** Drop a vehicle's "no room" mark once there is room for what it has (empty: for a truckload). */
@@ -2539,6 +2611,7 @@ export class TransportSim {
         pay += Math.round(units * ITEMS[item].value * (1 + dist / DISTANCE_SCALE) * f);
         const fig = this.figures(line.id);
         fig.units += k;
+        if (k > 0) this.onDeliver?.(item, k, here);
         fig.paidW += k * f;
       }
       if (!t.cargo[item]) {

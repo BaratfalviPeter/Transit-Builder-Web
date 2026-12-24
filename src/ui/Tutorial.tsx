@@ -196,7 +196,14 @@ const PAGES: Page[] = [
             Ha <b>6 egymást követő hónap</b> végén mínuszban vagy, csődbe mész — vége a játéknak.
           </li>
         </ul>
-        <p>Járatonként a Járatok panel mutatja a bevételt, költséget és nyereséget.</p>
+        <p>
+          📜 A <b>Szerződések</b> (I) panelen havonta jönnek ajánlatok: ha időre odaviszed a kért mennyiséget, a szokásos ár mellé jutalom
+          jár, késésnél kötbér.
+        </p>
+        <p>
+          🔔 Ha valami leáll (nincs alapanyag, nincs út, dugó van), a <b>csengő</b> jelzi, és megmutatja, hol. Járatonként a Járatok panel
+          mutatja a bevételt és a kihasználtságot.
+        </p>
       </>
     ),
   },
@@ -217,7 +224,7 @@ const PAGES: Page[] = [
           <kbd>Szóköz</kbd> szünet · <kbd>T</kbd> gyorsítás (vagy a ⏸ ▶ ⏩ gombok bal fent)
         </div>
         <div>
-          <kbd>J</kbd> Járatok · <kbd>P</kbd> Pénzügyek · <kbd>K</kbd> statisztika · <kbd>M</kbd> mentés, új játék, beállítások
+          <kbd>J</kbd> Járatok · <kbd>P</kbd> Pénzügyek · <kbd>I</kbd> Szerződések · <kbd>K</kbd> statisztika · <kbd>M</kbd> mentés, új játék, beállítások
         </div>
         <div>
           <kbd>H</kbd> súgó (innen a bemutató és a feladatlista is újra elérhető)

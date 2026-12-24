@@ -5,6 +5,7 @@
 
 import { createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { InteriorStore, type InteriorSnapshot } from './InteriorStore';
+import { Pace } from './pace';
 import { useGame } from './useGameState';
 import { useTerrainStore } from './useTerrain';
 
@@ -42,9 +43,10 @@ export function ProductionDriver(): null {
   const game = useGame();
   const terrain = useTerrainStore();
   useEffect(() => {
+    const pace = new Pace(() => game.elapsed);
     const id = setInterval(() => {
       const dt = (TICK_MS / 1000) * game.getSpeed();
-      store.production.tick(dt, store.all(), terrain.getMap());
+      for (let n = pace.steps(dt); n > 0; n--) store.production.tick(dt, store.all(), terrain.getMap());
     }, TICK_MS);
     return () => clearInterval(id);
   }, [store, game, terrain]);

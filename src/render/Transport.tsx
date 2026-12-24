@@ -449,7 +449,7 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
       {/* Lines */}
       {snap.lines.map((l) => {
         const pts = drawn.get(l.id);
-        if (!pts || pts.length < 2) return null;
+        if (snap.traffic || !pts || pts.length < 2) return null;
         return <DreiLine key={l.id} points={toV(pts)} color={l.color} lineWidth={LINE_WIDTH * cellSize} worldUnits depthTest={false} renderOrder={10} />;
       })}
       {draftPts && <DreiLine points={toV(draftPts, 0.02)} color="#ffffff" lineWidth={LINE_WIDTH * 0.7 * cellSize} worldUnits dashed dashSize={0.8} gapSize={0.5} depthTest={false} renderOrder={11} />}
@@ -485,11 +485,56 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
           </group>
         );
       })}
+      {snap.traffic && <NetTraffic map={map} cellSize={cellSize} />}
       <NetJams map={map} cellSize={cellSize} />
       <NetTrucks map={map} cellSize={cellSize} />
       <NetTrains map={map} cellSize={cellSize} />
       <NetSignals map={map} cellSize={cellSize} />
     </group>
+  );
+}
+
+/** The colour of a road with `held` of its vehicles' time spent standing: green → yellow → red. */
+const FLOW: Array<[number, THREE.Color]> = [
+  [0.05, new THREE.Color('#35c46a')],
+  [0.18, new THREE.Color('#ffd23f')],
+  [0.4, new THREE.Color('#ff3b30')],
+];
+function flowColor(held: number, out: THREE.Color): THREE.Color {
+  if (held <= FLOW[0][0]) return out.copy(FLOW[0][1]);
+  for (let i = 1; i < FLOW.length; i++) if (held <= FLOW[i][0]) return out.lerpColors(FLOW[i - 1][1], FLOW[i][1], (held - FLOW[i - 1][0]) / (FLOW[i][0] - FLOW[i - 1][0]));
+  return out.copy(FLOW[FLOW.length - 1][1]);
+}
+const FLOW_MAX = 6000;
+
+/** The traffic view: every cell the vehicles use, coloured by how much they stand there. */
+function NetTraffic({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
+  const sim = useTransport();
+  const half = (map.size - 1) / 2;
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const since = useRef(Infinity);
+  useFrame((_, dt) => {
+    const mesh = ref.current;
+    since.current += dt;
+    if (!mesh || since.current < 1) return;
+    since.current = 0;
+    const m = new THREE.Matrix4(), c = new THREE.Color();
+    let n = 0;
+    for (const { x, z, held } of sim.trafficCells()) {
+      if (n >= FLOW_MAX) break;
+      m.makeRotationX(-Math.PI / 2).setPosition((x - half) * cellSize, (groundAtGrid(map, x, z) + NET_LIFT) * cellSize, (z - half) * cellSize);
+      mesh.setMatrixAt(n, m);
+      mesh.setColorAt(n++, flowColor(held, c));
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, FLOW_MAX]} frustumCulled={false} renderOrder={8}>
+      <planeGeometry args={[0.94 * cellSize, 0.94 * cellSize]} />
+      <meshBasicMaterial depthTest={false} transparent opacity={0.92} toneMapped={false} />
+    </instancedMesh>
   );
 }
 

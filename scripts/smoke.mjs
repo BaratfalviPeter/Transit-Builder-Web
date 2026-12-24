@@ -37,7 +37,7 @@ async function play(name, stored) {
   const before = await clock();
   await page.waitForFunction((d) => !document.querySelector('.ui')?.textContent?.includes(d), before, { timeout: 60_000 }).catch(() => {});
   check(before && (await clock()) !== before, `telik az idő (${before} → ${await clock()})`);
-  for (const [key, title] of [['j', 'Járatok'], ['p', 'Pénzügyek'], ['m', 'Játék']]) {
+  for (const [key, title] of [['j', 'Járatok'], ['p', 'Pénzügyek'], ['i', 'Szerződések'], ['m', 'Játék']]) {
     await page.keyboard.press(key);
     const panel = page.locator('.ui-panel');
     check(await panel.first().waitFor({ timeout: 20_000 }).then(() => true, () => false), `panel: ${title}`);

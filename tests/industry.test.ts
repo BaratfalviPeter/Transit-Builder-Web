@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CellType, CityDevelopment, GameState, GOAL_POPULATION, START_LEVEL, TerrainStore, type Item } from '../src/sim';
+import { Pace } from '../src/sim/pace';
 import { ProductionSim } from '../src/sim/production';
 import { flatWorld, stop } from './helpers/world';
 
@@ -125,5 +126,29 @@ describe('pénz', () => {
     expect(days(0)).toBe(0);
     expect(days(1)).toBeGreaterThan(10);
     expect(Math.abs(days(3) - 3 * days(1))).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('az idő múlása', () => {
+  /** A minute of play at `fps`; the vehicles' timer (50 ms) fires at most once a frame. */
+  const play = (fps: number, speed: 1 | 3) => {
+    const g = new GameState(0);
+    g.setSpeed(speed);
+    const pace = new Pace(() => g.elapsed);
+    const dt = 0.05 * speed;
+    let sim = 0;
+    let next = 0;
+    for (let i = 1; i <= 60 * fps; i++) {
+      g.tickClock(1 / fps);
+      if (i / fps < next - 1e-9) continue;
+      next = Math.max(next + 0.05, i / fps);
+      sim += pace.steps(dt) * dt;
+    }
+    return { sim, calendar: g.elapsed };
+  };
+  it.each([[60, 1], [60, 3], [15, 1], [8, 3]] as const)('a járművek lassú gépen sem maradnak le a naptártól (%i kép/mp, %i×)', (fps, speed) => {
+    const { sim, calendar } = play(fps, speed);
+    expect(calendar).toBeCloseTo(60 * speed, 0);
+    expect(Math.abs(sim - calendar) / calendar).toBeLessThan(0.02);
   });
 });

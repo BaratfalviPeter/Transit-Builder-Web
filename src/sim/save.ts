@@ -9,6 +9,7 @@
  * Pure TypeScript; the React side (useSave.ts) decides when to save / load.
  */
 
+import type { ContractSave } from './contracts';
 import type { HwDir } from './highway';
 import type { CitySave } from './CityDevelopment';
 import type { GameSave } from './GameState';
@@ -41,6 +42,8 @@ export interface SaveData {
   game: GameSave;
   city: CitySave;
   production: ProductionSave;
+  /** (Not in saves from before the contracts.) */
+  contracts?: ContractSave;
 }
 
 export interface SaveParts {
@@ -49,6 +52,8 @@ export interface SaveParts {
   game: GameSave;
   city: CitySave;
   production: ProductionSave;
+  /** (Not in saves from before the contracts.) */
+  contracts?: ContractSave;
 }
 
 export function toSave(p: SaveParts): SaveData {
@@ -70,6 +75,7 @@ export function toSave(p: SaveParts): SaveData {
     game: p.game,
     city: p.city,
     production: p.production,
+    ...(p.contracts ? { contracts: p.contracts } : {}),
   };
 }
 

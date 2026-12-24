@@ -969,7 +969,7 @@ function Scene() {
 
   return (
     <>
-      <CameraRig />
+      <CameraRig cellSize={cellSize} />
       <SoundDriver cellSize={cellSize} />
       <GameClock />
       <PerfProbe />

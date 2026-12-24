@@ -1,0 +1,194 @@
+/**
+ * An automatic player for checking the balance: builds a usual network
+ * (mill → factory → city, a second mill → city, mine → power plant) with the
+ * game's own tools and prices, then buys trucks / expands month by month.
+ *   npm run bot -- <seeds, e.g. 3,4,5> [days] [starting money] [quiet] [nocontracts]
+ */
+import * as S from '../src/sim';
+
+type P = [number, number];
+const [seeds = '3,4,5', days = '900', money = '50000', ...flags] = process.argv.slice(2);
+const quiet = flags.includes('quiet');
+const { CellType } = S;
+const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+function play(seed: number, DAYS: number, start: number): string {
+  const terrain = new S.TerrainStore({ seed });
+  const game = new S.GameState(start);
+  const sim = new S.TransportSim();
+  const prod = new S.ProductionSim();
+  const city = new S.CityDevelopment(terrain.getMap());
+  let q = seed * 97 + 5;
+  const rng = () => (q = (q * 16807) % 2147483647) / 2147483647;
+  const board = new S.ContractBoard(rng);
+  const alerts = new S.AlertCenter();
+  let day = 0;
+  const log = (...x: unknown[]) => quiet || console.log(`  ${day}. nap`, ...x);
+
+  // ---- building, as the player would
+  const all = (t: S.CellType) => {
+    const out: P[] = [];
+    terrain.getMap().cells.forEach((r, x) => r.forEach((c, z) => c === t && out.push([x, z])));
+    return out;
+  };
+  const near = (list: P[], to: readonly number[]) => [...list].sort((a, b) => dist(a, to) - dist(b, to));
+  const last = () => (terrain.getMap().stations ?? []).at(-1)!;
+  const pay = (n: number, cat?: 'vehicles') => game.spend(n, cat) || (log('nincs rá pénz', n), false);
+  const stop = (at: P, to: readonly number[]): S.Station | null => {
+    const sides = (['N', 'S', 'W', 'E'] as const).map((s) => ({ s, d: dist(S.stationGeom(at, s, 0, true).track[2], to) })).sort((a, b) => a.d - b.d);
+    for (const { s } of sides) if (terrain.buildStation(at, s, 'truck', 0)) return pay(S.TOOLS.truckstop.cost) ? last() : null;
+    return null;
+  };
+  const cityStop = (to: readonly number[]): S.Station | null => {
+    const spots: Array<{ s: S.Side; a: P; d: number }> = [];
+    for (const s of ['N', 'S', 'W', 'E'] as const)
+      for (let k = 0; k < terrain.getMap().size; k++) {
+        const a = S.cityAnchor(terrain.getMap(), s, k);
+        if (a && !S.stationProblem(terrain.getMap(), a, s, 0, true)) spots.push({ s, a, d: dist(S.stationGeom(a, s, 0, true).track[2], to) });
+      }
+    for (const { s, a } of spots.sort((p, r) => p.d - r.d)) if (terrain.buildStation(a, s, 'truck', 0)) return pay(S.TOOLS.truckstop.cost) ? last() : null;
+    return null;
+  };
+  const road = (a: P, b: P) => {
+    const plan = new S.PathPlan();
+    plan.drawBegin(terrain.getMap(), { x: a[0], z: a[1] }, CellType.Road);
+    plan.drawTo(terrain.getMap(), { x: b[0], z: b[1] });
+    const r = plan.getSnapshot();
+    if (r.blocked) return log('nincs út:', r.why);
+    if (pay(S.planCost(terrain.getMap(), r, 'main'))) terrain.buildPath(r.previewPath, 'main', r.spans);
+  };
+  const lines: Array<{ id: number; from: S.Station; to: S.Station; name: string }> = [];
+  const connect = (a: S.Station | null, b: S.Station | null, name: string) => {
+    if (!a || !b) return log('nem fér ki:', name);
+    // Both ends of both yards.
+    for (const [i, j] of [[5, 0], [0, 5]]) road(S.geomOf(a).track[i] as P, S.geomOf(b).track[j] as P);
+    sim.startDraft('truck');
+    sim.addDraftStop(a.id);
+    sim.addDraftStop(b.id);
+    if (!pay(S.TRUCK_PRICE, 'vehicles')) return sim.cancelDraft();
+    const l = sim.finishDraft()!;
+    sim.setFullLoad(l.id, true);
+    lines.push({ id: l.id, from: a, to: b, name });
+    log('új járat:', name, 'pénz', Math.round(game.getMoney()));
+  };
+
+  const cc = all(CellType.CityCenter);
+  const mid = [cc.reduce((a, c) => a + c[0], 0) / cc.length, cc.reduce((a, c) => a + c[1], 0) / cc.length];
+  const factories = near(all(CellType.Factory), mid);
+  const plant = near(all(CellType.PowerPlant), mid)[0];
+  const mines = near(all(CellType.Mine), plant);
+  const mills = all(CellType.LumberMill);
+  const used = new Set<string>();
+  const mill = (to: readonly number[]) => {
+    const m = near(mills.filter((x) => !used.has(String(x))), to)[0];
+    if (m) used.add(String(m));
+    return m ?? null;
+  };
+  const m1 = mill(factories[0])!;
+  const f1 = stop(factories[0], m1);
+  connect(stop(m1, factories[0]), f1, 'fatelep → gyár');
+  const sCity = cityStop(factories[0]);
+  connect(f1, sCity, 'gyár → város');
+  const p1 = stop(plant, mines[0]);
+  connect(stop(mines[0], plant), p1, 'bánya → erőmű');
+
+  const m2 = mill(mid);
+  if (m2) connect(stop(m2, mid), cityStop(m2) ?? sCity, '2. fatelep → város');
+
+  let expansions = 0, lastExp = 0, mine2 = false;
+  const expand = () => {
+    const m = expansions === 0 ? mill(factories[0]) : null;
+    if (m) connect(stop(m, factories[0]), f1, '3. fatelep → gyár');
+    else if (expansions === 1 && factories[1]) {
+      const f2 = stop(factories[1], mid);
+      connect(f2, cityStop(factories[1]) ?? sCity, '2. gyár → város');
+      const m4 = mill(factories[1]);
+      if (m4) connect(stop(m4, factories[1]), f2, '4. fatelep → 2. gyár');
+    } else return;
+    expansions++;
+    lastExp = day;
+  };
+
+  // ---- the game (what the drivers do in the browser)
+  let jam = -1, bonus = 0, reached = -1, low = Infinity;
+  const told = new Map<string, number>();
+  sim.onDeliver = (item, n, to) => {
+    const c = S.clientOf(terrain.getMap(), to, item);
+    if (c) board.delivered(item, n, c);
+  };
+  board.onSettle = (c, ok) => {
+    const n = ok ? c.reward : -c.penalty;
+    bonus += n;
+    game.settleContract(n);
+    log(ok ? 'szerződés kész:' : 'szerződés lejárt:', c.amount, c.item, '→', c.to, `${Math.round(c.done)}/${c.amount}`, n);
+  };
+  let month = new Date(game.getSnapshot().dateMs).getUTCMonth();
+  for (day = 1; day <= DAYS; day++) {
+    for (let i = 0; i < 20; i++) {
+      prod.tick(0.05, [], terrain.getMap());
+      sim.tick(0.05, terrain.getMap(), prod, (a, id) => game.earn(a, id), city);
+    }
+    for (let i = 0; i < 4; i++) game.tickClock(0.25);
+    const now = game.getSnapshot().dateMs;
+    city.setPower(prod.powerSupply());
+    city.advance(1, now, rng);
+    board.advance(now);
+    const c = city.getSnapshot();
+    if (reached < 0 && c.population >= S.GOAL_POPULATION) reached = day;
+    alerts.update(day, S.findProblems({ map: terrain.getMap(), transport: sim, production: prod, city: c, history: game.getSnapshot().history }));
+    for (const t of alerts.getSnapshot().toasts) {
+      told.set(t.text, (told.get(t.text) ?? 0) + 1);
+      log('⚠', t.text);
+      alerts.dropToast(t.id);
+    }
+    // Trucks standing for 2 months in a row: a gridlock.
+    const stuck = sim.allTrucks().filter((t) => t.blocked > 60);
+    if (stuck.length && jam < 0) {
+      jam = day;
+      log('BEDUGULT:', stuck.map((t) => `${t.id}. kamion (${t.lineId}. járat)`).join(', '));
+    } else if (!stuck.length) jam = -1;
+    if (game.getSnapshot().bankrupt) {
+      log('CSŐD');
+      break;
+    }
+    const m = new Date(now).getUTCMonth();
+    if (m === month) continue;
+    month = m;
+    const lineCost: Record<number, number> = {};
+    let running = 0;
+    for (const l of sim.getSnapshot().lines) running += lineCost[l.id] = S.runningOf(l, sim.dirtShare(l.id));
+    game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0), running, lineCost });
+    prod.closeMonth();
+    sim.closeMonth();
+    board.closeMonth(now, terrain.getMap());
+    const books = game.getSnapshot().lastMonth!;
+    const rec: S.MonthRecord['lines'] = {};
+    for (const l of sim.getSnapshot().lines) rec[l.id] = { income: books.lineIncome[l.id] ?? 0, cost: lineCost[l.id], units: sim.lineStats(l.id).last?.units ?? 0, speed: null, held: null };
+    game.pushHistory({ month: 0, cat: books.cat, money: game.getMoney(), lines: rec, population: c.population, powerSupply: 0, powerDemand: 0, sat: { goods: null, plank: null, power: null } });
+    low = Math.min(low, game.getMoney());
+
+    // ---- the player's month
+    if (!flags.includes('nocontracts')) {
+      const { avg } = board.exportState();
+      for (const o of board.getSnapshot().offers) if (o.amount / o.months <= 1.3 * (avg[`${o.item}>${o.to}`] ?? 0)) board.accept(o.id, now);
+    }
+    for (const l of lines) {
+      const L = sim.getSnapshot().lines.find((x) => x.id === l.id)!;
+      if (prod.stationTotal(l.from.id) >= 40 && L.vehicles < 10 && (S.lineUse(sim.lineStats(l.id).last ?? sim.lineStats(l.id).month)?.held ?? 0) < 0.25 && game.getMoney() > 6000 && pay(S.TRUCK_PRICE, 'vehicles')) sim.setVehicles(l.id, L.vehicles + 1);
+    }
+    if (!mine2 && c.growth === 'nopower' && game.getMoney() > 10000) {
+      mine2 = true;
+      connect(stop(mines[1], plant), p1, '2. bánya → erőmű');
+    }
+    if ((c.growth === 'stalled' || c.population > 2500) && day - lastExp > 120 && game.getMoney() > 12000) expand();
+    if (!quiet && Math.round(day / 30) % 4 === 0) {
+      const sat = Object.fromEntries(Object.entries(c.satisfaction ?? {}).map(([k, v]) => [k, Math.round(v * 100)]));
+      log('pénz', Math.round(game.getMoney()), 'lakos', c.population, c.growth, JSON.stringify(sat), 'kamionok', sim.getSnapshot().lines.map((l) => l.vehicles).join(), 'bevétel', books.cat.income, 'költség', Math.round(books.cat.upkeep + books.cat.running));
+      log('kihasználtság', sim.getSnapshot().lines.map((l) => { const u = S.lineUse(sim.lineStats(l.id).last ?? sim.lineStats(l.id).month); return u ? `${l.id}: ${[u.load, u.loaded, u.wait, u.held].map((v) => Math.round(v * 100)).join('/')}` : `${l.id}: –`; }).join('  '));
+    }
+  }
+  const s = board.getSnapshot();
+  return `${seed}. térkép: ${S.GOAL_POPULATION} lakos a(z) ${reached}. napon · a végén ${city.getSnapshot().population} lakos, $${Math.round(game.getMoney())}, legkevesebb $${Math.round(low)}, ${game.getSnapshot().bankrupt ? `CSŐD a(z) ${day}. napon` : 'nincs csőd'}${jam >= 0 ? `, BEDUGULVA a(z) ${jam}. naptól` : ''} · szerződés ${s.filled} kész / ${s.failed} lejárt, $${bonus} · jelzés ${[...told.values()].reduce((a, b) => a + b, 0)}`;
+}
+
+for (const s of seeds.split(',')) console.log(play(Number(s), Number(days), Number(money)));

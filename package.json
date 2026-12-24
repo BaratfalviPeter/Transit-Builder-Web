@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "bot": "vite-node scripts/bot.ts"
   },
   "dependencies": {
     "@react-three/drei": "^9.114.0",

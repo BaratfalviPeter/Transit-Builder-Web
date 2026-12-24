@@ -1,13 +1,14 @@
 /**
  * GameUI — the game's overlay UI (replaces the old side panel + HUD):
  *
- *   - top-left bar:   money, date, game speed, counters;
+ *   - top-left bar:   money, date, game speed, the goal, the most urgent contract;
  *   - top-right:      buttons for the side panels (Járatok, Pénzügyek, Dev)
  *                     and the help;
  *   - bottom dock:    the build tools in groups (Terep / Építés / Forgalom),
  *                     each with its price and keyboard shortcut, and a hint
  *                     line for the active tool above it;
- *   - side panel:     Járatok (opens the network view), Pénzügyek, Dev;
+ *   - side panel:     Járatok (opens the network view), Pénzügyek,
+ *                     Szerződések, Jelzések, Játék, Dev;
  *   - help:           all keyboard shortcuts (H / ?).
  *
  * Keyboard shortcuts live here too (see KEYS / PANEL_KEYS). They are ignored
@@ -26,15 +27,17 @@ import {
   selection,
   useSelection,
   useGameSnapshot,
-  useRoadCount,
   useTransport,
   useTransportSnapshot,
+  useAlerts,
+  useContractSnapshot,
   type GameSpeed,
   type ToolId,
 } from '../sim';
 import { getDev } from '../dev/modelEditorStore';
 import { DevTab } from './DevTab';
 import { LinesPanel } from './LinesPanel';
+import { AlertsPanel, ContractChip, ContractsPanel, Toasts } from './EventsPanel';
 import { FinancePanel } from './FinancePanel';
 import { Feedback, GamePanel } from './GamePanel';
 import { Checklist, Intro, resetTutorial, useTutorial } from './Tutorial';
@@ -45,7 +48,7 @@ import { useHudFit } from './useHudFit';
 import './financePanel.css';
 import './gameUI.css';
 
-type Panel = 'lines' | 'economy' | 'game' | 'dev';
+type Panel = 'lines' | 'economy' | 'contracts' | 'alerts' | 'game' | 'dev';
 
 const ICON: Record<ToolId, string> = {
   select: '🖱️',
@@ -118,6 +121,7 @@ const KEY_OF = Object.fromEntries(KEYS.map((k) => [k.tool, k.label])) as Record<
 const PANEL_KEYS: Array<{ code: string; key?: string; label: string; panel: Panel; title: string; icon: string }> = [
   { code: 'KeyJ', label: 'J', panel: 'lines', title: 'Járatok', icon: '🗺️' },
   { code: 'KeyP', label: 'P', panel: 'economy', title: 'Pénzügyek', icon: '💰' },
+  { code: 'KeyI', label: 'I', panel: 'contracts', title: 'Szerződések', icon: '📜' },
   { code: 'KeyM', label: 'M', panel: 'game', title: 'Játék', icon: '⚙️' },
   { code: 'Digit0', key: '0', label: '0', panel: 'dev', title: 'Dev', icon: '🛠️' },
 ];
@@ -178,12 +182,13 @@ export function GameUI() {
   const game = useGame();
   const snap = useGameSnapshot();
   const transport = useTransport();
-  const roads = useRoadCount();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [help, setHelp] = useState(false);
   const tut = useTutorial();
   const picked = useSelection();
   const [stats, setStats] = useState(false);
+  const { alerts } = useAlerts();
+  const { offers } = useContractSnapshot();
   const city = useCitySnapshot();
   // The goal (beta test's end): noted once, the window shown when it happens.
   const [goalWin, setGoalWin] = useState(false);
@@ -209,6 +214,8 @@ export function GameUI() {
   }, [panel, transport, game]);
 
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  /** Before the camera is sent somewhere: not from the network view. */
+  const showMap = () => setPanel((cur) => (cur === 'lines' ? null : cur));
   const pickTool = (id: ToolId) => {
     // Building from the network view makes no sense: back to the map.
     setPanel((cur) => (cur === 'lines' && id !== 'select' ? null : cur));
@@ -275,8 +282,9 @@ export function GameUI() {
       {goalWin && <GoalReached onClose={() => setGoalWin(false)} />}
       {tut.introOpen && !snap.bankrupt && <Intro onClose={tut.closeIntro} />}
       {tut.listOn && !tut.introOpen && <Checklist done={tut.done} onDone={tut.markDone} onClose={tut.closeList} />}
+      <Toasts onShow={showMap} />
       <div className="ui-top" ref={topRef}>
-      {/* Top-left: money, date, speed, counters */}
+      {/* Top-left: money, date, speed, goal, contract */}
       <div className="ui-bar">
         <div className={'ui-bar__money' + (snap.money < 0 ? ' is-minus' : '')} title={snap.loan > 0 ? `Egyenleg (hitel: ${money(snap.loan)})` : 'Egyenleg'}>
           {money(snap.money)}
@@ -312,15 +320,23 @@ export function GameUI() {
           🎯 {city.population.toLocaleString('hu-HU')} / {GOAL_POPULATION.toLocaleString('hu-HU')}
         </div>
 
-        <div className="ui-bar__stat" title="Lerakott utak (cella)">
-          🛣️ {roads}
-        </div>
+        <ContractChip onClick={() => setPanel('contracts')} />
       </div>
 
       {/* Top-right: panel buttons + help */}
       <div className="ui-menu">
         <MuteButton />
         <Feedback compact />
+        <button
+          type="button"
+          className={'ui-menu__btn' + (panel === 'alerts' ? ' is-active' : '')}
+          onClick={() => toggle('alerts')}
+          title={alerts.length ? `Jelzések: ${alerts.length} dolog áll vagy akadozik` : 'Jelzések: minden rendben'}
+          aria-label="Jelzések"
+        >
+          <span aria-hidden>🔔</span>
+          {alerts.length > 0 && <span className={'ui-menu__badge' + (alerts.some((a) => a.tone === 'bad') ? '' : ' is-info')}>{alerts.length}</span>}
+        </button>
         <button type="button" className={'ui-menu__btn' + (stats ? ' is-active' : '')} onClick={() => setStats((v) => !v)} title="Statisztika (K)">
           <span aria-hidden>📊</span>
           <span className="ui-menu__label">Statisztika</span>
@@ -338,6 +354,7 @@ export function GameUI() {
             <span aria-hidden>{k.icon}</span>
             <span className="ui-menu__label">{k.title}</span>
             <kbd>{k.label}</kbd>
+            {k.panel === 'contracts' && offers.length > 0 && <span className="ui-menu__badge is-info">{offers.length}</span>}
           </button>
         ))}
         <button type="button" className={'ui-menu__btn' + (help ? ' is-active' : '')} onClick={() => setHelp((h) => !h)} title="Gyorsbillentyűk (H)">
@@ -352,7 +369,7 @@ export function GameUI() {
       {panel && (
         <div className={'ui-panel' + (panel === 'dev' ? ' ui-panel--dev' : '')}>
           <div className="ui-panel__head">
-            <span>{PANEL_KEYS.find((k) => k.panel === panel)?.title}</span>
+            <span>{panel === 'alerts' ? 'Jelzések' : PANEL_KEYS.find((k) => k.panel === panel)?.title}</span>
             <button type="button" className="ui-panel__close" onClick={() => setPanel(null)} title="Bezárás">
               ✕
             </button>
@@ -361,6 +378,8 @@ export function GameUI() {
             {panel === 'lines' && <LinesPanel />}
             {panel === 'dev' && <DevTab onEditorOn={() => game.setActiveTool('select')} />}
             {panel === 'economy' && <FinancePanel />}
+            {panel === 'contracts' && <ContractsPanel />}
+            {panel === 'alerts' && <AlertsPanel onShow={showMap} />}
             {panel === 'game' && <GamePanel />}
           </div>
         </div>

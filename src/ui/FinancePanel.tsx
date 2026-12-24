@@ -92,6 +92,13 @@ export function FinancePanel() {
             {cell(snap.month, (b) => b.cat.income, 1)}
             {cell(last, (b) => b.cat.income, 1)}
           </tr>
+          {(!!snap.month.contracts || !!last?.contracts) && (
+            <tr title="Jutalmak és kötbérek (a bevételben benne van)">
+              <th className="fin__dim">ebből szerződés</th>
+              {cell(snap.month, (b) => b.contracts ?? 0, 1)}
+              {cell(last, (b) => b.contracts ?? 0, 1)}
+            </tr>
+          )}
           {COSTS.map(([c, label]) => (
             <tr key={c}>
               <th>{label}</th>

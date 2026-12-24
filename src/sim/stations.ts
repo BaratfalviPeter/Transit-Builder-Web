@@ -20,6 +20,7 @@
 
 import { structureAt, trenchAt } from './structures';
 import {
+  canBuildRoadAt,
   CellType,
   cityBounds,
   cornerHeightAt,
@@ -288,5 +289,11 @@ export function stationProblem(map: TerrainMap, anchor: readonly [number, number
     ])
       if (cornerHeightAt(map, cx, cz) !== level) return 'A terep nem sík (vagy nem a telek szintjén van)';
   }
+  // A yard is joined at its two ends: a road must be able to get to both.
+  if (withYard)
+    for (const [i, k] of [[0, 1], [g.track.length - 1, g.track.length - 2]]) {
+      const x = 2 * g.track[i][0] - g.track[k][0], z = 2 * g.track[i][1] - g.track[k][1];
+      if (map.cells[x]?.[z] !== CellType.Road && !canBuildRoadAt(map, x, z, true)) return 'A rakodó egyik végéhez nem férne oda út (mindkettőhöz kell)';
+    }
   return null;
 }

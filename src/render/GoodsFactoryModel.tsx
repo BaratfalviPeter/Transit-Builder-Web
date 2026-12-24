@@ -189,7 +189,7 @@ function towerAndOffice(k: Kit): void {
   // Green strip with a tree in front of the office.
   k.box(C.grass, [1.33, Y + 0.012, 0.045], [0.2, 0.024, 0.1]);
   k.cyl(C.wood, [1.36, Y + 0.02, 0.045], 0.008, 0.011, 0.07, 6);
-  const crown = new THREE.IcosahedronGeometry(0.062, 1).scale(1, 1.25, 1).toNonIndexed();
+  const crown = new THREE.IcosahedronGeometry(0.062, 1).scale(1, 1.25, 1);
   crown.computeVertexNormals();
   k.add(crown.translate(1.36, Y + 0.14, 0.045), C.leaf, undefined, (_x, y) => 0.75 + (y - Y) * 2);
   k.wall(C.leaf, 1.27, Y + 0.02, 0.045, [0.07, 0.04, 0.05], 0.7);

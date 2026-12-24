@@ -36,7 +36,15 @@ export function LinesPanel() {
   const sim = useTransport();
   const snap = useTransportSnapshot();
   const game = useGame();
-  const { money, month, lastMonth } = useGameSnapshot();
+  const { money, month, lastMonth, history } = useGameSnapshot();
+  /** The line's figures; after loading a game last month's come from the (saved) statistics. */
+  const figuresOf = (id: number) => {
+    const fig = sim.lineStats(id);
+    const h = fig.last ? undefined : history[history.length - 1]?.lines[id];
+    if (!h) return fig;
+    const last: LineFigures = { ...fig.month, units: h.units, paidW: h.units * (h.speed ?? 1), time: h.held === null ? 0 : 1, held: h.held ?? 0 };
+    return { ...fig, last };
+  };
   const map = useTerrainMap();
 
   const stopName = (id: number) => {
@@ -152,7 +160,7 @@ export function LinesPanel() {
           </div>
           <div className="lines__route">{l.stops.map(stopName).join(' → ')} ↺</div>
           <LineStatsRow
-            fig={sim.lineStats(l.id)}
+            fig={figuresOf(l.id)}
             income={(lastMonth ?? month).lineIncome[l.id] ?? 0}
             cost={lastMonth ? (lastMonth.lineCost[l.id] ?? 0) : null}
             last={!!lastMonth}

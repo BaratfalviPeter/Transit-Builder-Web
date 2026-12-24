@@ -110,6 +110,16 @@ export function readSave(): SaveData | null {
   }
 }
 
+/** Put a save that couldn't be loaded aside (one: the last), so a new game doesn't overwrite it for good. */
+export function keepBrokenSave(): void {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) localStorage.setItem(`${SAVE_KEY}:broken`, raw);
+  } catch {
+    /* no room for a copy */
+  }
+}
+
 export function clearSave(): void {
   try {
     localStorage.removeItem(SAVE_KEY);

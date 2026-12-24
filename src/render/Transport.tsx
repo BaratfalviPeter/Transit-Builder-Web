@@ -374,7 +374,7 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
       <TopDownCamera />
       {/* Grey veil over the whole map */}
       <mesh position={[0, y, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={5}>
-        <planeGeometry args={[map.size * cellSize * 1.3, map.size * cellSize * 1.3]} />
+        <planeGeometry args={[map.size * cellSize * 6, map.size * cellSize * 6]} />
         <meshBasicMaterial color="#2b2f36" transparent opacity={0.66} depthWrite={false} />
       </mesh>
       {/* Lines */}

@@ -21,6 +21,7 @@
  */
 
 import { HW_RUN } from './hwShape';
+import { alongYard } from './stations';
 import { interiorAt, groundStepOk, MAX_SPAN, structureProblem, structureStep, UNDERPASS_MAX, type PlannedSpan } from './structures';
 import {
   canBuildRailAt,
@@ -70,6 +71,8 @@ export interface PathOptions {
 const STEP_COST = 1;
 /** Cost of stepping onto an existing track of the same type (prefer joining). */
 const REUSE_COST = 0.8;
+/** A step along a truck stop's / depot's own drive: a new road goes round it if it can. */
+const YARD_COST = 12;
 /** Extra cost for a 90° turn. */
 const TURN_COST = 0.9;
 /** With diagonals: a 45° bend is a wide curve, a right angle a sharp corner to avoid. */
@@ -379,6 +382,7 @@ export function findTrackPath(
       cost += turn;
       if (dh > 1e-6) cost += CLIMB_COST;
       if (map.cells[nx][nz] === CellType.Forest) cost += FOREST_COST;
+      if (type === CellType.Road && alongYard(map, x, z, nx, nz)) cost += YARD_COST;
       if (opts.extra) cost += opts.extra(nx, nz);
 
       const ns = (nx * n + nz) * 8 + nd;

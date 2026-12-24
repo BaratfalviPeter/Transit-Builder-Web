@@ -28,7 +28,7 @@ import {
   LARGE_INDUSTRY,
   type TerrainMap,
 } from './terrain';
-import { depotAt, type DepotRot } from './depot';
+import { depotAt, driveCells, isDepot, type DepotRot } from './depot';
 import { oilDepotAt } from './oilDepot';
 
 /** Which side of the lot: N = −Z, S = +Z, W = −X, E = +X. */
@@ -149,6 +149,22 @@ export function yardFront(map: TerrainMap, ax: number, az: number, bx: number, b
   if (!m.size) return false;
   const a = m.get(`${ax},${az}`), b = m.get(`${bx},${bz}`);
   return (!!a && bx - ax === a[0] && bz - az === a[1]) || (!!b && ax - bx === b[0] && az - bz === b[1]);
+}
+
+/** The road cells inside lots worked one-way (truck stops' yards, depots' drives) → the lot, per station list. */
+const lotRoads = new WeakMap<readonly Station[], Map<number, number>>();
+/** Would the step run along a yard's / a depot's own drive? (New roads go round it, or its far end stays unconnected.) */
+export function alongYard(map: TerrainMap, ax: number, az: number, bx: number, bz: number): boolean {
+  const list = map.stations;
+  if (!list?.length) return false;
+  let m = lotRoads.get(list);
+  if (!m) {
+    m = new Map();
+    for (const s of list) for (const [x, z] of isDepot(s) ? driveCells(s) : s.kind === 'truck' && s.yard ? geomOf(s).track : []) m.set(x * map.size + z, s.id);
+    lotRoads.set(list, m);
+  }
+  const a = m.get(ax * map.size + az);
+  return a !== undefined && a === m.get(bx * map.size + bz);
 }
 
 /** The station (if any) on that side of that industry. */

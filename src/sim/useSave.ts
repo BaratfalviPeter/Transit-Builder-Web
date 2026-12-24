@@ -6,7 +6,7 @@
  */
 
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { clearSave, mapOf, readSave, writeSave } from './save';
+import { clearSave, keepBrokenSave, mapOf, readSave, writeSave } from './save';
 import { useCity } from './useCityDevelopment';
 import { useGame } from './useGameState';
 import { selection } from './selection';
@@ -73,6 +73,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       // A broken save: drop it and start fresh rather than not starting at all.
       console.error('Hibás mentés, új játék indul', e);
+      keepBrokenSave();
       newGame();
     }
   }, [terrain, transport, game, city, interiors, newGame]);

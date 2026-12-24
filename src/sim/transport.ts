@@ -1465,7 +1465,7 @@ export class TransportSim {
       // the traffic can be passed by: not one waiting for a free bay / door.
       const able = circle.filter((c) => c.state === 'drive' ? !this.atGate.has(c.id) : c.depot?.phase === 'out' || c.depot?.phase === 'in');
       if (!able.length) continue;
-      const first = able.reduce((a, b) => ((b.passed ?? 0) - (a.passed ?? 0) || b.id - a.id) < 0 ? b : a);
+      const first = able.reduce((a, b) => ((b.passed ?? 0) - (a.passed ?? 0) || b.id - a.id) < 0 ? b : a, able[0]);
       first.pass = DEADLOCK_PASS;
       first.passed = this.clock;
     }

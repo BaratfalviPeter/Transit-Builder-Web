@@ -5,12 +5,13 @@
  * What is built and how it runs: sim/factory.ts.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as Orbit } from 'three-stdlib';
 import {
+  CellType,
   MACHINES,
   MAX_INDUSTRY_LEVEL,
   PIECES,
@@ -40,6 +41,7 @@ import {
 import { play } from '../audio/engine';
 import { GameClock } from '../render/GameCanvas';
 import { FrameLimiter, useQuality } from '../render/quality';
+import { Pin, placePins, type Pins } from '../ui/Pin';
 import { BAY_AT, FactoryStage, PLANKS_AT, labelOver, pieceOn, tileAt, worldAt } from './FactoryStage';
 import { T } from './hall';
 import { useFactorySound } from './useFactorySound';
@@ -55,27 +57,11 @@ const OPENING = 1.9;
 
 export function FactoryView() {
   const { open } = useInteriorSnapshot();
-  return open ? <Hall key={open.join()} anchor={open} /> : null;
+  const map = useTerrainStore().getMap();
+  return open && map.cells[open[0]][open[1]] === CellType.Factory ? <Hall key={open.join()} anchor={open} /> : null;
 }
 
 // ---------------------------------------------------------------- 3D
-
-/** Labels pinned over places of the hall. */
-type Pins = Set<{ el: HTMLElement; at: THREE.Vector3 }>;
-function Pin({ pins, at, children, className = '' }: { pins: Pins; at: THREE.Vector3; children: ReactNode; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    const pin = { el: ref.current, at };
-    pins.add(pin);
-    return () => void pins.delete(pin);
-  }, [pins, at]);
-  return (
-    <div ref={ref} className={`fv-pin ${className}`}>
-      {children}
-    </div>
-  );
-}
 
 interface SceneProps {
   stage: FactoryStage;
@@ -148,11 +134,7 @@ function Scene({ stage, anchor, pins, keys, building, seek, onTile }: SceneProps
       camera.position.add(c.target.clone().sub(was));
     }
     camera.updateMatrixWorld();
-    for (const { el, at } of pins) {
-      const p = at.clone().project(camera);
-      el.style.transform = `translate(-50%, -100%) translate(${((p.x + 1) / 2) * size.width}px, ${((1 - p.y) / 2) * size.height}px)`;
-      el.style.opacity = u < 1 ? '0' : '1';
-    }
+    placePins(pins, camera, size, u >= 1);
   });
 
   // Pointer → tile of the floor.
@@ -533,7 +515,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   );
 }
 
-const CAMERA_KEYS: Record<string, 'up' | 'down' | 'left' | 'right'> = {
+export const CAMERA_KEYS: Record<string, 'up' | 'down' | 'left' | 'right'> = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
 };
 

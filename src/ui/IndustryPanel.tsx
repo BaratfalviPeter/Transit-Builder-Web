@@ -83,7 +83,10 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
   const outs = stops.filter(stopGivesOut);
   const shareSum = outs.reduce((a, s) => a + stopShare(s), 0);
   const st = prod.industry(anchor);
-  const perMonth = fixed ? Math.round(fixed.rate * LEVEL_RATE[st.level - 1] * 30) : 0;
+  // (A mine gives what is built in it.)
+  const mine = type === CellType.Mine ? prod.mine(map, anchor) : null;
+  const below = mine?.report();
+  const perMonth = below ? Math.round(below.out) : fixed ? Math.round(fixed.rate * LEVEL_RATE[st.level - 1] * 30) : 0;
 
   const setRole = (s: Station, role: StopRole) => terrain.setStopRole(s.id, { role });
   const setShare = (s: Station, share: number) => terrain.setStopRole(s.id, { share });
@@ -129,6 +132,19 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
         <button type="button" className="ind__enter" onClick={() => interiors.open(anchor)}>
           <b>🪑 Belépés a gyárba</b>
           <span>{prod.floor(anchor).pieces.length ? `a saját sorod: +${prod.floor(anchor).report(0).extra.toFixed(0)} áru / hó` : 'építs saját gyártósort: több áru ugyanannyi deszkából'}</span>
+        </button>
+      )}
+
+      {mine && below && (
+        <button type="button" className="ind__enter" onClick={() => interiors.open(anchor)}>
+          <b>⛏️ Belépés a bányába</b>
+          <span>
+            {below.state === 'setup'
+              ? 'még üres: enélkül nem ad szenet — pár perc alatt kiépítheted'
+              : below.months !== null
+                ? `a fejtett telepek még kb. ${Math.max(1, Math.round(below.months))} hónapig tartanak`
+                : 'most nem jön fel szén: nézz le, mi hiányzik'}
+          </span>
         </button>
       )}
 

@@ -19,29 +19,55 @@ const problems = [];
 const check = (ok, what) => {
   console.log(ok ? '  ok  ' : '  HIBA', what);
   if (!ok) problems.push(what);
+  return ok;
 };
 
-/** Into a factory: its icon floats above it, so clicks go in a line under that. */
-async function factory(page) {
-  const enter = page.getByText('Belépés a gyárba');
+/** Into an industry: its icon floats above it, so clicks go in a line under that. */
+async function enterIndustry(page, type, button, name) {
+  const enter = page.getByText(button);
   await page.keyboard.press('v');
-  const icon = await page.locator('.bicon__glyph[aria-label="Factory"]').first().boundingBox();
-  if (!icon) return check(false, 'a gyár ikonja');
-  for (const down of [27, 34, 41, 48, 55, 62, 69, 76, 83, 90]) {
-    await page.mouse.click(icon.x + icon.width / 2, icon.y + down);
-    // (Without a graphics card a frame can take seconds: give the panel time before the next click.)
-    if (await enter.waitFor({ timeout: 4000 }).then(() => true, () => false)) break;
+  const icon = await page.locator(`.bicon__glyph[aria-label="${type}"]`).first().boundingBox();
+  if (!icon) return check(false, `${name}: ikon`);
+  // (Without a graphics card a frame can take seconds: give the panel time before
+  // the next click; the second time round even more.)
+  const found = async (wait) => {
+    for (const down of [27, 34, 41, 48, 55, 62, 69, 76, 83, 90]) {
+      await page.mouse.click(icon.x + icon.width / 2, icon.y + down);
+      if (await enter.waitFor({ timeout: wait }).then(() => true, () => false)) return true;
+    }
+    return false;
+  };
+  if (!(await found(4000)) && !(await found(12_000))) {
+    await page.screenshot({ path: `${out}${type}-missing.png` });
+    return check(false, `${name}: panel`);
   }
-  if (!(await enter.isVisible())) return check(false, 'a gyár panelje');
   await enter.click();
   const view = page.locator('.fv');
-  check(await view.locator('canvas').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'a gyár belseje megnyílik');
+  return check(await view.locator('canvas').waitFor({ timeout: 20_000 }).then(() => true, () => false), `${name}: megnyílik`) ? view : null;
+}
+async function back(view, name) {
+  await view.getByText('Vissza a térképre').click();
+  check(await view.waitFor({ state: 'detached', timeout: 20_000 }).then(() => true, () => false), `${name}: vissza a térképre`);
+}
+/** Into a mine: a used one works in an old save, the others wait for their first gallery. */
+async function mine(page) {
+  const view = await enterIndustry(page, 'Mine', 'Belépés a bányába', 'a bánya belseje');
+  if (!view) return;
+  check(await view.getByText(/Hogy megy a bánya|Nyisd meg a bányát/).waitFor({ timeout: 90_000 }).then(() => true, () => false), 'a bánya kártyája');
+  check(await view.locator('.fv-pin', { hasText: 'szén' }).first().waitFor({ timeout: 90_000 }).then(() => true, () => false), 'a széntelepek látszanak');
+  check((await view.boundingBox())?.width === 1280, 'a bánya az egész képernyőt kitölti');
+  await page.waitForTimeout(8000);
+  await page.screenshot({ path: `${out}mine.png` });
+  await back(view, 'a bánya belseje');
+}
+async function factory(page) {
+  const view = await enterIndustry(page, 'Factory', 'Belépés a gyárba', 'a gyár belseje');
+  if (!view) return;
   await view.getByText('Kész kis sor').click({ timeout: 90_000 });
   check(await view.getByText('Hogy megy a sor?').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'a kész gyártósor lerakható');
   await page.waitForTimeout(8000);
   await page.screenshot({ path: `${out}factory.png` });
-  await view.getByText('Vissza a térképre').click();
-  check(await view.waitFor({ state: 'detached', timeout: 20_000 }).then(() => true, () => false), 'vissza a térképre');
+  await back(view, 'a gyár belseje');
 }
 
 async function play(name, stored) {
@@ -69,6 +95,7 @@ async function play(name, stored) {
     if (key === 'j' && stored) check((await page.locator('.lines__item').count()) > 0, 'a mentett járatok megvannak');
     await page.keyboard.press(key);
   }
+  if (stored) await mine(page);
   if (stored) await factory(page);
   await page.screenshot({ path: `${out}${stored ? 'save' : 'new'}.png` });
   await page.close();

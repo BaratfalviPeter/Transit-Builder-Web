@@ -1,6 +1,6 @@
 /**
  * FinanceDriver — closes the books at the end of every game month: charges
- * the infrastructure upkeep and the vehicles' running costs (economy.ts) and
+ * the infrastructure upkeep and the vehicles' running costs (economy.ts), the miners' wages (mine.ts) and
  * the loan interest into GameState (`closeMonth`); the industries' levels
  * (ProductionSim) and the lines' monthly figures (TransportSim) roll over too.
  */
@@ -42,7 +42,7 @@ export function FinanceDriver(): null {
         lineCost[l.id] = c;
         running += c;
       }
-      game.closeMonth({ upkeep, running, lineCost });
+      game.closeMonth({ upkeep, running, wages: production.wages(), lineCost });
       // Industries grow / shrink by how well they were served; line figures roll over.
       production.closeMonth();
       transport.closeMonth();

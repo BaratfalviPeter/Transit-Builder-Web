@@ -22,7 +22,7 @@ Az elfogadott irány (a): a belső nézet **külön, közeli, rácsos nézet**
 A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem kész
 épület**, hanem a játékos építi fel bentről:
 
-- **A bánya egy lyukkal kezdődik.** A gödröt, a teraszokat, a gépeket a
+- **A bánya egy lyukkal kezdődik** (bent már így van). A gödröt, a teraszokat, a gépeket a
   játékos ássa és építi ki.
 - **Amit bent megépítesz, az látszik kint is:** darukat, később nagyobb
   darukat, tárolókat, tartályokat, futószalagokat, csöveket.
@@ -33,18 +33,40 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## Belső nézet — későbbi finomítások
 
-> A **gyár belseje kész** (`src/factory/`, `src/sim/factory.ts`), és csak ráadás. A többi ipar belseje később, ha a gyáré bevált.
+> A **gyár belseje** (`src/factory/`) és a **bánya belseje** (`src/mine/`) kész. A gyáré csak ráadás, a bányáé kötelező:
+> üresen indul, és enélkül nem termel (lásd lent). Ha a bányáé beválik, lehet, hogy a gyár is ilyen lesz.
+> Utánuk jöhet: a város, az erőmű, a finomító és a fatelep belseje. Az olajfúró, az olajdepó és a raktár nem kap.
 
 - **Minden iparnak saját, a modelljéhez illő belső tere:** ne egy általános
   rács legyen, hanem a bánya belseje a valódi gödör, a fatelepé a fűrésztelep
   udvara, az olajfúróé a fedélzet stb.
 - **Többsávos futószalagok:** egy szalagon két (vagy több) sáv, külön árukkal.
 
+## A bánya belseje (2026-12, a felhasználóval megbeszélve; az első változat kész)
+
+- **Üresen indul, és nem termel**, amíg a játékos ki nem építi: járat a szénig → bányász → csille → kas. Van tétje: nincs szén →
+  nincs áram → a város nem nő.
+- **Végtelen lefelé**, véletlenül generálva. Az új terület sok pénz, az ára egyenletesen nő; mélyebben több a szén, de hosszabb a
+  lift útja, több a víz, messzebb a levegő.
+- **A telepek kifogynak** (az első kb. 2 év alatt). A játék kiírja, mennyi van még és meddig elég, és 6, majd 2 hónappal előtte szól.
+- **A megvett gép megmarad:** a kimerült járatból visszakerül a raktárba, és ingyen lerakható máshol. A pénz a területre, az ásásra
+  és a bérekre megy.
+- **Kockázat:** próbafúrás mutatja az esélyeket. Kristály, lelet = sok pénz; víz = riadó, áll a bánya, amíg ki nem szivattyúzod.
+  Beomlás, baleset NINCS (a felhasználó nem kéri).
+- **Finomítás később:** a kinti bányamodell is mutassa, mekkora a bánya bent; ritkább leletek gyűjteménye; mélyebben másféle érc.
+
+## Munkások a városból (ötlet, a felhasználó kérte, 2026-12)
+
+- Az üzemekbe (először a bányába) **a városból kell embert szállítani**: busz, később vonat. A lakosság adja a munkaerőt, így a város
+  növekedése és az ipar egymásra épül.
+- Fejlesztésekkel később **automatizálható**: gépek a bányászok helyett, automata járatok.
+- Előkészítve: a bánya bányászonként és gépenként havi bért fizet (`MineSim.wages`); ebből lehet majd a „jelen van-e a műszak”.
+- Előtte kell: utasszállítás (megálló a városnál, busz mint jármű).
+
 ## További irányok (a megbeszélt sorrend után)
 
-- Teherautók az utakon, teherautó-rakodó a telkek oldalán.
-- A város növekedése függjön az áruellátástól (áru, utasok).
-- Hidak a folyók fölött.
+- Zsúfolt kereszteződésben egy ritkább irány kamionja sokáig várhat: igazságosabb sorrend (aki régebben vár, előbb menjen).
+- A város növekedése függjön az utasoktól is (az árutól, deszkától, áramtól már függ).
 - Új járműtípusok az évek múlásával (a játék 1970-ben indul).
 
 ## Feltételes ötlet: lerakható iparágak, fix lelőhelyekkel
@@ -140,17 +162,6 @@ a növekedést (mint most az áram).
 - Depóból induló sárga munkavonat a terven végigmegy és megépíti a sínt; az anyagot (sín, talpfa,
   zúzottkő) a depóba kell szállítani. Lassú → csak „valósághű építés” módban, vagy csak a nagy
   munkáknál (híd, alagút, hosszú vonal); a munkagép inkább látvány.
-
-## Úttípusok (a felhasználó fixen szeretné — következő nagyobb lépés)
-
-- **Földút**: olcsó, lassú, az elején csak ez van; a kamionok jobban kopnak (amíg nincs járműkopás:
-  drágább üzemeltetés földúton).
-- **Főút**: a mostani aszfalt.
-- **Autópálya**: 2 sáv irányonként, gyors, drága, felhajtók — a forgalmi szimuláció most irányonként
-  1 sávos, ezért ez külön, nagyobb lépés (sávváltás, előzés).
-- Felújítás: a meglévő útra ráhúzva a jobb típus.
-- Sorrend: földút + főút + felújítás → autópálya → (később) járműkopás / szerviz.
-- KÉSZ (2026-11): földút + főút + felújítás (`src/sim/roads.ts`); a folytatás lent („Úttípusok — folytatás”).
 
 ## Iparági rakodók a peron helyett (a felhasználó választotta: A irány, 2026-11)
 

@@ -15,9 +15,10 @@ import type { CitySnapshot } from './CityDevelopment';
 import type { MonthRecord } from './GameState';
 import { ACCEPTS, INDUSTRY_ICON, INDUSTRY_NAME, ITEMS } from './interior';
 import { isRefinery } from './oilDepot';
+import { SOON, VERY_SOON } from './mine';
 import { FIXED_PRODUCTION, STATION_CAPACITY, type ProductionSim } from './production';
 import { stopGivesOut, stopTakesIn, type Station } from './stations';
-import { cityBounds, type TerrainMap } from './terrain';
+import { CellType, cityBounds, type TerrainMap } from './terrain';
 import { stopCenter, stopLabel, type TransportSim } from './transport';
 
 export interface Problem {
@@ -103,6 +104,18 @@ export function findProblems({ map, transport, production, city, history }: Aler
     }
     const makes = p.makes ?? p.turns?.to;
     if (!makes) continue;
+    if (type === CellType.Mine) {
+      const mine = production.mine(map, [ax, az]), r = mine.report();
+      const tell = (k: string, text: string, hint: string, tone: Problem['tone'], after: number) => out.push({ ...base, key: `mine ${k} ${key}`, text, hint, tone, after });
+      const inside = 'Kijelölés → bánya → Belépés a bányába';
+      if (r.state === 'setup') tell('setup', 'A bánya még nem termel', `${inside}: járat a szénig, bányász, csille, kas.`, 'bad', 3);
+      else if (r.state === 'alarm') tell('alarm', 'Víz tört be a bányába: áll a munka', mine.pumps ? 'Szivattyúzzák. Több szivattyúval gyorsabb.' : 'Vegyél szivattyút a bányában.', 'bad', 0);
+      else if (r.state === 'flood') tell('flood', 'Emelkedik a víz a bányában', `${r.pumpsNeeded} szivattyú kell, most ${mine.pumps} van.`, 'bad', 2);
+      else if (r.digging < 1 && r.coming) continue;
+      else if (r.digging < 1) tell('empty', 'A bányában elfogyott a fejthető szén', r.left > 1 ? `${inside}: áss járatot egy másik telephez. A megvett gépek ingyen lerakhatók.` : `${inside}: vedd meg a következő területet.`, 'bad', 2);
+      else if (r.months !== null && r.months < VERY_SOON && !r.coming) tell('soon2', `A bánya szene kb. ${Math.max(1, Math.round(r.months))} hónap múlva elfogy`, 'Kezdd el kiásni a következő telepet.', 'bad', 1);
+      else if (r.months !== null && r.months < SOON && !r.coming) tell('soon6', `A bánya szene kb. ${Math.round(r.months)} hónapra elég`, 'Nézz új telep után, vagy vedd meg a következő területet.', 'warn', 1);
+    }
     const outs = stops.filter(stopGivesOut);
     const st = production.industry([ax, az]);
     if (outs.length && outs.every((s) => production.stationTotal(s.id) >= STATION_CAPACITY - 0.5)) {

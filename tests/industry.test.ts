@@ -15,10 +15,10 @@ describe('termelés', () => {
     return { store, prod: new ProductionSim(), s: stop(store, [20, 20], 'S', 'truck') };
   };
 
-  it('a bánya termel, de teli megállónál megáll (100)', () => {
-    const { store, prod, s } = world(CellType.Mine);
+  it('a fatelep termel, de teli megállónál megáll (100)', () => {
+    const { store, prod, s } = world(CellType.LumberMill);
     run(prod, store, 20);
-    expect(prod.stationStock(s.id).ore).toBeCloseTo(10, -0.5);
+    expect(prod.stationStock(s.id).plank).toBeCloseTo(10, -0.5);
     run(prod, store, 400);
     expect(prod.stationTotal(s.id)).toBe(100);
   });
@@ -34,18 +34,18 @@ describe('termelés', () => {
   });
 
   it('megállt idővel nem történik semmi', () => {
-    const { store, prod, s } = world(CellType.Mine);
+    const { store, prod, s } = world(CellType.LumberMill);
     for (let i = 0; i < 1000; i++) prod.tick(0, store.getMap());
     expect(prod.stationTotal(s.id)).toBe(0);
   });
 
   it('az ipar szintje nő, ha elviszik, amit termel, és visszaesik, ha nem', () => {
-    const grow = world(CellType.Mine), waste = world(CellType.Mine);
+    const grow = world(CellType.LumberMill), waste = world(CellType.LumberMill);
     for (let m = 0; m < 8; m++) {
       for (let k = 0; k < 6; k++) {
         run(grow.prod, grow.store, 5);
         run(waste.prod, waste.store, 5);
-        grow.prod.take(grow.s.id, 'ore', 100);
+        grow.prod.take(grow.s.id, 'plank', 100);
       }
       grow.prod.closeMonth();
       waste.prod.closeMonth();
@@ -55,10 +55,10 @@ describe('termelés', () => {
   });
 
   it('amit a kamion visszatesz, az nem számít elvittnek', () => {
-    const { store, prod, s } = world(CellType.Mine);
+    const { store, prod, s } = world(CellType.LumberMill);
     run(prod, store, 40);
-    const n = prod.take(s.id, 'ore', 20);
-    prod.giveBack(s.id, 'ore', n);
+    const n = prod.take(s.id, 'plank', 20);
+    prod.giveBack(s.id, 'plank', n);
     prod.closeMonth();
     expect(prod.industry([20, 20]).served).toBe(0);
   });

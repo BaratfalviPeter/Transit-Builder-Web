@@ -1312,7 +1312,9 @@ export class TransportSim {
         // bay and its way in.
         const yardStop = isDepot(here) || isOilLot(here) || hasYard(here);
         const gate = yardStop && !t.depot ? t.lane.length - this.gateHold(t, map) : Infinity;
-        if (t.s >= gate) {
+        // (One halted a hair before the line is at it, too: with somebody right
+        // ahead it doesn't creep on, and would stand there for ever unseen.)
+        if (t.s >= gate || (t.v < 1e-6 && t.s >= gate - 0.03)) {
           const bay = this.pickBay(here, t);
           if (bay < 0) {
             // (It may have reserved the junction ahead when there still was a

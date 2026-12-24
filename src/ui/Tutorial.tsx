@@ -153,6 +153,9 @@ const PAGES: Page[] = [
           <li>⛏️ Bánya → 🪨 szén → ⚡ erőmű → áram → 🏙️ város (az áram magától eljut a városba)</li>
         </ul>
         <p>
+          A <b>bánya üresen indul</b>: lépj be (V, majd kattints rá), és nyisd meg: járat, bányász, csille, kas. A telepek idővel elfogynak, ezért néha nézz le.
+        </p>
+        <p>
           Az iparágak <b>fejlődnek</b> (●●○○○): ha (az utolsó hónapok átlagában) elviszed, amit termelnek, nő a termelésük; ha nem, visszaesnek. Szintváltás után 3 hónapig nem változnak.
         </p>
         <p>
@@ -304,7 +307,7 @@ const TASKS: Task[] = [
   { id: 'road', text: 'Köss össze két megállót úttal', hint: 'E Földút / 1 Főút — a rakodó egyik végén be, a másikon ki: mindkét végéhez kell út' },
   { id: 'line', text: 'Indíts kamionjáratot', hint: 'J Járatok → Új kamionjárat → kattints a megállókra' },
   { id: 'income', text: 'Az első bevétel', hint: 'a kamion leszállítja a rakományt', sticky: true },
-  { id: 'power', text: 'Áram: szén a bányából az erőműbe', hint: 'az erőmű magától ellátja a várost' },
+  { id: 'power', text: 'Áram: szén a bányából az erőműbe', hint: 'előbb nyisd meg a bányát: V, kattints rá, Belépés a bányába' },
   { id: 'city', text: 'Szállíts árut vagy deszkát a városba', hint: 'megálló a város szélére', sticky: true },
   { id: 'grow', text: 'A város elérje a 2000 lakost', hint: 'áru, deszka és áram kell neki' },
   { id: 'goal', text: `Cél: ${GOAL_POPULATION.toLocaleString('hu-HU')} lakos`, hint: 'ez a teszt vége' },

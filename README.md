@@ -37,9 +37,18 @@ A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egysz
 | Olajfúró | olaj, csővezetéken | Olajdepó → Finomító |
 | Finomító | benzin (olajból) | Város (gyorsabban nő tőle) |
 
-- Egy ipar csak akkor termel, ha van megállója, és abban van hely.
+- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát előbb belül is ki kell építeni.
 - **Szintek (1–5):** ha elviszed, amit termel, fejlődik; ha nem, visszaesik.
 - Szállításkor a **mennyiség, a távolság és a menetidő** számít: a lassú út kevesebbet ér.
+
+### A bánya belseje
+
+- Kijelölés → bányára kattintva **„Belépés a bányába”**. A bánya **üresen indul, és csak azt adja, amit bent kiépítesz**: járat a szénig → bányász → csille → kas.
+- A leggyengébb láncszem dönt (fejtés, csillék, kas); a kártya mutatja, melyik az.
+- **A telepek elfogynak** (kiírja, mennyi szén van még, és kb. hány hónapra elég; 🔔 előre szól). Lefelé nincs vége: területenként lehet tovább venni, a föld véletlenszerű.
+- Amit egyszer megvettél, az a raktárba kerül, és **ingyen újra lerakható**.
+- **Víz és kockázat:** mélyebben több szivattyú kell. Az ismeretlen üregben (❓) kristály, őslény, víz vagy semmi lehet; a próbafúrás megmondja az esélyeket. Vízbetöréskor áll a munka, amíg ki nem szivattyúzzák.
+- Távoli járatba szellőző kell, a bányászok és a gépek havi bért / költséget jelentenek. Szinttel nyílik a mozdony (3), a fejtőgép (4) és a tapasztalt csapat (5).
 
 ### A gyár belseje
 
@@ -109,6 +118,7 @@ src/
   ui/        felület: eszköztár, panelek, bemutató, statisztika
   audio/     hangok és zene, mind kódból készül
   factory/   a gyár belseje: 3D-s csarnok, gépek, építés
+  mine/      a bánya belseje: a föld metszete, járatok, gépek, kiépítés
   dev/       fejlesztői eszközök: modellnéző, modellszerkesztő, teljesítménymérő
 tests/       a szimuláció tesztjei
 scripts/     modellek renderelése, böngészős próba

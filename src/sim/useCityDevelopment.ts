@@ -49,7 +49,15 @@ export function CityDriver(): null {
   const production = useInteriorStore().production;
   useEffect(() => city.reset(map), [city, map]);
   // The power plants' output (automatic supply), ~2× a second.
-  useEffect(() => production.subscribe(() => city.setPower(production.powerSupply())), [city, production]);
+  // And what it wants of them.
+  useEffect(
+    () =>
+      production.subscribe(() => {
+        production.setNeed(city.powerDemand(), city.winterShare(), game.getSnapshot().dateMs);
+        city.setPower(production.powerSupply());
+      }),
+    [city, production, game],
+  );
   useEffect(() => {
     let last = game.getSnapshot().dateMs;
     return game.subscribe(() => {

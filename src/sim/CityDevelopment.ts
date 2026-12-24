@@ -23,6 +23,7 @@
  */
 
 import type { Item } from './interior';
+import { winterOf } from './plant';
 import { CellType, type TerrainMap } from './terrain';
 
 /** Maximum development level a building can reach. */
@@ -48,7 +49,7 @@ export const FUEL_BONUS = 0.5;
 export const OVERSUPPLY_PRICE = 0.25;
 /**
  * POWER: the city needs POWER_PER_POP MW per inhabitant, from the power
- * plants (automatic, see production.ts). Beyond the small town, below
+ * plants (automatic, see production.ts), more in winter (plant.ts `winterOf`). Beyond the small town, below
  * POWER_MIN of it (the month's mean) it stops growing.
  */
 export const POWER_PER_POP = 0.5;
@@ -126,6 +127,7 @@ export class CityDevelopment {
   private seed: number | null = null;
   /** Power now (MW) / Σ supply × days this month / days counted / smoothed supply share. */
   private powerNow = 0;
+  private winter = 1;
   private powerSum = 0;
   private powerDays = 0;
   private powerSat: number | null = null;
@@ -222,12 +224,17 @@ export class CityDevelopment {
 
   /** What the city needs now (MW). */
   powerDemand(): number {
-    return this.size * POP_PER_LEVEL * POWER_PER_POP;
+    return this.size * POP_PER_LEVEL * POWER_PER_POP * this.winter;
+  }
+  /** The winter's share of it now: 1 in summer … WINTER in January (plant.ts). */
+  winterShare(): number {
+    return this.winter;
   }
 
   /** `days` whole game days passed; it is now `dateMs`. */
   advance(days: number, dateMs: number, rng: () => number = Math.random): void {
     if (days <= 0) return;
+    this.winter = winterOf(dateMs);
     // This month's power: the supply share of each day.
     const need = this.powerDemand();
     this.powerSum += (need > 0 ? Math.min(1, this.powerNow / need) : 1) * days;

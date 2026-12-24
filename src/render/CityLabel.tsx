@@ -26,7 +26,7 @@ const GROWTH_TEXT = {
   free: 'Kisváros — magától nő',
   supplied: 'Nő, amíg ellátod',
   stalled: 'Nem nő — szállíts ide árut és deszkát (megálló a város szélén)',
-  nopower: 'Nem nő — kevés az áram (vigyél szenet az erőműbe)',
+  nopower: 'Nem nő — kevés az áram (nézz be az erőműbe)',
 } as const;
 
 /** MW → "1,25 GW" / "800 MW". */

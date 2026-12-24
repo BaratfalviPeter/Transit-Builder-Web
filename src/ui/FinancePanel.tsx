@@ -28,7 +28,7 @@ const COSTS: Array<[Exclude<FinCat, 'income'>, string]> = [
   ['vehicles', 'Járművek vásárlása'],
   ['upkeep', 'Fenntartás'],
   ['running', 'Járművek üzemeltetése'],
-  ['wages', 'Bányák: bérek, gépek'],
+  ['wages', 'Bérek (ipari épületek)'],
   ['interest', 'Hitelkamat'],
 ];
 
@@ -102,6 +102,13 @@ export function FinancePanel() {
               {cell(last, (b) => b.contracts ?? 0, 1)}
             </tr>
           )}
+          {(!!snap.month.power || !!last?.power) && (
+            <tr title="A város minden hónap végén fizet az áramért, amit kapott (a bevételben benne van)">
+              <th className="fin__dim">ebből áram</th>
+              {cell(snap.month, (b) => b.power ?? 0, 1)}
+              {cell(last, (b) => b.power ?? 0, 1)}
+            </tr>
+          )}
           {COSTS.map(([c, label]) => (
             <tr key={c}>
               <th>{label}</th>
@@ -137,7 +144,7 @@ export function FinancePanel() {
           )}
           {wages > 0 && (
             <tr>
-              <th>Bányák: bérek, gépek</th>
+              <th>Bérek (bánya, fatelep, erőmű)</th>
               <td className="is-minus">{money(-wages)}</td>
             </tr>
           )}

@@ -30,7 +30,7 @@ export const kit = (f: (k: Kit) => void): Geoms => {
   return k.build();
 };
 
-type Hole = [centre: number, sill: number, width: number, height: number];
+export type Hole = [centre: number, sill: number, width: number, height: number];
 /** Windows of the back wall (from its left end), and of the left wall (from the front). */
 export const BACK: Hole[] = [0, 1, 2, 3, 4].map((i) => [1.8 + i * 3.6, 0.95, 2.6, 1.85]);
 const GATE_IN = Z1 - (Z0 + INTAKE[3] + 0.5);
@@ -39,7 +39,7 @@ const FRONT: Hole[] = [[LANE_X - X0, 0, 2.5, 2.2], [6.3, 0.95, 2.6, 1.85], [10.5
 const RIGHT: Hole[] = [[3, 0.95, 2.6, 1.85], [9, 0.95, 2.6, 1.85]];
 
 /** A brick wall along X from the origin, seen from +Z; `lit`: seen from outside, its windows glow. */
-function brickWall(k: Kit, len: number, holes: Hole[], lit = false): void {
+export function brickWall(k: Kit, len: number, holes: Hole[], lit = false): void {
   const th = 0.26, rowH = 0.15, bw = 0.42;
   const free = (a: number, b: number, y0: number, y1: number) =>
     !holes.some(([c, s, w, h]) => b > c - w / 2 && a < c + w / 2 && y1 > s + 0.01 && y0 < s + h - 0.01);

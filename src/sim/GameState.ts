@@ -15,7 +15,7 @@ type Listener = () => void;
 /**
  * Money categories of the books. `income`: deliveries; the rest are costs:
  * building (incl. terraforming), vehicles bought, monthly upkeep of the
- * infrastructure, vehicles' running costs, the wages in the mines and lumber mills (mine.ts, mill.ts), loan interest.
+ * infrastructure, vehicles' running costs, the wages in the industries (mine.ts, mill.ts, plant.ts), loan interest.
  */
 export type FinCat = 'income' | 'build' | 'vehicles' | 'upkeep' | 'running' | 'wages' | 'interest';
 
@@ -27,6 +27,8 @@ export interface MonthBooks {
   lineCost: Record<number, number>;
   /** Of the income: contracts' rewards less penalties (contracts.ts). */
   contracts?: number;
+  /** Of the income: what the city paid for its electricity (production.ts POWER_PRICE). */
+  power?: number;
 }
 
 const emptyBooks = (): MonthBooks => ({
@@ -206,11 +208,18 @@ export class GameState {
   }
 
   /**
-   * Month over: charge its running costs (these may take the balance below
+   * Month over: the city pays for its power; charge the running costs (these may take the balance below
    * zero — then nothing can be bought until it's back), the loan interest,
    * and start new books.
    */
-  closeMonth(costs: { upkeep: number; running: number; wages?: number; lineCost: Record<number, number> }): void {
+  closeMonth(costs: { upkeep: number; running: number; wages?: number; power?: number; lineCost: Record<number, number> }): void {
+    const power = Math.round(costs.power ?? 0);
+    if (power > 0) {
+      this.money += power;
+      this.totalIncome += power;
+      this.month.cat.income += power;
+      this.month.power = (this.month.power ?? 0) + power;
+    }
     const interest = Math.round((this.loan * LOAN_RATE) / 12);
     const charge = (n: number, cat: FinCat) => {
       this.money -= n;
@@ -270,7 +279,7 @@ export class GameState {
     this.totalSpent = s?.totalSpent ?? 0;
     this.dateMs = s?.dateMs ?? START_DATE_MS;
     this.dayAccumulator = 0;
-    this.month = s ? { cat: { ...emptyBooks().cat, ...s.month.cat }, lineIncome: { ...s.month.lineIncome }, lineCost: { ...s.month.lineCost }, contracts: s.month.contracts } : emptyBooks();
+    this.month = s ? { cat: { ...emptyBooks().cat, ...s.month.cat }, lineIncome: { ...s.month.lineIncome }, lineCost: { ...s.month.lineCost }, contracts: s.month.contracts, power: s.month.power } : emptyBooks();
     this.lastMonth = s?.lastMonth ? { ...s.lastMonth, cat: { ...emptyBooks().cat, ...s.lastMonth.cat } } : null;
     this.loan = s?.loan ?? 0;
     this.negMonths = s?.negMonths ?? 0;
@@ -350,7 +359,7 @@ export class GameState {
       dateMs: this.dateMs,
       speed: this.speed,
       // Copies: the books keep changing in place.
-      month: { cat: { ...this.month.cat }, lineIncome: { ...this.month.lineIncome }, lineCost: { ...this.month.lineCost }, contracts: this.month.contracts },
+      month: { cat: { ...this.month.cat }, lineIncome: { ...this.month.lineIncome }, lineCost: { ...this.month.lineCost }, contracts: this.month.contracts, power: this.month.power },
       lastMonth: this.lastMonth,
       loan: this.loan,
       negMonths: this.negMonths,

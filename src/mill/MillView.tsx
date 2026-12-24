@@ -48,7 +48,7 @@ import {
   type Plot,
 } from '../sim/mill';
 import { play } from '../audio/engine';
-import { CAMERA_KEYS } from '../factory/FactoryView';
+import { CAMERA_KEYS } from '../factory/hallView';
 import { GameClock } from '../render/GameCanvas';
 import { FrameLimiter, useQuality } from '../render/quality';
 import { Pin, placePins, type Pins } from '../ui/Pin';

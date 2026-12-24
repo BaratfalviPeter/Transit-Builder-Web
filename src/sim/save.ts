@@ -18,7 +18,7 @@ import type { ControlKind } from './traffic';
 import type { Line } from './transport';
 
 export const SAVE_KEY = 'transit-builder:save';
-/** Bump when the format changes incompatibly: an older save is then ignored. */
+/** Bump when the format changes incompatibly, with a step in MIGRATIONS (below). */
 export const SAVE_VERSION = 1;
 
 /** The map as plain JSON (its Set / Map fields as arrays). */
@@ -98,16 +98,38 @@ export function writeSave(p: SaveParts): boolean {
   }
 }
 
-/** The stored save, or null (none, unreadable, or an older format). */
-export function readSave(): SaveData | null {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    const s = JSON.parse(raw) as SaveData;
-    return s && s.version === SAVE_VERSION && s.map?.cells ? s : null;
-  } catch {
-    return null;
+/**
+ * How to turn a save of version `n` into one of version `n + 1`. When the
+ * format changes: raise SAVE_VERSION, add the step here, and add a save of the
+ * old version to tests/fixtures (tests/save.test.ts loads them all).
+ */
+export const MIGRATIONS: Readonly<Record<number, (old: SaveData) => SaveData>> = {};
+
+/** A parsed save brought up to version `to`; null if it isn't a save, or there is no way to (e.g. it's newer). */
+export function migrate(raw: unknown, to = SAVE_VERSION, steps = MIGRATIONS): SaveData | null {
+  let s = raw as SaveData | null;
+  if (!s || typeof s !== 'object' || typeof s.version !== 'number') return null;
+  while (s.version < to) {
+    const step: ((old: SaveData) => SaveData) | undefined = steps[s.version];
+    if (!step) return null;
+    s = { ...step(s), version: s.version + 1 };
   }
+  return s.version === to && s.map?.cells ? s : null;
+}
+
+/** The stored save (an older one brought up to date), or null (none, or unreadable: then a copy is put aside). */
+export function readSave(): SaveData | null {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const s = migrate(JSON.parse(raw));
+    if (s) return s;
+  } catch {
+    /* unreadable, or no storage at all */
+  }
+  if (raw) keepBrokenSave();
+  return null;
 }
 
 /** Put a save that couldn't be loaded aside (one: the last), so a new game doesn't overwrite it for good. */

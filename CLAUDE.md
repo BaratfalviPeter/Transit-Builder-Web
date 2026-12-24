@@ -347,7 +347,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   mínuszba vihetik az egyenleget; akkor a `spend` nem enged építeni / vásárolni. UI:
   `FinancePanel.tsx` (P). Teszt: scratchpad `market.ts` (MONTH sorok).
 - MENTÉS (`save.ts` + `useSave.ts` `SaveProvider`, UI: `GamePanel.tsx`, M): localStorage
-  (`SAVE_KEY`, `SAVE_VERSION` — formátumváltásnál emeld, a régi mentés akkor figyelmen kívül marad).
+  (`SAVE_KEY`, `SAVE_VERSION` — formátumváltásnál emeld, `MIGRATIONS` lépéssel).
   Mentődik: a térkép mindennel (cleared Set / controls Map tömbként), a járatok, a `GameState`
   (`exportState`/`importState`), a város (`CityDevelopment.exportState`), a megállók készlete
   (`ProductionSim.exportState`). NEM mentődik: a járművek helyzete — betöltéskor
@@ -586,8 +586,21 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
     Maximum (FPS-korlát, pixelarány, árnyéktérkép). A Dev fül tetején választható,
     localStorage-ban tárolódik.
 
+## Tesztek a repóban (2026-12)
+- `npm test` (Vitest, `tests/`, ~20 mp): `roads` (tervező + véletlen építés / bontás valódi térképen, autópálya, kamionforgalom), `trains`, `depot`
+  (korlátok, teli raktár), `refinery`, `industry` (termelés, város, pénz), `save`. Segédek: `tests/helpers/world.ts` (sík próbapálya, `road` / `rail` /
+  `stop` / `line`), `watch.ts` (`World.run`: futtat és figyel → `report`: ütközés, ugrás, hiba, fizetés, várakozás), `hub.ts` (raktár 5 iparral).
+  ÚJ SZABÁLYHOZ / JAVÍTOTT HIBÁHOZ IDE ÍRJ TESZTET, ne a scratchpadba; és győződj meg róla, hogy a hiba visszarontva tényleg elbukik.
+  A leírásokban említett „scratchpad” tesztek ideiglenesek voltak, a fontosakat ezek váltják.
+- `npm run smoke` (build után): a kész játék böngészőben: új játék + mentett játék, telik az idő, panelek, konzolhiba. Képek: `renders/smoke/`.
+- GitHub: `.github/workflows/checks.yml` (típus, teszt, build, smoke) minden PR-en és a kiadás előtt (`deploy-pages.yml` `needs: checks`).
+- MENTÉS FORMÁTUMA: `migrate` + `MIGRATIONS` (`save.ts`): `SAVE_VERSION` emelésekor lépés kell ide + minta a `tests/fixtures`-be (a régi minták
+  maradnak). Be nem tölthető mentésről mindig másolat készül (`:broken`).
+- `transport.ts` `starved`: ha a gyár / finomító alapanyag nélkül maradt, amit épp ez a járat hozna, a „csak tele induljon” nem vár tovább (a tesztek
+  találták: teli raktár után örök holtpont volt).
+
 ## Tesztelés a felhős gépen
-- `npm run typecheck` (= `npx tsc --noEmit -p tsconfig.app.json`) és `npm run build` (a `-p .` / sima `tsc --noEmit` NEM ellenőriz semmit: a gyökér tsconfig csak hivatkozás)
+- `npm run typecheck` (a játék + a tesztek: `tsconfig.app.json`, `tsconfig.test.json`) és `npm run build` (a `-p .` / sima `tsc --noEmit` NEM ellenőriz semmit: a gyökér tsconfig csak hivatkozás)
 - Dev szerver: `npx vite --port 5173` a háttérben. Leállítás: `pkill -f "[v]ite --port 5173"`
   (a szögletes zárójel kell, különben a saját shellt is kilövi).
 - Headless böngésző: Playwright (`require('playwright')`), indítás ezzel:
@@ -705,6 +718,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
+  játsszon vele) → 2) értesítések („leállt a gyár, nincs deszka”), járművek kihasználtsága, zöld–piros forgalmi nézet → 3) szerződések („vigyél 200
+  deszkát 3 hónap alatt”) → 4) csak ezután új árulánc (élelmiszer). A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
 - ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
   körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).

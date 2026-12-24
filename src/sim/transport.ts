@@ -2312,7 +2312,7 @@ export class TransportSim {
       }
       // Full load: top up until full (while a later stop takes the oil) —
       // unless a truck with oil for the refinery can't get in.
-      if (!this.makesRoom(t, here) && this.oilWaits(t, TRUCK_CAPACITY, line, here, byId, map)) {
+      if (!this.makesRoom(t, here) && this.oilWaits(t, TRUCK_CAPACITY, line, here, byId, map, prod)) {
         this.serveStop(t, TRUCK_CAPACITY, line, here, byId, map, prod, earn);
         t.timer = 1;
         this.updatePose(t, poses);
@@ -2344,9 +2344,27 @@ export class TransportSim {
     this.updatePose(t, poses);
   }
 
+  /**
+   * A factory / refinery with nothing left to work with, its input being this
+   * line's to bring, and none of the line's vehicles bringing any: waiting here
+   * for a full load of its product would last for ever.
+   */
+  private starved(line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap, prod: ProductionSim): boolean {
+    const input = isRefinery(here) ? lotAccepts(here)[0] : FIXED_PRODUCTION[map.cells[here.anchor[0]][here.anchor[1]]]?.turns?.from;
+    if (!input || line.skip?.includes(input)) return false;
+    const brings = line.stops.some((id) => {
+      const s = byId.get(id);
+      return !!s && id !== here.id && (isDepot(s) || stopMakes(map, s) === input);
+    });
+    if (!brings) return false;
+    for (const s of byId.values())
+      if (s.anchor[0] === here.anchor[0] && s.anchor[1] === here.anchor[1] && (prod.inboundStock(s.id)[input] ?? 0) >= 1) return false;
+    return ![...this.trucks, ...this.trains].some((q) => q.lineId === line.id && (q.cargo[input] ?? 0) > 0);
+  }
+
   /** Full load at an oil depot / refinery: not full yet (up to `cap`), and a later stop takes its product. */
-  private oilWaits(t: Pick<Truck, 'cargo'>, cap: number, line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap): boolean {
-    if (!line.fullLoad) return false;
+  private oilWaits(t: Pick<Truck, 'cargo'>, cap: number, line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap, prod: ProductionSim): boolean {
+    if (!line.fullLoad || this.starved(line, here, byId, map, prod)) return false;
     let load = 0;
     for (const n of Object.values(t.cargo)) load += n ?? 0;
     if (load >= cap) return false;
@@ -2426,7 +2444,7 @@ export class TransportSim {
       const st = byId.get(id);
       if (st && (isDepot(st) ? prod.depotRoom(st.id, makes, depotLimit(st, makes)) > 0 : stopTakesIn(st) && stopAccepts(map, st).includes(makes))) later = true;
     }
-    if (!later) return false;
+    if (!later || this.starved(line, here, byId, map, prod)) return false;
     this.serveStop(t, cap, line, here, byId, map, prod, earn);
     const [hx, hz] = stopCenter(here);
     const o = t.origin[makes];
@@ -2798,7 +2816,7 @@ export class TransportSim {
     if (oil) {
       const cap = (k + 1) * WAGON_CAPACITY;
       this.serveStop(t, cap, line, here, byId, map, prod, earn);
-      if (!this.trackNeeded(t, here) && this.oilWaits(t, cap, line, here, byId, map)) return 'load';
+      if (!this.trackNeeded(t, here) && this.oilWaits(t, cap, line, here, byId, map, prod)) return 'load';
     }
     // (Only where it loads: just unloading, it's done at once.)
     const creep = oil && k < t.wagons - 1 && this.lotGives(line, here, byId, map);

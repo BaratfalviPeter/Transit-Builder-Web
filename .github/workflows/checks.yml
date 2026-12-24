@@ -1,0 +1,51 @@
+name: Ellenőrzés
+
+# Típusellenőrzés, tesztek, build és böngészős próba: minden PR-en, és
+# kiadás előtt is (a deploy-pages.yml hívja).
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Típusellenőrzés
+        run: npm run typecheck
+
+      - name: Tesztek
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Böngésző telepítése
+        run: npx playwright install --with-deps chromium
+
+      - name: Böngészős próba
+        run: npm run smoke
+
+      - name: Képernyőképek
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kepernyokepek
+          path: renders/smoke
+          if-no-files-found: ignore
+          retention-days: 7

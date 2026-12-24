@@ -217,7 +217,10 @@ function Scene({ stage, mine, look, pins, keys, building, onPlace, onDepth }: Sc
 // ---------------------------------------------------------------- the view
 
 /** The lane nearest to a row. */
-const laneBy = (mine: MineSim, row: number) => mine.lanes().reduce((a, r) => (Math.abs(r - row) < Math.abs(a - row) ? r : a));
+const laneBy = (mine: MineSim, row: number) => {
+  const lanes = mine.lanes();
+  return lanes.reduce((a, r) => (Math.abs(r - row) < Math.abs(a - row) ? r : a), lanes[0]);
+};
 
 function Inside({ anchor }: { anchor: readonly [number, number] }) {
   const store = useInteriorStore();

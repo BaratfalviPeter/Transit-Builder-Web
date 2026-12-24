@@ -17,6 +17,8 @@ export * from './stations';
 export * from './interior';
 export * from './factory';
 export * from './mine';
+// (The rest of it is only for the mill's own view and the tests.)
+export { MillSim, WOOD_SOON, type MillReport, type MillSave, type MillEvent } from './mill';
 export * from './production';
 export * from './InteriorStore';
 export * from './useInterior';

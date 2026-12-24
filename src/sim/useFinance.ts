@@ -1,6 +1,6 @@
 /**
  * FinanceDriver — closes the books at the end of every game month: charges
- * the infrastructure upkeep and the vehicles' running costs (economy.ts), the miners' wages (mine.ts) and
+ * the infrastructure upkeep and the vehicles' running costs (economy.ts), the wages in the mines and lumber mills (mine.ts, mill.ts) and
  * the loan interest into GameState (`closeMonth`); the industries' levels
  * (ProductionSim) and the lines' monthly figures (TransportSim) roll over too.
  */

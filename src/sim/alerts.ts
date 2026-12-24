@@ -17,6 +17,7 @@ import { ACCEPTS, INDUSTRY_ICON, INDUSTRY_NAME, ITEMS } from './interior';
 import { isRefinery } from './oilDepot';
 import { LINE_STEPS, PLANKS_PER_LOAD } from './factory';
 import { SOON, VERY_SOON } from './mine';
+import { WOOD_SOON } from './mill';
 import { FIXED_PRODUCTION, STATION_CAPACITY, type ProductionSim } from './production';
 import { stopGivesOut, stopTakesIn, type Station } from './stations';
 import { CellType, cityBounds, type TerrainMap } from './terrain';
@@ -130,6 +131,16 @@ export function findProblems({ map, transport, production, city, history }: Aler
       else if (r.digging < 1) tell('empty', 'A bányában elfogyott a fejthető szén', r.left > 1 ? `${inside}: áss járatot egy másik telephez. A megvett gépek ingyen lerakhatók.` : `${inside}: vedd meg a következő területet.`, 'bad', 2);
       else if (r.months !== null && r.months < VERY_SOON && !r.coming) tell('soon2', `A bánya szene kb. ${Math.max(1, Math.round(r.months))} hónap múlva elfogy`, 'Kezdd el kiásni a következő telepet.', 'bad', 1);
       else if (r.months !== null && r.months < SOON && !r.coming) tell('soon6', `A bánya szene kb. ${Math.round(r.months)} hónapra elég`, 'Nézz új telep után, vagy vedd meg a következő területet.', 'warn', 1);
+    }
+    if (type === CellType.LumberMill) {
+      const r = production.mill(map, [ax, az]).report();
+      const tell = (k: string, text: string, hint: string, tone: Problem['tone'], after: number) => out.push({ ...base, key: `mill ${k} ${key}`, text, hint, tone, after });
+      const inside = 'Kijelölés → fatelep → Belépés a fatelepre';
+      if (r.step < 3) tell('setup', 'A fatelep még nem termel', `${inside}: favágó, ló, fűrészsor, ültető.`, 'bad', 3);
+      else if (r.step < 4) tell('plant', 'A fatelepen senki nem ültet új fát', `${inside}: vegyél fel ültetőt, különben elfogy az erdő.`, 'warn', 10);
+      else if (r.fallen) tell('storm', `Vihar a fatelepen: ${r.fallen} kidőlt fa hever az erdőben`, 'A favágók összeszedik. Több favágóval nem korhadnak el.', 'warn', 5);
+      else if (r.state === 'dry') tell('dry', 'A fatelepen nincs vágható fa', r.next !== null ? `A következő kb. ${Math.max(1, Math.round(r.next))} hónap múlva érik be. Vegyél még egy parcellát.` : 'Vegyél még egy parcellát, vagy állíts be korábbi vágást.', 'bad', 5);
+      else if (r.short !== null && r.short < WOOD_SOON) tell('short', `A fatelep többet vág, mint amennyi nő: kb. ${Math.max(1, Math.round(r.short))} hónap múlva elfogy az érett fa`, 'Vegyél új parcellát, vagy több ültetőt.', 'warn', 8);
     }
     const outs = stops.filter(stopGivesOut);
     const st = production.industry([ax, az]);

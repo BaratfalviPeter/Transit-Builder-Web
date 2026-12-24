@@ -56,9 +56,12 @@ export class World {
   private step = 0;
   private last = new Map<string, Pt>();
 
-  /** (Its factories have a line inside, so that there are goods to carry.) */
+  /** (Its factories and mills are set up inside, so that there is something to carry.) */
   constructor(readonly store: TerrainStore) {
-    store.getMap().cells.forEach((r, x) => r.forEach((c, z) => c === CellType.Factory && this.prod.floor([x, z]).settle(32)));
+    store.getMap().cells.forEach((r, x) => r.forEach((c, z) => {
+      if (c === CellType.Factory) this.prod.floor([x, z]).settle(32);
+      if (c === CellType.LumberMill) this.prod.mill(store.getMap(), [x, z]).settle(18, true);
+    }));
   }
 
   /** Everything the industries' stops and the vehicles hold of `item`. */

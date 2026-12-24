@@ -29,12 +29,13 @@ A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egysz
 
 A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemutató ablak és feladatlista segít (a Súgóból, H, újra előhozható).
 
-1. **Rakodó** (4) egy fatelep és egy gyár oldalára, köztük **út** (1). A rakodó mindkét végéhez kell út.
-2. **Járat** (J): kattints sorban a két megállóra, és vegyél rá kamiont.
-3. **Gyár:** kijelölés → „Belépés a gyárba”, és rakd össze a gyártósort (lépésről lépésre segít): enélkül nem termel.
-4. Újabb rakodó a gyár másik oldalára és a városhoz, és egy járat, ami az árut a városba viszi.
-5. **Bánya:** kijelölés → „Belépés a bányába”, építsd ki, majd vidd a szenet az erőműbe. Ettől lesz áram.
-6. Figyeld a pénzt (P) és a jelzéseket (🔔), és bővíts, ahol sok áru vár.
+1. **Fatelep:** kijelölés (V) → kattints rá → „Belépés a fatelepre”, és indítsd be (favágó, ló, gépek, ültető): enélkül nem ad deszkát.
+2. **Rakodó** (4) a fatelep és egy gyár oldalára, köztük **út** (1). A rakodó mindkét végéhez kell út.
+3. **Járat** (J): kattints sorban a két megállóra, és vegyél rá kamiont.
+4. **Gyár:** kijelölés → „Belépés a gyárba”, és rakd össze a gyártósort (lépésről lépésre segít): enélkül nem termel.
+5. Újabb rakodó a gyár másik oldalára és a városhoz, és egy járat, ami az árut a városba viszi.
+6. **Bánya:** kijelölés → „Belépés a bányába”, építsd ki, majd vidd a szenet az erőműbe. Ettől lesz áram.
+7. Figyeld a pénzt (P) és a jelzéseket (🔔), és bővíts, ahol sok áru vár.
 
 ## Mi van a játékban?
 
@@ -48,7 +49,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 | Olajfúró | olaj, csővezetéken | Olajdepó → Finomító |
 | Finomító | benzin (olajból) | Város (gyorsabban nő tőle) |
 
-- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát és a gyárat előbb belül is ki kell építeni.
+- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát, a fatelepet és a gyárat előbb belül is ki kell építeni.
 - Egy térképen több is van a legtöbb iparból; a helyüket a térkép adja, te a szállítást építed.
 - **Szintek (1–5):** ha elviszed, amit termel, fejlődik; ha nem, visszaesik.
 - Szállításkor a **mennyiség, a távolság és a menetidő** számít: a lassú út kevesebbet ér.
@@ -62,6 +63,15 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - **Víz és kockázat:** mélyebben több szivattyú kell. Az ismeretlen üregben (❓) kristály, őslény, víz vagy semmi lehet; a próbafúrás megmondja az esélyeket. Vízbetöréskor áll a munka, amíg ki nem szivattyúzzák.
 - Távoli járatba szellőző kell. A bányászok havi bért kapnak, a gépek is havonta kerülnek pénzbe; a pihenő 10%-kal gyorsítja a munkát. Szinttel nyílik a mozdony (3), a fejtőgép (4) és a tapasztalt csapat (5).
 - Kész berendezés nincs, minden bányát neked kell kiépítened. Csak régi mentésben kapnak ilyet a már használt bányák.
+
+### A fatelep belseje
+
+- Kijelölés → fatelepre kattintva **„Belépés a fatelepre”**. Üresen indul, két parcellával: **favágó → ló → fűrészsor (rönkkiemelő, háncsoló, szeletelő, kötegelő) → ültető**. Kész telep nincs, a kártya lépésenként segít.
+- **Az erdő visszanő, de idő kell hozzá:** csemete → fiatal → érett → öreg. Aki többet vág, mint amennyi nő, annak elfogy a fája; a kártya kiírja, hány hónap múlva, és a 🔔 is szól.
+- Parcellánként beállítható, **mit ültessenek** (fenyő; nyár: gyors, vízpartra; tölgy: lassú, sokat ér), **mikor vágják ki**, és legyen-e ritkítás. Bármikor „Vágd ki most” vagy „Pihenjen”.
+- **20 parcella** vehető egymás mellett, az út magától épül hozzájuk. A vízparti rönk ingyen leúszik a folyón, a távoliakhoz faszállító autó kell, a túlpartra fahíd. Van öreg tölgyes és egy óriásfa is: kivágod a pénzért, vagy hagyod, hogy magot szórjon.
+- Ritkán **vihar** dönt ki fákat: szedd össze őket, mielőtt elkorhadnak.
+- A gépek a telep szintjével nőhetnek; 3. szinttől nagy csarnok, 5.-től gyakorlott csapat. Régi mentésben a már használt fatelepek működő telepet kapnak.
 
 ### A gyár belseje
 
@@ -132,9 +142,9 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 | Szóköz / T | szünet / gyorsítás |
 | J / P / I / K / M / H | járatok / pénzügyek / szerződések / statisztika / játék / súgó |
 
-**Bent a bányában és a gyárban** a szünet, a gyorsítás, a WASD, a görgő és az Esc (mégse, majd vissza a térképre) ugyanúgy működik, a többi billentyű mást jelent:
+**Bent a bányában, a fatelepen és a gyárban** a szünet, a gyorsítás, a WASD, a görgő és az Esc (mégse, majd vissza a térképre) ugyanúgy működik, a többi billentyű mást jelent:
 
-| Billentyű | Bánya | Gyár |
+| Billentyű | Bánya, fatelep | Gyár |
 |---|---|---|
 | számok | az alsó eszköztár gombjai sorban | az alsó eszköztár gombjai sorban |
 | V | kijelölés | kijelölés |
@@ -156,6 +166,7 @@ src/
   audio/     hangok és zene, mind kódból készül
   factory/   a gyár belseje: 3D-s csarnok, gépek, építés
   mine/      a bánya belseje: a föld metszete, járatok, gépek, kiépítés
+  mill/      a fatelep belseje: ültetett erdő, folyó, fűrészcsarnok
   dev/       fejlesztői eszközök: modellnéző, modellszerkesztő, teljesítménymérő
 tests/       a szimuláció tesztjei
 scripts/     modellek renderelése, böngészős próba, automata játékos
@@ -165,7 +176,7 @@ dev/         Vite-bővítmény a modellszerkesztőhöz
 .claude/     modellkészítő parancs és ágensek (Claude Code)
 ```
 
-- `sim/mine.ts` és `sim/factory.ts`: a bánya és a gyár belsejének szabályai; a `src/mine/` és `src/factory/` csak kirajzolja és kezeli őket.
+- `sim/mine.ts`, `sim/mill.ts` és `sim/factory.ts`: a bánya, a fatelep és a gyár belsejének szabályai; a `src/mine/`, `src/mill/` és `src/factory/` csak kirajzolja és kezeli őket.
 - `sim/transport.ts`: a kamionok és vonatok mozgása; a legnagyobb és legkényesebb fájl.
 - Az állapotot megfigyelhető tárolók tartják (`TerrainStore`, `GameState`, `TransportSim`…), a React `useSyncExternalStore`-ral olvassa őket.
 - A járművek nem React-frissítéssel, hanem képkockánként (`useFrame`) mozognak.
@@ -181,7 +192,7 @@ eszközeivel, percekig futtatja rajtuk a szimulációt, és azt nézi, hogy:
 - eljut-e az áru a céljáig, nem ragad-e be a forgalom;
 - betartja-e a raktár a korlátokat, és nem tűnik-e el semmi;
 - járható-e minden, amit az úttervező megépített;
-- azt adja-e a bánya és a gyár, amit bent kiépítettek, és elfogynak-e a telepek;
+- azt adja-e a bánya, a fatelep és a gyár, amit bent kiépítettek, elfogynak-e a telepek, visszanő-e az erdő;
 - jól szólnak-e a jelzések, számolnak-e a szerződések;
 - mentés és visszatöltés után ugyanaz-e a játék.
 

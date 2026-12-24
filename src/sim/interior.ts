@@ -16,7 +16,7 @@ export const ITEMS: Record<Item, { label: string; icon: string; color: string; v
   ore: { label: 'Szén', icon: '🪨', color: '#3b3b3f', value: 13 },
   crushed: { label: 'Zúzott érc', icon: '🧱', color: '#9cc2de', value: 16 },
   log: { label: 'Rönk', icon: '🪵', color: '#7a5233', value: 8 },
-  plank: { label: 'Deszka', icon: '🟫', color: '#d6a868', value: 14 },
+  plank: { label: 'Deszka', icon: '🟫', color: '#d6a868', value: 17 },
   oil: { label: 'Olaj', icon: '🛢️', color: '#24262c', value: 20 },
   goods: { label: 'Áru', icon: '📦', color: '#e0782f', value: 30 },
   // Refined from oil at a refinery (refinery.ts); the city buys it.

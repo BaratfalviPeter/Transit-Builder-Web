@@ -87,9 +87,12 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
   // (A mine gives what is built in it.)
   const mine = type === CellType.Mine ? prod.mine(map, anchor) : null;
   const below = mine?.report();
+  // (And so does a lumber mill.)
+  const mill = type === CellType.LumberMill ? prod.mill(map, anchor) : null;
+  const wood = mill?.report();
   // (A factory: what its line makes.)
   const line = type === CellType.Factory ? prod.floor(anchor).report(0) : null;
-  const perMonth = line ? Math.round(line.goodsOut) : below ? Math.round(below.out) : fixed ? Math.round(fixed.rate * LEVEL_RATE[st.level - 1] * 30) : 0;
+  const perMonth = line ? Math.round(line.goodsOut) : below ? Math.round(below.out) : wood ? Math.round(wood.out) : fixed ? Math.round(fixed.rate * LEVEL_RATE[st.level - 1] * 30) : 0;
 
   const setRole = (s: Station, role: StopRole) => terrain.setStopRole(s.id, { role });
   const setShare = (s: Station, share: number) => terrain.setStopRole(s.id, { share });
@@ -147,6 +150,21 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
               : below.months !== null
                 ? `a fejtett telepek még kb. ${Math.max(1, Math.round(below.months))} hónapig tartanak`
                 : 'most nem jön fel szén: nézz le, mi hiányzik'}
+          </span>
+        </button>
+      )}
+
+      {wood && (
+        <button type="button" className="ind__enter" onClick={() => interiors.open(anchor)}>
+          <b>🌲 Belépés a fatelepre</b>
+          <span>
+            {wood.state === 'setup'
+              ? 'még üres: enélkül nem ad deszkát — pár perc alatt beindíthatod'
+              : wood.state === 'dry'
+                ? 'elfogyott a vágható fa: nézz be, mi hiányzik'
+                : wood.short !== null && wood.short < 12
+                  ? `többet vágsz, mint amennyi nő: kb. ${Math.max(1, Math.round(wood.short))} hónapra elég a fa`
+                  : `havonta kb. ${perMonth} deszkát ad`}
           </span>
         </button>
       )}

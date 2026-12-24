@@ -12,13 +12,15 @@ const run = (prod: ProductionSim, store: TerrainStore, seconds: number) => {
 describe('termelés', () => {
   const world = (type: CellType) => {
     const store = flatWorld(60, [{ at: [20, 20], type }]);
-    return { store, prod: new ProductionSim(), s: stop(store, [20, 20], 'S', 'truck') };
+    const prod = new ProductionSim();
+    if (type === CellType.LumberMill) prod.mill(store.getMap(), [20, 20]).settle(15, true);
+    return { store, prod, s: stop(store, [20, 20], 'S', 'truck') };
   };
 
-  it('a fatelep termel, de teli megállónál megáll (100)', () => {
+  it('a kiépített fatelep termel, de teli megállónál megáll (100)', () => {
     const { store, prod, s } = world(CellType.LumberMill);
     run(prod, store, 20);
-    expect(prod.stationStock(s.id).plank).toBeCloseTo(10, -0.5);
+    expect(prod.stationStock(s.id).plank).toBeCloseTo(12, -0.5);
     run(prod, store, 400);
     expect(prod.stationTotal(s.id)).toBe(100);
   });

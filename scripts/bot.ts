@@ -93,8 +93,9 @@ function play(seed: number, DAYS: number, start: number): string {
   connect(stop(mines[0], plant), p1, 'bánya → erőmű');
   /** Inside a mine: the easiest seam first, more with its level, new ground when the coal runs low. */
   let mineSpent = 0;
-  prod.onMine = (e) => {
-    game.earn(e.money);
+  prod.onInside = (e) => {
+    if (e.money) game.earn(e.money);
+    if ('quiet' in e && e.quiet) return;
     log(e.icon, e.text);
   };
   const mineAt = (at: P) => {
@@ -130,10 +131,28 @@ function play(seed: number, DAYS: number, start: number): string {
   };
   lineAt(factories[0]);
 
+  /** Inside a lumber mill: people, machines and land for its level (more when the wood runs short). */
+  let millSpent = 0, expansions = 0;
+  const millAt = (at: P) => {
+    const m = prod.mill(terrain.getMap(), at), level = prod.industry(at).level, r = m.report();
+    const want = [14, 16, 24, 34, 45][level - 1];
+    if (r.step === 4 && Math.min(r.cut, r.haul, r.line, r.grow) >= want * 0.95) return;
+    const cost = m.settlePrice(want, level);
+    // (A bigger one only when what it makes is taken away, and money is left for the trucks.)
+    if (cost > game.getMoney() - (r.step === 4 ? 2500 : 0) || lines.some((l) => String(l.from.anchor) === String(at) && prod.stationTotal(l.from.id) > 90)) return;
+    if (cost) game.spend(cost);
+    millSpent += cost;
+    m.settle(want);
+    if (cost) log('fatelep kiépítve', cost, 'bér / hó', m.wages(), 'parcella', m.owned.length);
+  };
+  const millsUsed = () => [...used].map((k) => k.split(',').map(Number) as P);
+  millsUsed().forEach(millAt);
+
   const m2 = mill(mid);
   if (m2) connect(stop(m2, mid), cityStop(m2) ?? sCity, '2. fatelep → város');
+  millsUsed().forEach(millAt);
 
-  let expansions = 0, lastExp = 0, mine2 = false;
+  let lastExp = 0, mine2 = false;
   const expand = () => {
     const m = expansions === 0 ? mill(factories[0]) : null;
     if (m) connect(stop(m, factories[0]), f1, '3. fatelep → gyár');
@@ -225,6 +244,7 @@ function play(seed: number, DAYS: number, start: number): string {
       mineAt(mines[1]);
     }
     for (const { anchor } of prod.mineList()) mineAt(anchor);
+    millsUsed().forEach(millAt);
     lineAt(factories[0]);
     if (expansions > 1) lineAt(factories[1]);
     if ((c.growth === 'stalled' || c.population > 2500) && day - lastExp > 120 && game.getMoney() > 12000) expand();
@@ -237,7 +257,7 @@ function play(seed: number, DAYS: number, start: number): string {
     }
   }
   const s = board.getSnapshot();
-  return `${seed}. térkép: ${S.GOAL_POPULATION} lakos a(z) ${reached}. napon · a végén ${city.getSnapshot().population} lakos, $${Math.round(game.getMoney())}, legkevesebb $${Math.round(low)}, ${game.getSnapshot().bankrupt ? `CSŐD a(z) ${day}. napon` : 'nincs csőd'}${jam >= 0 ? `, BEDUGULVA a(z) ${jam}. naptól` : ''} · szerződés ${s.filled} kész / ${s.failed} lejárt, $${bonus} · bányák $${mineSpent} · gyártósor $${lineSpent} · jelzés ${[...told.values()].reduce((a, b) => a + b, 0)}`;
+  return `${seed}. térkép: ${S.GOAL_POPULATION} lakos a(z) ${reached}. napon · a végén ${city.getSnapshot().population} lakos, $${Math.round(game.getMoney())}, legkevesebb $${Math.round(low)}, ${game.getSnapshot().bankrupt ? `CSŐD a(z) ${day}. napon` : 'nincs csőd'}${jam >= 0 ? `, BEDUGULVA a(z) ${jam}. naptól` : ''} · szerződés ${s.filled} kész / ${s.failed} lejárt, $${bonus} · bányák $${mineSpent} · fatelepek $${millSpent} · gyártósor $${lineSpent} · jelzés ${[...told.values()].reduce((a, b) => a + b, 0)}`;
 }
 
 for (const s of seeds.split(',')) console.log(play(Number(s), Number(days), Number(money)));

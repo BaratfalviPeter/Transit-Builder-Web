@@ -12,7 +12,8 @@
 import { slipOf, type InterchangePlan } from './interchange';
 import { rampProblem, type HighwayPlan } from './highway';
 import type { RoadKind } from './roads';
-import { DEPOT_SIZE, depotCells, depotProblem, depotTracks, type DepotRot } from './depot';
+import { DEPOT_CAPACITY, DEPOT_SIZE, depotCells, depotProblem, depotTracks, isDepot, type DepotRot } from './depot';
+import type { Item } from './interior';
 import { MAX_REFINERY_UNITS, OIL_START_BAYS, OIL_START_TRACKS, isOilLot, oilCells, oilDepotProblem, oilGrown, oilStub, oilTrackColumn, oilTracks, oilUpgradeProblem } from './oilDepot';
 import { diagCells, roundAt } from './roadDiag';
 import { armCell, roundCells, roundProblem } from './rounds';
@@ -416,6 +417,18 @@ export class TerrainStore {
     const list = this.map.stations ?? [];
     if (!list.some((s) => s.id === id)) return;
     this.commit({ stations: list.map((s) => (s.id === id ? { ...s, ...patch } : s)) }, false);
+    this.emit();
+  }
+
+  /** The most of one kind a depot takes (DEPOT_CAPACITY or more: no limit of its own). */
+  setDepotLimit(id: number, item: Item, n: number): void {
+    const list = this.map.stations ?? [];
+    const st = list.find((s) => s.id === id);
+    if (!st || !isDepot(st)) return;
+    const limits = { ...st.limits };
+    if (n >= DEPOT_CAPACITY) delete limits[item];
+    else limits[item] = Math.max(0, n);
+    this.commit({ stations: list.map((s) => (s.id === id ? { ...s, limits } : s)) }, false);
     this.emit();
   }
 

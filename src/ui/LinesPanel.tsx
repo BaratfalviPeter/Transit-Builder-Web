@@ -17,12 +17,17 @@ import {
   useTerrainMap,
   useTransport,
   useTransportSnapshot,
+  type Item,
   type Line,
   type LineKind,
   WAGON_CAPACITY,
   WAGON_PRICE,
   MIN_PAY_FACTOR,
   type LineFigures,
+  isDepot,
+  ITEMS,
+  lineItems,
+  useProductionVersion,
 } from '../sim';
 import './linesPanel.css';
 
@@ -46,6 +51,7 @@ export function LinesPanel() {
     return { ...fig, last };
   };
   const map = useTerrainMap();
+  useProductionVersion(); // (the vehicles' "no room" marks)
 
   const stopName = (id: number) => {
     const st = map.stations?.find((s) => s.id === id);
@@ -158,6 +164,22 @@ export function LinesPanel() {
               </span>
             )}
           </div>
+          {sim.fullMarks(l.id).map((m) => {
+            const depot = map.stations?.some((s) => s.id === m.stop && isDepot(s));
+            return (
+              <div
+                key={`${m.stop} ${m.item}`}
+                className="lines__full"
+                title={
+                  depot
+                    ? 'A jármű nem áll meg, továbbmegy. Vigyen el több árut onnan egy járat, vagy a raktárra kattintva állítsd be, miből mennyi legyen.'
+                    : 'A jármű nem áll meg, továbbmegy a maradékkal. Ide több érkezik, mint amennyit fel tud dolgozni.'
+                }
+              >
+                ❗ Nincs hely: {ITEMS[m.item].icon} {ITEMS[m.item].label} — {stopName(m.stop)}
+              </div>
+            );
+          })}
           <div className="lines__route">{l.stops.map(stopName).join(' → ')} ↺</div>
           <LineStatsRow
             fig={figuresOf(l.id)}
@@ -186,6 +208,7 @@ export function LinesPanel() {
             <input type="checkbox" checked={!!l.fullLoad} onChange={(e) => sim.setFullLoad(l.id, e.target.checked)} />
             ⏳ Csak tele induljon
           </label>
+          <LineCargo line={l} items={lineItems(map, l)} onSet={(item, on) => sim.setCarries(l.id, item, on)} />
           {l.kind === 'rail' && (
             <div className="lines__row" title="Vonathossz: kocsik száma vonatonként (a vonatok a következő megállójukban veszik fel / adják le)">
               <span>
@@ -212,6 +235,24 @@ export function LinesPanel() {
         {Math.round(MIN_PAY_FACTOR * 100)}%). Az ipar nő, ha elviszed, amit termel, és visszaesik, ha nem. A vonat drága (mozdony + kocsik), de sokat visz (kocsinként {WAGON_CAPACITY} egység) és gyors; a hossza
         járatonként állítható ({MIN_WAGONS}–{MAX_WAGONS} kocsi). A peronnál hosszabb vonat hátul kilóg.
       </div>
+    </div>
+  );
+}
+
+/** Which kinds of cargo the line's vehicles load (nothing to choose with only one). */
+function LineCargo({ line, items, onSet }: { line: Line; items: Item[]; onSet: (item: Item, on: boolean) => void }) {
+  if (items.length < 2 && !line.skip?.length) return null;
+  return (
+    <div className="lines__cargo" title="Amit kikapcsolsz, azt ez a járat nem rakja fel (oda és vissza sem)">
+      <span>Viszi:</span>
+      {items.map((i) => {
+        const on = !line.skip?.includes(i);
+        return (
+          <button key={i} type="button" aria-pressed={on} className={on ? 'is-on' : ''} onClick={() => onSet(i, !on)}>
+            {ITEMS[i].icon} {ITEMS[i].label}
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -269,9 +269,7 @@ export class ProductionSim {
   /** Leave `n` of `item` at a stop for its industry; returns how many fit. */
   deliver(id: number, item: Item, n: number): number {
     const s = this.inbound.get(id) ?? {};
-    let total = 0;
-    for (const v of Object.values(s)) total += v ?? 0;
-    const k = Math.max(0, Math.min(n, INBOUND_CAPACITY - total));
+    const k = Math.min(n, this.inboundRoom(id));
     if (k > 0) {
       s[item] = (s[item] ?? 0) + k;
       this.inbound.set(id, s);
@@ -282,10 +280,11 @@ export class ProductionSim {
   /**
    * Store cargo in a depot (all kinds share DEPOT_CAPACITY); `origin` is
    * where it came from — the stock keeps the weighted mean per kind, so it
-   * is paid for the whole way when delivered. Returns how many fit.
+   * is paid for the whole way when delivered. At most `limit` of the kind.
+   * Returns how many fit.
    */
-  store(id: number, item: Item, n: number, origin: [number, number], since = 0): number {
-    const k = Math.max(0, Math.min(n, DEPOT_CAPACITY - this.stationTotal(id)));
+  store(id: number, item: Item, n: number, origin: [number, number], since = 0, limit = DEPOT_CAPACITY): number {
+    const k = Math.min(n, this.depotRoom(id, item, limit));
     if (k <= 0) return 0;
     const s = this.stock.get(id) ?? {};
     const had = s[item] ?? 0;
@@ -300,6 +299,36 @@ export class ProductionSim {
     s[item] = had + k;
     this.stock.set(id, s);
     return k;
+  }
+
+  /** How much more of `item` a depot takes (`limit`: the most of this kind). */
+  depotRoom(id: number, item: Item, limit = DEPOT_CAPACITY): number {
+    return Math.max(0, Math.min(DEPOT_CAPACITY - this.stationTotal(id), limit - (this.stock.get(id)?.[item] ?? 0)));
+  }
+
+  /** How much more a stop's industry takes in. */
+  inboundRoom(id: number): number {
+    let total = 0;
+    for (const v of Object.values(this.inbound.get(id) ?? {})) total += v ?? 0;
+    return Math.max(0, INBOUND_CAPACITY - total);
+  }
+
+  /** Put back what a vehicle took here and nobody had room for (it counts as not taken away). */
+  giveBack(id: number, item: Item, n: number): void {
+    const s = this.stock.get(id) ?? {};
+    s[item] = (s[item] ?? 0) + n;
+    this.stock.set(id, s);
+    const key = this.stopIndustry.get(id);
+    if (key) this.taken.set(key, Math.max(0, (this.taken.get(key) ?? 0) - n));
+  }
+
+  /** Throw away a depot's stock of `item` above `keep`. */
+  discard(id: number, item: Item, keep: number): void {
+    const s = this.stock.get(id);
+    if (!s || (s[item] ?? 0) <= keep) return;
+    s[item] = keep;
+    this.version++;
+    for (const l of this.listeners) l();
   }
 
   /** Where a depot's stock of `item` came from (weighted mean), or null. */

@@ -64,9 +64,11 @@ import {
   bayPath,
   bayUsable,
   DEPOT_BAYS,
+  DEPOT_CAPACITY,
   depotCenter,
   depotEntrance,
   depotExit,
+  depotLimit,
   driveCells,
   driveDir,
   inBayZone,
@@ -130,6 +132,8 @@ export interface Line {
   readonly wagons?: number;
   /** Full load: at a stop that has cargo for it, a vehicle waits until it is full. */
   readonly fullLoad?: boolean;
+  /** Kinds of cargo its vehicles don't load. */
+  readonly skip?: readonly Item[];
 }
 
 /** Truck lines run on the roads, rail lines (trains) on the tracks. */
@@ -295,6 +299,8 @@ export interface Truck {
   origin: Partial<Record<Item, [number, number]>>;
   /** When each kind of cargo was loaded (`clock`, weighted mean; for the time pay). */
   since: Partial<Record<Item, number>>;
+  /** What it couldn't get rid of (or didn't load, going empty), and at which stop: no room there. */
+  full?: FullMark;
 }
 
 /** A truck's visit to a depot: wait → in (past the bay) → back (in) → load → out. */
@@ -386,6 +392,8 @@ export interface Train {
   cargo: Partial<Record<Item, number>>;
   origin: Partial<Record<Item, [number, number]>>;
   since: Partial<Record<Item, number>>;
+  /** What it couldn't get rid of (or didn't load, going empty), and at which stop: no room there. */
+  full?: FullMark;
   /** Its wagons (the line's choice, taken on at a stop) and its length (cells). */
   wagons: number;
   len: number;
@@ -398,6 +406,12 @@ export interface Train {
    * forward one car at a time to fill them all; unset elsewhere.
    */
   fill?: number;
+}
+
+/** A stop with no room for what a vehicle would bring it. */
+export interface FullMark {
+  stop: number;
+  item: Item;
 }
 
 /** A recent payment (shown as a floating "+$" over the stop). */
@@ -427,6 +441,26 @@ function axisOk(kind: SlopeKind, d: number): boolean {
 export function stopAccepts(map: TerrainMap, st: Station): readonly Item[] {
   if (isOilLot(st)) return lotAccepts(st);
   return ACCEPTS[map.cells[st.anchor[0]][st.anchor[1]]] ?? [];
+}
+
+/** What a stop hands out: its industry's product (an oil depot's oil, a refinery's petrol). */
+export function stopMakes(map: TerrainMap, st: Station): Item | null {
+  if (isOilLot(st)) return lotProduct(st);
+  if (isDepot(st) || !stopGivesOut(st)) return null;
+  const p = FIXED_PRODUCTION[map.cells[st.anchor[0]][st.anchor[1]]];
+  return p?.makes ?? p?.turns?.to ?? null;
+}
+
+/** The kinds of cargo a line can carry: given out at one of its stops, taken in at another. */
+export function lineItems(map: TerrainMap, line: Pick<Line, 'stops'>): Item[] {
+  const stops = line.stops.map((id) => map.stations?.find((s) => s.id === id)).filter((s): s is Station => !!s);
+  return (Object.keys(ITEMS) as Item[]).filter((item) =>
+    stops.some((a) => {
+      const depot = isDepot(a);
+      if (!depot && stopMakes(map, a) !== item) return false;
+      return stops.some((b) => b.id !== a.id && (isDepot(b) ? !depot : stopTakesIn(b) && stopAccepts(map, b).includes(item)));
+    }),
+  );
 }
 
 /** The road row of a truck stop (where trucks stop); a depot's drive. */
@@ -1015,6 +1049,25 @@ export class TransportSim {
     this.set({ lines: this.snap.lines.map((l) => (l.id === id ? { ...l, fullLoad: on } : l)) });
   }
 
+  /** Whether a line's vehicles load `item`. */
+  setCarries(id: number, item: Item, on: boolean): void {
+    this.set({
+      lines: this.snap.lines.map((l) => {
+        if (l.id !== id) return l;
+        const skip = (l.skip ?? []).filter((i) => i !== item);
+        return { ...l, skip: on ? skip : [...skip, item] };
+      }),
+    });
+  }
+
+  /** The stops a line's vehicles found full (each once). */
+  fullMarks(lineId: number): FullMark[] {
+    const out: FullMark[] = [];
+    for (const t of [...this.trucks, ...this.trains])
+      if (t.lineId === lineId && t.full && !out.some((m) => m.stop === t.full!.stop && m.item === t.full!.item)) out.push(t.full);
+    return out;
+  }
+
   setVehicles(id: number, n: number): void {
     this.set({ lines: this.snap.lines.map((l) => (l.id === id ? { ...l, vehicles: Math.max(0, n) } : l)) });
   }
@@ -1109,6 +1162,7 @@ export class TransportSim {
       t.pass = Math.max(0, t.pass - dt);
     }
     this.settleTrucks(byId, map);
+    for (const t of this.trucks) this.checkMark(t, byId, prod);
     this.zones = [];
     for (const t of this.trucks) {
       const v = t.depot;
@@ -2337,6 +2391,7 @@ export class TransportSim {
   /** Does a later stop of the line take what this oil depot / refinery gives out? */
   private lotGives(line: Line, here: Station, byId: Map<number, Station>, map: TerrainMap): boolean {
     const item = lotProduct(here);
+    if (line.skip?.includes(item)) return false;
     return line.stops.some((id) => {
       if (id === here.id) return false;
       const st = byId.get(id);
@@ -2347,11 +2402,12 @@ export class TransportSim {
   /**
    * Full load (`line.fullLoad`): serve the stop now, and say whether to wait
    * for more — not full yet, and this stop's industry makes something a later
-   * stop takes (a depot or a pure drop-off never holds it). Cargo loaded here
+   * stop takes (a depot or a pure drop-off never holds it; nor does a depot
+   * further on that is full: it would stand in the others' way). Cargo loaded here
    * counts its time from leaving (waiting to fill up doesn't cut the pay).
    */
   private waitForLoad(
-    t: Pick<Truck, 'cargo' | 'origin' | 'since'>,
+    t: Pick<Truck, 'cargo' | 'origin' | 'since' | 'full'>,
     cap: number,
     line: Line,
     here: Station,
@@ -2360,15 +2416,15 @@ export class TransportSim {
     prod: ProductionSim,
     earn: Earn,
   ): boolean {
-    if (!line.fullLoad || isDepot(here) || !stopGivesOut(here)) return false;
-    const p = FIXED_PRODUCTION[map.cells[here.anchor[0]][here.anchor[1]]];
-    const makes = p?.makes ?? p?.turns?.to;
-    if (!makes) return false;
+    // (Oil depots / refineries: oilWaits.)
+    if (!line.fullLoad || isDepot(here) || isOilLot(here) || !stopGivesOut(here)) return false;
+    const makes = stopMakes(map, here);
+    if (!makes || line.skip?.includes(makes)) return false;
     let later = false;
     for (const id of line.stops) {
       if (id === here.id) continue;
       const st = byId.get(id);
-      if (st && (isDepot(st) || (stopTakesIn(st) && stopAccepts(map, st).includes(makes)))) later = true;
+      if (st && (isDepot(st) ? prod.depotRoom(st.id, makes, depotLimit(st, makes)) > 0 : stopTakesIn(st) && stopAccepts(map, st).includes(makes))) later = true;
     }
     if (!later) return false;
     this.serveStop(t, cap, line, here, byId, map, prod, earn);
@@ -2380,9 +2436,23 @@ export class TransportSim {
     return load < cap;
   }
 
-  /** Unload what this stop takes (and get paid), then load (up to `cap`) for later stops. */
+  /** Drop a vehicle's "no room" mark once there is room for what it has (empty: for a truckload). */
+  private checkMark(t: Pick<Truck, 'cargo' | 'full'>, byId: Map<number, Station>, prod: ProductionSim): void {
+    if (!t.full) return;
+    const { stop, item } = t.full;
+    const s = byId.get(stop);
+    const room = !s ? Infinity : isDepot(s) ? prod.depotRoom(s.id, item, depotLimit(s, item)) : prod.inboundRoom(s.id);
+    if (room >= (t.cargo[item] || TRUCK_CAPACITY)) t.full = undefined;
+  }
+
+  /**
+   * Unload what this stop takes (and get paid), then load (up to `cap`) for
+   * later stops. What finds no room stays on the vehicle, which drives on (it
+   * never stands in the way); coming back to where it was loaded, with still no
+   * room for it, it is put back. A depot that is full isn't loaded for.
+   */
   private serveStop(
-    t: Pick<Truck, 'cargo' | 'origin' | 'since'>,
+    t: Pick<Truck, 'cargo' | 'origin' | 'since' | 'full'>,
     cap: number,
     line: Line,
     here: Station,
@@ -2395,15 +2465,20 @@ export class TransportSim {
     // What the line's OTHER stops take: industries their ACCEPTS, a depot
     // anything (it's a transfer point).
     const laterTakes = new Set<Item>();
-    let laterDepot = false;
+    const depots: Station[] = [];
     for (const id of line.stops) {
       if (id === here.id) continue;
       const s = byId.get(id);
       if (!s) continue;
-      if (isDepot(s)) laterDepot = true;
+      if (isDepot(s)) depots.push(s);
       else if (stopTakesIn(s)) for (const it of stopAccepts(map, s)) laterTakes.add(it);
     }
     const depot = isDepot(here);
+    const roomIn = (s: Station, item: Item) => prod.depotRoom(s.id, item, depotLimit(s, item));
+    const depotTakes = (item: Item) => depots.some((s) => roomIn(s, item) > 0);
+    // Room since at the stop that was full?
+    this.checkMark(t, byId, prod);
+    const made = stopMakes(map, here);
     // A city stop: the city takes all it accepts and pays by its demand.
     const city = !depot && map.cells[here.anchor[0]][here.anchor[1]] === CellType.CityCenter ? this.market : null;
 
@@ -2420,12 +2495,24 @@ export class TransportSim {
       const since = Math.min(this.clock, t.since[item] ?? this.clock);
       if (depot) {
         if (laterTakes.has(item)) continue;
-        const k = prod.store(here.id, item, n, origin, since);
+        const k = prod.store(here.id, item, n, origin, since, depotLimit(here, item));
         t.cargo[item] = n - k;
+        if (k < n) t.full = { stop: here.id, item };
       } else {
-        if (!takes!.includes(item)) continue;
+        if (item === made && depots.length > 0 && !laterTakes.has(item) && !depotTakes(item)) {
+          prod.giveBack(here.id, item, n);
+          t.cargo[item] = 0;
+        }
+        if (!takes!.includes(item)) {
+          if (!t.cargo[item]) {
+            delete t.origin[item];
+            delete t.since[item];
+          }
+          continue;
+        }
         const k = city ? n : prod.deliver(here.id, item, n);
         t.cargo[item] = n - k;
+        if (k < n) t.full = { stop: here.id, item };
         // Paid for the whole way from where the cargo came from (the city:
         // only what it still wants this month in full), less if it was slow.
         const units = city ? city.deliver(item, k) : k;
@@ -2448,7 +2535,8 @@ export class TransportSim {
 
     // Load what a later stop takes (any cargo when a depot comes later).
     const wanted = new Set<Item>(laterTakes);
-    if (laterDepot && !depot) for (const it of Object.keys(ITEMS) as Item[]) wanted.add(it);
+    if (!depot) for (const it of Object.keys(ITEMS) as Item[]) if (depotTakes(it)) wanted.add(it);
+    for (const it of line.skip ?? []) wanted.delete(it);
     let load = 0;
     for (const v of Object.values(t.cargo)) load += v ?? 0;
     for (const item of wanted) {
@@ -2467,6 +2555,12 @@ export class TransportSim {
       t.cargo[item] = had + k;
       load += k;
     }
+    // Going empty for a full depot: marked too — unless the player's own limit
+    // for the kind is what's reached (then that's how it should be).
+    if (load === 0 && made && !wanted.has(made) && !line.skip?.includes(made)) {
+      const s = depots.find((d) => prod.stationTotal(d.id) >= DEPOT_CAPACITY);
+      if (s) t.full = { stop: s.id, item: made };
+    } else if (load > 0 && t.full && !t.cargo[t.full.item]) t.full = undefined;
   }
 
   // ------------------------------------------------------------ trains
@@ -2484,6 +2578,7 @@ export class TransportSim {
   ): void {
     this.settleTrains(byId, map);
     for (const t of this.trains) {
+      this.checkMark(t, byId, prod);
       const line = this.snap.lines.find((l) => l.id === t.lineId);
       if (!line) continue;
       if (!t.path) {

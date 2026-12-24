@@ -15,6 +15,7 @@ import {
   INDUSTRY_MODEL_SCALE,
   CellType,
   isDepot,
+  LOCO_LEN,
   isOilLot,
   oilCells,
   stopLabel,
@@ -204,6 +205,74 @@ export function Trucks({ map, cellSize }: { map: TerrainMap; cellSize: number })
         />
       ))}
       <Payments map={map} cellSize={cellSize} />
+      <FullMarks map={map} cellSize={cellSize} />
+    </group>
+  );
+}
+
+/** A red disc with a "!" (drawn once, shared by all the marks). */
+let markMat: THREE.SpriteMaterial | null = null;
+function markMaterial(): THREE.SpriteMaterial {
+  if (markMat) return markMat;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.beginPath();
+  g.arc(32, 32, 28, 0, Math.PI * 2);
+  g.fillStyle = '#e5383b';
+  g.fill();
+  g.lineWidth = 5;
+  g.strokeStyle = '#fff';
+  g.stroke();
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.roundRect(28, 14, 8, 22, 4);
+  g.arc(32, 45, 4.6, 0, Math.PI * 2);
+  g.fill();
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  markMat = new THREE.SpriteMaterial({ map, depthTest: false, depthWrite: false, toneMapped: false });
+  return markMat;
+}
+
+/** At most this many marks at once. */
+const MARKS = 40;
+
+/** A "!" over every truck / train whose cargo finds no room (a full depot or industry). */
+function FullMarks({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
+  const sim = useTransport();
+  const half = (map.size - 1) / 2;
+  // (Larger on the network view: seen from high up.)
+  const size = (useTransportSnapshot().view ? 1.3 : 0.5) * cellSize;
+  const sprites = useRef<Array<THREE.Sprite | null>>([]);
+  useFrame(({ clock }) => {
+    let n = 0;
+    const bob = Math.sin(clock.elapsedTime * 4) * 0.05;
+    const put = (x: number, z: number, up: number) => {
+      const s = sprites.current[n++];
+      if (!s) return;
+      s.visible = true;
+      s.position.set((x - half) * cellSize, (groundAtGrid(map, x, z) + up + bob) * cellSize, (z - half) * cellSize);
+    };
+    for (const t of sim.allTrucks()) {
+      const p = t.full && n < MARKS ? sim.drawPose(t) : null;
+      if (p) put(p.x, p.z, 0.75);
+    }
+    for (const t of sim.allTrains()) {
+      if (!t.full || !t.path || n >= MARKS) continue;
+      const [x, z] = laneAt(t.path, sim.trainDrawS(t) - LOCO_LEN / 2);
+      put(x, z, 1.05);
+    }
+    for (; n < MARKS; n++) {
+      const s = sprites.current[n];
+      if (s) s.visible = false;
+    }
+  });
+  return (
+    <group>
+      {Array.from({ length: MARKS }).map((_, i) => (
+        <sprite key={i} ref={(s) => (sprites.current[i] = s)} material={markMaterial()} scale={size} visible={false} renderOrder={30} />
+      ))}
     </group>
   );
 }

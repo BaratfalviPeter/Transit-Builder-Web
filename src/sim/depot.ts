@@ -20,6 +20,7 @@
 
 import { structureAt, trenchAt } from './structures';
 import { CellType, cornerHeightAt, type TerrainMap } from './terrain';
+import type { Item } from './interior';
 import type { Station } from './stations';
 
 export const DEPOT_SIZE = 6;
@@ -29,6 +30,8 @@ export type DepotRot = 0 | 1 | 2 | 3;
 export const DEPOT_PRICE = 6000;
 /** Units a depot stores (all kinds together). */
 export const DEPOT_CAPACITY = 400;
+/** The most of `item` this depot takes (the player's own limit for the kind, else its whole room). */
+export const depotLimit = (st: Station, item: Item): number => Math.min(DEPOT_CAPACITY, st.limits?.[item] ?? DEPOT_CAPACITY);
 /** Loading bays and their centres along the lot (local lx). */
 export const DEPOT_BAYS = 5;
 export const BAY_LX: readonly number[] = Array.from({ length: DEPOT_BAYS }, (_, i) => 0.26 + i * 0.94);

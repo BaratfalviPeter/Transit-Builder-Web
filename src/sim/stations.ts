@@ -29,6 +29,7 @@ import {
   type TerrainMap,
 } from './terrain';
 import { depotAt, driveCells, isDepot, type DepotRot } from './depot';
+import type { Item } from './interior';
 import { oilDepotAt } from './oilDepot';
 
 /** Which side of the lot: N = −Z, S = +Z, W = −X, E = +X. */
@@ -61,6 +62,8 @@ export interface Station {
   readonly role?: StopRole;
   /** Its share of the industry's output among the stops that take output (0…100; missing = 50). */
   readonly share?: number;
+  /** A depot: at most this much of each kind (missing = as much as fits). */
+  readonly limits?: Partial<Record<Item, number>>;
 }
 
 /** A stop's job at its industry. */

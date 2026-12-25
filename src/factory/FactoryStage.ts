@@ -73,10 +73,14 @@ export class Swarm {
   clear(): void {
     this.n = 0;
   }
-  put(x: number, y: number, z: number, a = 0, s = 1): void {
+  /** `color`: painted over (for a white model), `tall`: stretched upwards. */
+  put(x: number, y: number, z: number, a = 0, s = 1, color?: string, tall = 1): void {
     if (this.n >= this.max || s <= 0) return;
-    m4.compose(pos.set(x, y, z), quat.setFromAxisAngle(UP, a), scl.setScalar(s));
-    for (const m of this.meshes) m.setMatrixAt(this.n, m4);
+    m4.compose(pos.set(x, y, z), quat.setFromAxisAngle(UP, a), scl.set(s, s * tall, s));
+    for (const m of this.meshes) {
+      m.setMatrixAt(this.n, m4);
+      if (color) m.setColorAt(this.n, col.set(color));
+    }
     this.n++;
   }
   done(): void {
@@ -84,6 +88,7 @@ export class Swarm {
       m.count = this.n;
       m.visible = this.n > 0;
       m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
   }
   dispose(): void {

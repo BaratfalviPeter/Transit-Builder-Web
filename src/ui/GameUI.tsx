@@ -149,7 +149,7 @@ const HINT: Record<ToolId, string> = {
   signal: 'Vasúti jelző — kattints a sínre: arra az oldalra kerül, ahol a kurzor van, és az ott (jobb kéz felől) haladó vonatoknak szól · újra kattintva megfordul · Bontás (B): leszedi · váltótól legyen 1–2 cella távolságra',
   station: 'Vasútállomás — egy ipar telkének oldalára kattints · Q: peronhossz (6 / 8 / 10 / 12 cella; a hosszú vonatnak) · a vágány mindkét végét bekötheted (pl. hurokba)',
   truckstop: 'Kamionrakodó — egy ipar telkének oldalára kattints · Q: irány · mint a raktárnál: a behajtóhoz ÉS a kihajtóhoz is köss utat (a két végén)',
-  refinery: 'Finomító — 7×6 sík terület · Q: forgatás · hátul a bejárati út (narancs mező) · kamionnal / vonattal hozz bele olajat, a benzint vidd a városba',
+  refinery: 'Finomító — 7×6 sík terület · Q: forgatás · hátul a bejárati út (narancs mező) · kamionnal / vonattal hozz bele olajat, belül rakd össze, a benzint vidd a városba',
   oildepot: 'Olajdepó — 7×6 sík terület · Q: forgatás · hátul egy kétirányú bejárati út (a narancs mező) — oda kösd az utat · csővel kösd össze az olajfúróval',
   pipe: 'Olajvezeték — húzd a fúrótól az olajdepóig (víz alatt is) · a fizetés a legközelebbi parttól számít · Bontás (B): leszedi',
   depot: 'Raktár — 6×6 sík terület · Q: forgatás · a behajtóhoz ÉS a kihajtóhoz is kell út · amit egy járat lerak, egy másik továbbviszi',

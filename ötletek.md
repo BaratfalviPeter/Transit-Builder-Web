@@ -7,10 +7,10 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 | Kész | Következik (megbeszélt sorrend) | Csak ötlet |
 |---|---|---|
-| utak, autópálya, vasút, raktár | a többi belső: város, finomító | munkások a városból |
+| utak, autópálya, vasút, raktár | a város belseje (nagy, később feloldódó rész) | munkások a városból |
 | olajlánc a finomítóig | új árulánc (élelmiszer) | sokszínű ipar, épületek anyagból |
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
-| a gyár, a bánya, a fatelep és az erőmű belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
+| a gyár, a bánya, a fatelep, az erőmű és a finomító belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
 
 ## Makro és mikro nézet
 
@@ -43,9 +43,9 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## Belső nézet — későbbi finomítások
 
-> A **gyár belseje** (`src/factory/`), a **bánya belseje** (`src/mine/`), a **fatelep belseje** (`src/mill/`) és az **erőmű belseje** (`src/plant/`) kész. Mind a négy kötelező:
+> A **gyár belseje** (`src/factory/`), a **bánya belseje** (`src/mine/`), a **fatelep belseje** (`src/mill/`), az **erőmű belseje** (`src/plant/`) és a **finomító belseje** (`src/refinery/`) kész. Mind az öt kötelező:
 > üresen indul, és csak azt adja, amit a játékos bent épített. Egyikben sincs egy gombos kész berendezés (a felhasználó kérte: tényleg össze kelljen rakni).
-> Utánuk jöhet: a város és a finomító belseje. Az olajfúró, az olajdepó és a raktár nem kap.
+> Utánuk jöhet: a város belseje. Az olajfúró, az olajdepó és a raktár nem kap.
 
 - **Minden iparnak saját, a modelljéhez illő belső tere:** ne egy általános
   rács legyen (a gyár csarnoka, a bánya metszete, a fatelep erdeje és az erőmű gépháza már ilyen).
@@ -77,6 +77,12 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 - **Magától szabályoz** (a felhasználó: percenként ránézni a nyomásra „nem lenne túl jó”): nincs időre nyomkodott gomb, nincs robbanás; a mérő csak a szűk keresztmetszetet mutatja, a jelzések ritkák és előre szólnak.
 - Télen több áram kell (gőztartály); turbina, szénszalag, hűtőtorony a szinttel nyílik. A város fizet az áramért.
 - **Később:** a kinti modell mutassa, mekkora az erőmű bent; esti hangulat; olaj / nehézolaj tüzelés; a hamu eladása.
+
+## A finomító belseje (2026-12, látványterv alapján; az első változat kész)
+
+- Képtervek: `docs/tervek/finomito/`. **Üresen indul:** kemence → lepárlótorony (emeletenként) → csapok → tartályok → keverő → kamionok; a felesleg a fáklyán ég el.
+- Magától szabályoz, a városba csak benzin megy (sima / jó / prémium). A „+1 lepárlóoszlop” gomb megszűnt.
+- **Később:** a kinti modell pontosan azt mutassa, ami bent áll (most három mérete van); melléktermékek (lásd lent); daru, ami az emeletet beemeli.
 
 ## Munkások a városból (ötlet, a felhasználó kérte, 2026-12)
 
@@ -112,6 +118,17 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
   gyáradat rendezed be belülről.
 
 ## Terv: a város belső (mikro) nézete
+
+> 2026-12: látványterv is készült, a felhasználó véleményére vár. Képek: `docs/tervek/varos/` (vonalrajzoló „papírváros” nézet, elosztóraktár, metró a föld metszetében).
+
+**Irány a felhasználó visszajelzése után (2026-12; ahol eltér a lenti régebbi leírástól, ez számít):**
+
+- **Mini Motorways-hangulat, nehezebb:** az épületek maguktól jelennek meg, szétszórtan, nem rácsban; minden utat a játékos húz hozzájuk. Amelyik nincs bekötve, nem számít a lakosságba.
+- **Később nyílik meg, nagy durranásként** (a felhasználó kérte). Javaslat, még nem döntött: 5000 lakosnál, a mostani „teszt vége” ablak helyén, mint a játék második fele; az addigi város az óváros, kész utcákkal.
+- Javaslat a nehezítésre: havonta kevés útelem + választás kettőből (híd / körforgalom / lámpa / több út); a kiszolgálatlan épület fölött gyűlnek a pöttyök, ha betelik, bezár (nincs azonnali vereség); az út ingyen áthelyezhető; lassú tempó, előre szóló jelzés, szünetben is lehet építeni.
+- **Utasok, lépésről lépésre (a felhasználó íve):** 1) csak utak; 2) nő a város, sok az autó, az utak nem bírják; 3) busz: kevesebb autó, de a dugóban ő is áll; 4) villamos: saját pálya, csak a kereszteződésben vár; 5) metró: nincs késés, sokat visz, nagyon drága.
+  - Javaslat: mindenki a leggyorsabbat választja (gyalog / autó / tömegközlekedés, a sétát és a várakozást is beleszámolva); a vonal akkor jó, ha közel a megálló, sűrűn jár, és nincs tele. A metró korlátja a férőhely és az ár, a busz és a villamos hordja rá az utasokat.
+  - Javasolt nyitás: 5000 utak, 7000 busz, 10 000 villamos, 13 000 metró (a bottal hangolandó).
 
 > A felhasználó jóváhagyta irányként („ez mehet a tervekbe”). Kint Transport
 > Tycoon, bent egy kicsi, letisztult Cities: Skylines / Mini Motorways.
@@ -256,7 +273,7 @@ Most 121×121. Kiadáskor választható méret: kicsi 121, közepes ~180, nagy ~
 
 - A fejlesztés NEM külön ráilleszthető darab, hanem ugyanaz a modell nagyobb paraméterekkel (nincs varrat,
   bármilyen keverés működik); a telek a bővítés irányába nő (szabad hely kell, pénzbe kerül).
-- Olajdepó, finomító: töltőállás max. 5, vágány max. 3, lepárlóoszlop max. 3, a kijelölő panel gombjaival. Külön bővíthető tartály nincs.
+- Olajdepó, finomító: töltőállás max. 5, vágány max. 3, a kijelölő panel gombjaival. Külön bővíthető tartály nincs.
 - Vonattöltés „előreállós”: a vonat kocsinként gördül a töltőkarok alá, a vágány hossza nem számít.
 - Később ugyanez a többi iparágra (garatok a bányánál, rakodók a fatelepnél).
 

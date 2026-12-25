@@ -31,8 +31,6 @@ export const UPKEEP = {
   depot: 300,
   oilDepot: 200,
   refinery: 300,
-  /** Each distillation column beyond the first. */
-  refineryUnit: 150,
   /** Each truck bay / rail track beyond what a new depot has. */
   oilBay: 40,
   oilTrack: 60,
@@ -74,13 +72,13 @@ export function upkeepOf(map: TerrainMap): UpkeepItem[] {
   for (const s of map.stations ?? []) {
     if (isDepot(s)) depots++;
     else if (isOilLot(s)) {
-      // The lot's extra bays / tracks, and a refinery's extra columns.
+      // The lot's extra bays / tracks.
       const extra =
         Math.max(0, (s.bays ?? OIL_START_BAYS) - OIL_START_BAYS) * UPKEEP.oilBay +
         Math.max(0, (s.tracks ?? OIL_START_TRACKS) - OIL_START_TRACKS) * UPKEEP.oilTrack;
       if (isRefinery(s)) {
         refineries++;
-        refExtra += extra + Math.max(0, (s.units ?? 1) - 1) * UPKEEP.refineryUnit;
+        refExtra += extra;
       } else {
         oil++;
         oilExtra += extra;

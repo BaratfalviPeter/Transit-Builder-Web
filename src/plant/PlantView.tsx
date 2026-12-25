@@ -11,7 +11,6 @@ import {
   CellType,
   PLANT_STEPS,
   useGame,
-  useGameSnapshot,
   useInteriorSnapshot,
   useInteriorStore,
   useProductionVersion,
@@ -25,6 +24,7 @@ import { PLANT_LEVEL_MW, POWER_PRICE } from '../sim/production';
 import { play } from '../audio/engine';
 import { HallFrame, Steps, dragTo, money, useHallKeys, type HallCamera, type OnTile, type Tile } from '../factory/hallView';
 import { useQuality } from '../render/quality';
+import { useLayout, useLeaving, useStroke } from '../factory/useLayout';
 import { Pin, type Pins } from '../ui/Pin';
 import { COAL_AT, PlantStage, TOWN_AT, labelOver, partOn, worldAt } from './PlantStage';
 import { Y_STEAM } from './models';
@@ -51,7 +51,6 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   const prod = store.production;
   const terrain = useTerrainStore();
   const game = useGame();
-  const snap = useGameSnapshot();
   const q = useQuality();
   useProductionVersion();
   const plant = prod.plant(anchor);
@@ -65,9 +64,9 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   const [rot, setRot] = useState<Rot>(0);
   const [hover, setHover] = useState<Tile | null>(null);
   const [over, setOver] = useState<number | null>(null);
-  const [path, setPath] = useState<Tile[] | null>(null);
+  const { path, now, setPath } = useStroke();
   const [picked, setPicked] = useState<number | null>(null);
-  const [leaving, setLeaving] = useState(false);
+  const { leaving, close } = useLeaving();
 
   const map = terrain.getMap();
   const level = prod.industry(anchor).level;
@@ -77,44 +76,8 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   const report = plant.report();
   const sel = parts.find((p) => p.id === picked) ?? null;
 
-  const close = useCallback(() => {
-    setLeaving(true);
-    setTimeout(() => store.close(), 220);
-  }, [store]);
-  useEffect(() => {
-    if (snap.bankrupt) store.close();
-  }, [snap.bankrupt, store]);
-
   // ------------------------------------------------------------ changing the layout
-  const pay = (cost: number): boolean => {
-    if (cost > 0 && !game.canAfford(cost)) {
-      play('warn', { gap: 0.5 });
-      return false;
-    }
-    if (cost > 0) game.spend(cost);
-    else if (cost < 0) game.refund(-cost);
-    return true;
-  };
-  /** Put `next` in place if there is money for it. */
-  const apply = (next: readonly Part[], sound: 'build' | 'demolish' | 'clack' = 'build'): boolean => {
-    if (!pay(partsCost(next) - partsCost(plant.parts))) return false;
-    plant.set(next);
-    play(sound, { gap: 0.06 });
-    return true;
-  };
-  const undo = () => {
-    const cost = plant.undoCost();
-    if (cost === null || !pay(cost)) return;
-    plant.undo();
-    play('demolish', { gain: 0.5 });
-  };
-  const remove = (p: Part) => apply(plant.parts.filter((x) => x.id !== p.id), 'demolish');
-  const turn = (p: Part) => {
-    const all = plant.turned(p);
-    if (!all) play('warn', { gap: 0.5 });
-    else if (apply(all, 'clack')) setPicked(all[all.length - 1].id);
-  };
-
+  const { pay, apply, undo, remove, turn } = useLayout(plant, partsCost, setPicked);
   /** What the tool would build at the cursor, and why it can't. */
   const draft = ((): { ps: Placed[]; why: string | null; cost: number } | null => {
     if (!tool || tool === 'remove' || !(hover || path)) return null;
@@ -146,9 +109,10 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
     if (kind === 'move') {
       setHover((h) => (h && tile && h[0] === tile[0] && h[1] === tile[1] ? h : tile));
       setOver(part?.id ?? null);
-      if (path && tile && tool && tool !== 'remove') {
-        const next = dragTo(path, tile, (x, z) => !partProblem(plant.parts, { kind: tool, x, z, rot: 0 }, level));
-        if (next !== path) setPath(next);
+      const drawn = now();
+      if (drawn && tile && tool && tool !== 'remove') {
+        const next = dragTo(drawn, tile, (x, z) => !partProblem(plant.parts, { kind: tool, x, z, rot: 0 }, level));
+        if (next !== drawn) setPath(next);
       }
       if (part && wiping.current === part.kind) remove(part);
       return;
@@ -170,9 +134,10 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   const release = useRef(() => {});
   release.current = () => {
     wiping.current = null;
-    if (!path || !tool || tool === 'remove' || !isLine(tool)) return;
+    const drawn = now();
+    if (!drawn || !tool || tool === 'remove' || !isLine(tool)) return;
     setPath(null);
-    apply(plant.with(drawPipe(plant.parts, tool, path)), 'clack');
+    apply(plant.with(drawPipe(plant.parts, tool, drawn)), 'clack');
   };
   useEffect(() => {
     const up = () => release.current();

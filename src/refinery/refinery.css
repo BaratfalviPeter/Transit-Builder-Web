@@ -1,0 +1,109 @@
+/* The refinery's inside: what it has besides the factory's (factory.css) and the power plant's (plant.css). */
+.rf-pipe {
+  display: inline-block;
+  width: 30px;
+  height: 11px;
+  border-radius: 6px;
+  vertical-align: middle;
+  background: linear-gradient(90deg, #3a3843 0 22%, #e0533a 22% 44%, #ffc93a 44% 72%, #8a4630 72%);
+}
+.rf-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  border-radius: 50%;
+}
+.rf-bar {
+  display: flex;
+  height: 12px;
+  margin: 6px 0 4px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--ui-bg-3);
+}
+.rf-bar i {
+  display: block;
+  height: 100%;
+}
+.rf-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--ui-dim);
+  font-size: 11.5px;
+}
+.rf-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+.rf-line b.is-bad {
+  color: #ffab8a;
+}
+.rf-line span {
+  color: var(--ui-dim);
+}
+.rf-grades {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 9px;
+}
+.rf-grades button {
+  display: grid;
+  gap: 1px;
+  padding: 5px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--ui-bg-3);
+  font-size: 12px !important;
+  text-align: center;
+  cursor: pointer;
+}
+.rf-grades button small {
+  color: var(--ui-dim);
+  font-size: 10.5px;
+}
+.rf-grades button:hover:not(:disabled) {
+  border-color: var(--ui-accent);
+}
+.rf-grades button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.rf-grades button.is-on {
+  background: var(--ui-accent-bg);
+  border-color: var(--ui-accent);
+}
+.rf-tanks {
+  display: flex;
+  gap: 6px;
+  margin-top: 9px;
+}
+.rf-tanks > span {
+  position: relative;
+  flex: 1;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--ui-bg-3);
+  font-size: 10.5px;
+  text-align: center;
+}
+.rf-tanks i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  opacity: 0.75;
+}
+.rf-tanks em {
+  position: relative;
+  display: block;
+  padding-top: 3px;
+  font-style: normal;
+  line-height: 1.3;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 70%);
+}

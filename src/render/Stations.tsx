@@ -166,7 +166,7 @@ function OilDepot({ map, cellSize, st, batch }: { map: TerrainMap; cellSize: num
         // (Already merged geometry, and it moves with the work: no StaticBatch.)
         <group position={pos} rotation-y={rotY} scale={scale}>
           <RefineryPlant
-            units={st.units ?? 1}
+            units={prod.refine(st.id).size()}
             phase={st.id * 0.7}
             x={oilLotShift(st.bays ?? 2, st.tracks ?? 1)}
             status={() => ({

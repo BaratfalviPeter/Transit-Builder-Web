@@ -14,7 +14,7 @@ import { rampProblem, type HighwayPlan } from './highway';
 import type { RoadKind } from './roads';
 import { DEPOT_CAPACITY, DEPOT_SIZE, depotCells, depotProblem, depotTracks, isDepot, type DepotRot } from './depot';
 import type { Item } from './interior';
-import { MAX_REFINERY_UNITS, OIL_START_BAYS, OIL_START_TRACKS, isOilLot, oilCells, oilDepotProblem, oilGrown, oilStub, oilTrackColumn, oilTracks, oilUpgradeProblem } from './oilDepot';
+import { OIL_START_BAYS, OIL_START_TRACKS, isOilLot, oilCells, oilDepotProblem, oilGrown, oilStub, oilTrackColumn, oilTracks, oilUpgradeProblem } from './oilDepot';
 import { diagCells, roundAt } from './roadDiag';
 import { armCell, roundCells, roundProblem } from './rounds';
 import { diagOk, newDiags, routeCuts, tidyDiag } from './roadShape';
@@ -553,7 +553,7 @@ export class TerrainStore {
     if (oilDepotProblem(this.map, x0, z0, rot)) return false;
     const stations = this.map.stations ?? [];
     const id = stations.reduce((m, st) => Math.max(m, st.id), 0) + 1;
-    const st: Station = { id, anchor: [x0, z0], side: 'S', kind, rot, bays: OIL_START_BAYS, tracks: OIL_START_TRACKS, ...(kind === 'refinery' ? { units: 1 } : {}) };
+    const st: Station = { id, anchor: [x0, z0], side: 'S', kind, rot, bays: OIL_START_BAYS, tracks: OIL_START_TRACKS };
     const [sx, sz] = oilStub(st);
     const cells = this.map.cells.slice();
     let roads = 0;
@@ -594,15 +594,6 @@ export class TerrainStore {
     for (const pts of oilTracks(next).slice(oilTracks(st).length)) net = addEdge(net, pts);
     this.setRailNet(net, null);
     return next;
-  }
-
-  /** One more distillation column at refinery `id` (same lot). False if at the most. */
-  addRefineryUnit(id: number): boolean {
-    const st = this.map.stations?.find((s) => s.id === id);
-    if (!st || st.kind !== 'refinery' || (st.units ?? 1) >= MAX_REFINERY_UNITS) return false;
-    this.commit({ stations: (this.map.stations ?? []).map((s) => (s.id === id ? { ...s, units: (st.units ?? 1) + 1 } : s)) }, false);
-    this.emit();
-    return true;
   }
 
   /**

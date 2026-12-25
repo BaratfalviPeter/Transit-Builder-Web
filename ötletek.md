@@ -7,10 +7,10 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 | Kész | Következik (megbeszélt sorrend) | Csak ötlet |
 |---|---|---|
-| utak, autópálya, vasút, raktár | a többi belső: város, finomító | munkások a városból |
+| utak, autópálya, vasút, raktár | a város belseje (nagy, később feloldódó rész) | munkások a városból |
 | olajlánc a finomítóig | új árulánc (élelmiszer) | sokszínű ipar, épületek anyagból |
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
-| a gyár, a bánya, a fatelep és az erőmű belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
+| a gyár, a bánya, a fatelep, az erőmű és a finomító belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
 
 ## Makro és mikro nézet
 
@@ -43,9 +43,9 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## Belső nézet — későbbi finomítások
 
-> A **gyár belseje** (`src/factory/`), a **bánya belseje** (`src/mine/`), a **fatelep belseje** (`src/mill/`) és az **erőmű belseje** (`src/plant/`) kész. Mind a négy kötelező:
+> A **gyár belseje** (`src/factory/`), a **bánya belseje** (`src/mine/`), a **fatelep belseje** (`src/mill/`), az **erőmű belseje** (`src/plant/`) és a **finomító belseje** (`src/refinery/`) kész. Mind az öt kötelező:
 > üresen indul, és csak azt adja, amit a játékos bent épített. Egyikben sincs egy gombos kész berendezés (a felhasználó kérte: tényleg össze kelljen rakni).
-> Utánuk jöhet: a város és a finomító belseje. Az olajfúró, az olajdepó és a raktár nem kap.
+> Utánuk jöhet: a város belseje. Az olajfúró, az olajdepó és a raktár nem kap.
 
 - **Minden iparnak saját, a modelljéhez illő belső tere:** ne egy általános
   rács legyen (a gyár csarnoka, a bánya metszete, a fatelep erdeje és az erőmű gépháza már ilyen).
@@ -77,6 +77,12 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 - **Magától szabályoz** (a felhasználó: percenként ránézni a nyomásra „nem lenne túl jó”): nincs időre nyomkodott gomb, nincs robbanás; a mérő csak a szűk keresztmetszetet mutatja, a jelzések ritkák és előre szólnak.
 - Télen több áram kell (gőztartály); turbina, szénszalag, hűtőtorony a szinttel nyílik. A város fizet az áramért.
 - **Később:** a kinti modell mutassa, mekkora az erőmű bent; esti hangulat; olaj / nehézolaj tüzelés; a hamu eladása.
+
+## A finomító belseje (2026-12, látványterv alapján; az első változat kész)
+
+- Képtervek: `docs/tervek/finomito/`. **Üresen indul:** kemence → lepárlótorony (emeletenként) → csapok → tartályok → keverő → kamionok; a felesleg a fáklyán ég el.
+- Magától szabályoz, a városba csak benzin megy (sima / jó / prémium). A „+1 lepárlóoszlop” gomb megszűnt.
+- **Később:** a kinti modell pontosan azt mutassa, ami bent áll (most három mérete van); melléktermékek (lásd lent); daru, ami az emeletet beemeli.
 
 ## Munkások a városból (ötlet, a felhasználó kérte, 2026-12)
 
@@ -110,15 +116,6 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 - A városok fixek maradnak (ők a fogyasztók).
 - Jól illik a mikro nézethez és a „lyukból induló bánya” B tervhez: a saját
   gyáradat rendezed be belülről.
-
-## Terv: a finomító belseje (2026-12, látványterv kész, a felhasználó eltette későbbre)
-
-Képek: `docs/tervek/finomito/`. Még nincs belőle semmi a játékban.
-
-- **Lepárlótorony a főszereplő:** elöl nyitott, látszik, ahogy szétválik az olaj. A játékos emeletenként rakja össze (daruval); magasabb torony = több benzin ugyanannyi olajból.
-- Olaj → kemence → torony → csapok (benzin / középpárlat / maradék) → tartályok → keverő → kamion / vonat. A csövet ugyanúgy húzod, mint az erőműben.
-- **Ne vesszen kárba:** ha megtelik a maradék tartálya, a felesleg a fáklyán ég el. **Krakkoló** (4. szint): a maradékból is benzin. **Keverő:** sima / jó / prémium; a jobbért többet fizet a város.
-- Üresen indul, nincs egy gombos kész finomító, magától szabályoz. A városba továbbra is csak benzin megy. A „+1 lepárlóoszlop” gomb megszűnne; a meglévő finomítók egyszer kész berendezést kapnának.
 
 ## Terv: a város belső (mikro) nézete
 
@@ -276,7 +273,7 @@ Most 121×121. Kiadáskor választható méret: kicsi 121, közepes ~180, nagy ~
 
 - A fejlesztés NEM külön ráilleszthető darab, hanem ugyanaz a modell nagyobb paraméterekkel (nincs varrat,
   bármilyen keverés működik); a telek a bővítés irányába nő (szabad hely kell, pénzbe kerül).
-- Olajdepó, finomító: töltőállás max. 5, vágány max. 3, lepárlóoszlop max. 3, a kijelölő panel gombjaival. Külön bővíthető tartály nincs.
+- Olajdepó, finomító: töltőállás max. 5, vágány max. 3, a kijelölő panel gombjaival. Külön bővíthető tartály nincs.
 - Vonattöltés „előreállós”: a vonat kocsinként gördül a töltőkarok alá, a vágány hossza nem számít.
 - Később ugyanez a többi iparágra (garatok a bányánál, rakodók a fatelepnél).
 

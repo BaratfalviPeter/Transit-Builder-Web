@@ -15,10 +15,7 @@ import {
   isOilLot,
   isRefinery,
   INBOUND_CAPACITY,
-  MAX_REFINERY_UNITS,
-  REFINERY_UNIT_NAMES,
-  REFINERY_RATE,
-  REFINERY_UNIT_PRICE,
+  REFINERY_STEPS,
   oilUpgradeProblem,
   selection,
   DEPOT_CAPACITY,
@@ -326,20 +323,15 @@ function OilDepotPanel({ st }: { st: Station }) {
   const terrain = useTerrainStore();
   const game = useGame();
   useGameSnapshot(); // the money (can we afford it)
-  const prod = useInteriorStore().production;
+  const interiors = useInteriorStore();
+  const prod = interiors.production;
   useProductionVersion();
   const bays = st.bays ?? 2;
   const tracks = st.tracks ?? 1;
   const refinery = isRefinery(st);
-  const units = st.units ?? 1;
   const oil = Math.floor((refinery ? prod.inboundStock(st.id).oil : prod.stationStock(st.id).oil) ?? 0);
   const fuel = Math.floor(prod.stationStock(st.id).fuel ?? 0);
-  const work = refinery ? prod.refinery(st.id) : null;
-  const max = REFINERY_RATE * units;
-  const addUnit = () => {
-    if (units >= MAX_REFINERY_UNITS || !game.canAfford(REFINERY_UNIT_PRICE)) return;
-    if (terrain.addRefineryUnit(st.id)) game.spend(REFINERY_UNIT_PRICE);
-  };
+  const inside = refinery ? prod.refine(st.id) : null, work = inside?.report();
   const grow = (b: number, t: number, price: number) => {
     if (oilUpgradeProblem(map, st, b, t) || !game.canAfford(price)) return;
     const next = terrain.upgradeOilDepot(st.id, b, t);
@@ -368,25 +360,28 @@ function OilDepotPanel({ st }: { st: Station }) {
               ⛽ {fuel} / {OIL_DEPOT_CAPACITY}
             </span>
           </div>
-          <div className="ind__row">
-            <span>Állapot</span>
-            <span className={work?.idle ? 'ind__warn' : 'ind__dim'}>
-              {work?.idle === 'full' ? '⛔ Tele a benzintartály' : work?.idle === 'nooil' ? '💤 Nincs olaj' : '✅ Dolgozik'}
-            </span>
-          </div>
-          <div className="ind__row" title="Az utóbbi időben ennyi olajból készült benzin, havi ütemre számolva">
-            <span>Feldolgozás</span>
-            <span className="ind__dim">
-              {Math.round((work?.rate ?? 0) * 30)} / {Math.round(max * 30)} a hónapban ({Math.min(100, Math.round(((work?.rate ?? 0) / max) * 100))}%)
-            </span>
-          </div>
-          {work?.idle && (
-            <div className="ind__dim">
-              {work.idle === 'full'
-                ? 'Több jármű kell, ami a benzint a városba viszi.'
-                : 'Hozz ide olajat egy olajdepóból, kamionnal vagy vonattal.'}
+          {work && work.step >= REFINERY_STEPS && (
+            <div className="ind__row" title="Ennyi benzin készül most, havi ütemre számolva">
+              <span>Most készül</span>
+              <span className={work.state === 'ok' ? 'ind__dim' : 'ind__warn'}>
+                {Math.round(work.fuel)} ⛽ / hó{work.waste > 0.01 ? ` · ${Math.round(work.waste * 100)}% elég a fáklyán` : ''}
+              </span>
             </div>
           )}
+          <button type="button" className="ind__enter" onClick={() => interiors.open(st.anchor)}>
+            <b>🗼 Belépés a finomítóba</b>
+            <span>
+              {!work || work.state === 'setup'
+                ? inside?.empty
+                  ? 'még üres: enélkül nem készül benzin'
+                  : 'még nincs összekötve: nem készül benzin'
+                : work.state === 'full'
+                  ? 'áll, mert nem fér több benzin: vigyétek a városba'
+                  : work.state === 'nooil'
+                    ? 'nincs olaj: hozz ide az olajdepóból'
+                    : `100 olajból ${Math.round(work.outcome.fuel)} benzint csinál`}
+            </span>
+          </button>
         </>
       ) : (
         <div className="ind__row">
@@ -397,23 +392,6 @@ function OilDepotPanel({ st }: { st: Station }) {
         </div>
       )}
       <div className="ind__head">Bővítés</div>
-      {refinery && (
-        <div className="ind__stop">
-          <div className="ind__row">
-            <span>🗼 {units < MAX_REFINERY_UNITS ? `Következő: ${REFINERY_UNIT_NAMES[units]}` : 'Lepárlóegységek'}</span>
-            <span className="ind__dots">
-              {'●'.repeat(units)}
-              <span className="ind__dots--off">{'●'.repeat(MAX_REFINERY_UNITS - units)}</span>
-            </span>
-          </div>
-          <div className="ind__roles">
-            <button type="button" disabled={units >= MAX_REFINERY_UNITS || !game.canAfford(REFINERY_UNIT_PRICE)} onClick={addUnit}>
-              {units >= MAX_REFINERY_UNITS ? 'Elérte a maximumot' : `+ 1 · $${REFINERY_UNIT_PRICE.toLocaleString('hu-HU')}`}
-            </button>
-          </div>
-          {units < MAX_REFINERY_UNITS && !game.canAfford(REFINERY_UNIT_PRICE) && <div className="ind__dim">Nincs elég pénz</div>}
-        </div>
-      )}
       {rows.map((r) => {
         const full = r.n >= r.max;
         const why = full ? null : oilUpgradeProblem(map, st, r.b, r.t);
@@ -438,7 +416,7 @@ function OilDepotPanel({ st }: { st: Station }) {
         );
       })}
       <div className="panel__hint">
-        {refinery && 'Minden egység ugyanannyival több olajat dolgoz fel; akkor éri meg, ha áll a beérkezett olaj. '}Több töltőállásnál egyszerre több kamion tölthet, több vágánynál egyszerre több vonat (a vágányokat váltóval kösd össze). A telek kiszélesedik: a kamionos
+        Több töltőállásnál egyszerre több kamion tölthet, több vágánynál egyszerre több vonat (a vágányokat váltóval kösd össze). A telek kiszélesedik: a kamionos
         oldal az egyik, a vasúti a másik irányba, ott szabad, sík terület kell.
       </div>
     </div>

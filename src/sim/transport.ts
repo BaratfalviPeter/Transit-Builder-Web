@@ -2637,7 +2637,8 @@ export class TransportSim {
         const units = city ? city.deliver(item, k) : k;
         const dist = Math.hypot(origin[0] - hx, origin[1] - hz);
         const f = timeFactor(dist, this.clock - since);
-        pay += Math.round(units * ITEMS[item].value * (1 + dist / DISTANCE_SCALE) * f);
+        const value = ITEMS[item].value * (city && item === 'fuel' ? prod.fuelPay() : 1);
+        pay += Math.round(units * value * (1 + dist / DISTANCE_SCALE) * f);
         const fig = this.figures(line.id);
         fig.units += k;
         if (k > 0) this.onDeliver?.(item, k, here);

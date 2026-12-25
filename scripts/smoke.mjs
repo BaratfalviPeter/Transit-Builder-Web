@@ -4,9 +4,26 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
-import { preview } from 'vite';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { createServer, preview } from 'vite';
 
-const save = gunzipSync(readFileSync(new URL('../tests/fixtures/save-v1.json.gz', import.meta.url))).toString();
+/** The saved game, with a refinery put in near the middle of the map (it has none), and where that is. */
+async function savedGame() {
+  const data = JSON.parse(gunzipSync(readFileSync(new URL('../tests/fixtures/save-v1.json.gz', import.meta.url))).toString());
+  const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+  const S = await vite.ssrLoadModule('/src/sim/index.ts');
+  const terrain = new S.TerrainStore({ seed: 1 });
+  terrain.load(S.mapOf(data));
+  const n = data.map.size, spots = [];
+  for (let x = 1; x < n - 8; x++) for (let z = 1; z < n - 8; z++) spots.push([x, z]);
+  const far = ([x, z]) => Math.hypot(x + 3 - n / 2, z + 3 - n / 2);
+  const at = spots.sort((a, b) => far(a) - far(b)).find(([x, z]) => terrain.buildOilDepot(x, z, 0, 'refinery'));
+  await vite.close();
+  if (!at) return { text: JSON.stringify(data), at: null };
+  const { map } = S.toSave({ map: terrain.getMap(), lines: [], game: data.game, city: data.city, production: data.production });
+  return { text: JSON.stringify({ ...data, map }), at: [at[0] + 3 - (n - 1) / 2, at[1] + 2.5 - (n - 1) / 2] };
+}
+const { text: save, at: refineryAt } = await savedGame();
 const out = new URL('../renders/smoke/', import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 
@@ -76,6 +93,33 @@ async function plant(page) {
   await page.screenshot({ path: `${out}plant.png` });
   await back(view, 'az erőmű belseje');
 }
+/** (Its place on the screen: the camera still stands as at the start.) */
+async function refinery(page) {
+  const name = 'a finomító belseje', enter = page.getByText('Belépés a finomítóba');
+  if (!check(refineryAt, `${name}: hely a térképen`)) return;
+  const { width, height } = page.viewportSize();
+  const camera = new PerspectiveCamera(50, width / height, 0.1, 2000);
+  camera.position.set(90, 90, 90);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  await page.keyboard.press('v');
+  let found = false;
+  for (const [dx, dz] of [[0, 0], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [0, 0]]) {
+    const p = new Vector3(refineryAt[0] + dx, 0.2, refineryAt[1] + dz).project(camera);
+    await page.mouse.click(((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height);
+    found = await enter.waitFor({ timeout: 8000 }).then(() => true, () => false);
+    if (found) break;
+  }
+  if (!found) await page.screenshot({ path: `${out}refinery-missing.png` });
+  if (!check(found, `${name}: panel`)) return;
+  await enter.click();
+  const view = page.locator('.fv');
+  // (In a save from before it could be entered, it is given ready-made equipment.)
+  check(await view.getByText(/Hogy megy a finomító|Rakd össze a finomítót/).waitFor({ timeout: 90_000 }).then(() => true, () => false), 'a finomító kártyája');
+  await page.waitForTimeout(8000);
+  await page.screenshot({ path: `${out}refinery.png` });
+  await back(view, name);
+}
 async function factory(page) {
   const view = await enterIndustry(page, 'Factory', 'Belépés a gyárba', 'a gyár belseje');
   if (!view) return;
@@ -111,6 +155,7 @@ async function play(name, stored) {
     if (key === 'j' && stored) check((await page.locator('.lines__item').count()) > 0, 'a mentett járatok megvannak');
     await page.keyboard.press(key);
   }
+  if (stored) await refinery(page);
   if (stored) await mine(page);
   if (stored) await factory(page);
   if (stored) await mill(page);

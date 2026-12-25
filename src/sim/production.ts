@@ -3,8 +3,9 @@
  *
  *   - every industry with a stop runs on FIXED production (see
  *     FIXED_PRODUCTION below), scaled by its level;
- *   - a mine, a lumber mill, a factory and a power plant give what the player
- *     has built inside them (mine.ts, mill.ts, factory.ts, plant.ts), nothing else;
+ *   - a mine, a lumber mill, a factory, a power plant and a refinery give what the
+ *     player has built inside them (mine.ts, mill.ts, factory.ts, plant.ts, refinery.ts),
+ *     nothing else;
  *   - the stock of the stops, depots, refineries and power plants.
  *
  * The state is mutable and changes many times a second; React subscribers get
@@ -18,7 +19,8 @@ import { MillSim, type MillEvent, type MillSave } from './mill';
 import { PlantSim, type PlantSave } from './plant';
 import { DEPOT_CAPACITY } from './depot';
 import { pipedDepots, rigAnchor, rigShore } from './pipes';
-import { REFINERY_RATE, isRefinery, oilCenter } from './oilDepot';
+import { isRefinery, oilCenter } from './oilDepot';
+import { RefinerySim, type RefinerySave } from './refinery';
 import { CellType, type TerrainMap } from './terrain';
 import type { Item } from './interior';
 
@@ -26,9 +28,8 @@ import type { Item } from './interior';
 export const STATION_CAPACITY = 100;
 /** Delivered items a stop can hold for its industry (a power plant's coal stock). */
 export const INBOUND_CAPACITY = 300;
-/** Smoothing of a refinery's activity / shown output (seconds). */
-const REFINE_TAU = 3;
-const REFINE_RATE_TAU = 20;
+/** The price of petrol follows the grade of what was loaded over about this many units. */
+const GRADE_UNITS = 60;
 /**
  * Production, per game second:
  *   - `makes`: an extractor puts `rate` units of its product into its stops;
@@ -114,6 +115,10 @@ export interface ProductionSave {
   mills?: Record<string, MillSave>;
   /** The insides of the power plants (plant.ts), by anchor. (Not in saves from before them.) */
   plants?: Record<string, PlantSave>;
+  /** The insides of the refineries (refinery.ts), by the refinery's id. (Not in saves from before them.) */
+  refineries?: Record<string, RefinerySave>;
+  /** How much better than plain the petrol on the road is paid. */
+  fuelPay?: number;
 }
 
 type Listener = () => void;
@@ -169,8 +174,14 @@ export class ProductionSim {
   private power = new Map<string, number>();
   /** Output handed to each stop so far (for the shares between them). */
   private outCount = new Map<number, number>();
-  /** Refinery id → how it works (see `refinery`). */
-  private refining = new Map<number, { run: number; rate: number }>();
+  /** Refinery id → its inside. */
+  private refineries = new Map<number, RefinerySim>();
+  /** Refineries that stood on the map at the last tick (another one may get the id of one pulled down). */
+  private standing = new Set<number>();
+  /** The same with the refineries (see `oldMines`). */
+  private oldRefineries = false;
+  /** See `ProductionSave.fuelPay`. */
+  private fuelGrade = 1;
   /** Stop id → its industry's key (for counting what is taken). */
   private stopIndustry = new Map<number, string>();
 
@@ -191,12 +202,14 @@ export class ProductionSim {
       ...(this.oldMines ? {} : { mines: Object.fromEntries([...this.mines].filter(([, m]) => !m.empty).map(([k, m]) => [k, m.exportState()])) }),
       ...(this.oldMills ? {} : { mills: Object.fromEntries([...this.mills].filter(([, m]) => !m.empty).map(([k, m]) => [k, m.exportState()])) }),
       ...(this.oldPlants ? {} : { plants: Object.fromEntries([...this.plants].filter(([, p]) => !p.empty).map(([k, p]) => [k, p.exportState()])) }),
+      ...(this.oldRefineries ? {} : { refineries: Object.fromEntries([...this.refineries].filter(([, x]) => !x.empty).map(([k, x]) => [k, x.exportState()])) }),
+      fuelPay: this.fuelGrade,
     };
   }
 
   /** Continue saved stocks, or (null) start empty. */
   importState(s: ProductionSave | null): void {
-    this.refining.clear();
+    this.standing.clear();
     const num = <T>(o: Record<string, T> | undefined) => new Map(Object.entries(o ?? {}).map(([k, v]) => [Number(k), v]));
     this.stock = num(s?.stock);
     this.inbound = num(s?.inbound);
@@ -212,6 +225,9 @@ export class ProductionSim {
     this.mills = new Map(Object.entries(s?.mills ?? {}).map(([k, v]) => [k, this.heard(k, MillSim.from(v))]));
     this.plants = new Map(Object.entries(s?.plants ?? {}).map(([k, v]) => [k, PlantSim.from(v)]));
     this.oldPlants = !!s && !s.plants;
+    this.refineries = new Map(Object.entries(s?.refineries ?? {}).map(([k, v]) => [Number(k), RefinerySim.from(v)]));
+    this.oldRefineries = !!s && !s.refineries;
+    this.fuelGrade = s?.fuelPay ?? 1;
     this.need = null;
     this.sold = 0;
     this.oldMines = !!s && !s.mines;
@@ -252,6 +268,16 @@ export class ProductionSim {
     if (!p) this.plants.set(key, (p = new PlantSim()));
     p.setLevel(this.industry(anchor).level);
     return p;
+  }
+  /** The inside of refinery `id` (an empty one the first time). */
+  refine(id: number): RefinerySim {
+    let x = this.refineries.get(id);
+    if (!x) this.refineries.set(id, (x = new RefinerySim()));
+    return x;
+  }
+  /** How much better than plain petrol the city pays for the petrol it gets now (its grade: refinery.ts). */
+  fuelPay(): number {
+    return this.fuelGrade;
   }
   /** What the city wants now (MW), the winter's share of it (see plant.ts `winterOf`), and the date. */
   setNeed(mw: number, winter = 1, today = this.today): void {
@@ -314,8 +340,12 @@ export class ProductionSim {
     const k = Math.min(n, s?.[item] ?? 0);
     if (s && k > 0) {
       s[item] = (s[item] ?? 0) - k;
-      const key = this.stopIndustry.get(id);
+      const key = this.stopIndustry.get(id), refinery = item === 'fuel' ? this.refineries.get(id) : undefined;
       if (key) this.taken.set(key, (this.taken.get(key) ?? 0) + k);
+      if (refinery) {
+        refinery.took(k);
+        this.fuelGrade += (refinery.pay - this.fuelGrade) * Math.min(1, k / GRADE_UNITS);
+      }
     }
     return k;
   }
@@ -377,6 +407,7 @@ export class ProductionSim {
     const s = this.stock.get(id) ?? {};
     s[item] = (s[item] ?? 0) + n;
     this.stock.set(id, s);
+    if (item === 'fuel') this.refineries.get(id)?.took(-n);
     const key = this.stopIndustry.get(id);
     if (key) this.taken.set(key, Math.max(0, (this.taken.get(key) ?? 0) - n));
   }
@@ -450,7 +481,7 @@ export class ProductionSim {
       }
       this.industries.set(key, st);
     }
-    for (const m of [...this.mills.values(), ...this.plants.values()]) m.closeMonth();
+    for (const m of [...this.mills.values(), ...this.plants.values(), ...this.refineries.values()]) m.closeMonth();
     this.offered.clear();
     this.taken.clear();
     this.sold = 0;
@@ -512,37 +543,43 @@ export class ProductionSim {
   }
 
   /**
-   * Refineries (see oilDepot.ts): the oil delivered to them becomes petrol in
-   * their tanks, REFINERY_RATE a second per column, while there is room; the
-   * petrol's pay distance starts at the refinery.
+   * Refineries (see oilDepot.ts, refinery.ts): the oil delivered to them becomes
+   * petrol in their tanks, as much as what is built inside can make of it, while
+   * there is room; the petrol's pay distance starts at the refinery.
    */
   private tickRefineries(map: TerrainMap, dt: number): void {
+    const here = new Set<number>();
     for (const st of map.stations ?? []) {
       if (!isRefinery(st)) continue;
-      const key = `r${st.id}`;
-      const budget = (this.carry.get(key) ?? 0) + REFINERY_RATE * (st.units ?? 1) * dt;
+      here.add(st.id);
+      const inside = this.refine(st.id), key = `r${st.id}`;
+      // (An old save's worked by itself, with one to three units.)
+      if (this.oldRefineries) inside.settle((st.units ?? 1) >= 2 ? 3 : 2);
       const inb = this.inbound.get(st.id);
-      const oil = Math.floor(inb?.oil ?? 0);
-      const n = Math.min(Math.floor(budget), oil);
-      // Unused capacity doesn't pile up while there's no oil.
-      this.carry.set(key, n > 0 ? budget - n : Math.min(budget, 1));
-      const made = n > 0 && inb ? this.store(st.id, 'fuel', n, oilCenter(st), 0) : 0;
-      if (made > 0 && inb) inb.oil = (inb.oil ?? 0) - made;
-      // How hard it works (its flare, smoke, fans, panel): smoothed over a few seconds
-      // (whole units come out in single ticks: only the smoothed value is cut to 1).
-      const r = this.refining.get(st.id) ?? { run: 0, rate: 0 };
-      const now = made / dt;
-      r.run += (now / (REFINERY_RATE * (st.units ?? 1)) - r.run) * (1 - Math.exp(-dt / REFINE_TAU));
-      r.rate += (now - r.rate) * (1 - Math.exp(-dt / REFINE_RATE_TAU));
-      this.refining.set(st.id, r);
+      inside.tick(dt, {
+        oil: inb?.oil ?? 0,
+        burn: (n) => {
+          if (inb) inb.oil = Math.max(0, (inb.oil ?? 0) - n);
+        },
+        room: Math.max(0, DEPOT_CAPACITY - this.stationTotal(st.id)),
+        put: (n, pay) => {
+          const had = this.stock.get(st.id)?.fuel ?? 0;
+          inside.pay = (inside.pay * had + pay * n) / (had + n);
+          const all = (this.carry.get(key) ?? 0) + n, units = Math.floor(all);
+          this.carry.set(key, all - units);
+          if (units > 0) this.store(st.id, 'fuel', units, oilCenter(st), 0);
+        },
+      });
     }
+    this.oldRefineries = false;
+    for (const id of this.standing) if (!here.has(id)) this.refineries.delete(id);
+    this.standing = here;
   }
 
-  /** A refinery at work: `run` 0–1 of its capacity just now, `rate` units a second lately, and why it stands (null: it works). */
-  refinery(id: number): { run: number; rate: number; idle: 'nooil' | 'full' | null } {
-    const r = this.refining.get(id) ?? { run: 0, rate: 0 };
-    const full = this.stationTotal(id) >= DEPOT_CAPACITY;
-    return { run: Math.min(1, r.run), rate: r.rate, idle: full ? 'full' : (this.inbound.get(id)?.oil ?? 0) < 1 && r.run < 0.05 ? 'nooil' : null };
+  /** A refinery at work: `run` 0–1 of its capacity just now, and why it stands (null: it works). */
+  refinery(id: number): { run: number; idle: 'setup' | 'nooil' | 'full' | null } {
+    const inside = this.refine(id), { state } = inside.report();
+    return { run: inside.run(), idle: state === 'ok' ? null : state };
   }
 
   /**

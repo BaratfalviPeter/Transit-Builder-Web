@@ -21,6 +21,7 @@
  */
 
 import { ROT_DIR, type Rot } from './interior';
+import { LaidOut, footprint } from './layout';
 import { headed, joined, opposite, piping } from './piping';
 
 export const HALL_W = 18;
@@ -118,27 +119,7 @@ export function winterOf(ms: number): number {
 /** Where the coal lies: [x0, z0, x1, z1]. */
 export const BUNKER = [0, 0, 2, 2] as const;
 
-export function partSize(kind: PartKind, rot: Rot): [number, number] {
-  const [l, w] = PARTS[kind].size;
-  return rot % 2 ? [w, l] : [l, w];
-}
-export function partTiles(p: Placed): Array<[number, number]> {
-  const [w, d] = partSize(p.kind, p.rot), out: Array<[number, number]> = [];
-  for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) out.push([p.x + i, p.z + j]);
-  return out;
-}
-/** Where a part goes when the cursor is on tile (x, z): centred on it. */
-export function partCorner(kind: PartKind, x: number, z: number, rot: Rot): [number, number] {
-  const [w, d] = partSize(kind, rot);
-  return [x - Math.floor(w / 2), z - Math.floor(d / 2)];
-}
-/** A machine's own tile frame → tile of the hall: `along` its direction from its back, `across` from its left. */
-function local(p: Placed, along: number, across: number): [number, number] {
-  const [l, w] = PARTS[p.kind].size, [tw, td] = partSize(p.kind, p.rot);
-  const [dx, dz] = ROT_DIR[p.rot], [sx, sz] = ROT_DIR[(p.rot + 1) % 4];
-  const a = along + 0.5 - l / 2, b = across + 0.5 - w / 2;
-  return [Math.floor(p.x + tw / 2 + dx * a + sx * b), Math.floor(p.z + td / 2 + dz * a + sz * b)];
-}
+export const { partSize, partTiles, partCorner, local } = footprint<PartKind>((k) => PARTS[k].size);
 export type PortKind = 'steam' | 'water' | 'shaft';
 export interface Port {
   kind: PortKind;
@@ -357,15 +338,10 @@ const MONTH = 30;
 /** Output follows the need over about this many seconds. */
 const TAU = 5;
 
-type Listener = () => void;
 
-export class PlantSim {
-  private list: readonly Part[] = [];
+export class PlantSim extends LaidOut<Placed, Part> {
   private grid: Record<Layer, Map<number, Part>> = { floor: new Map(), steam: new Map(), water: new Map(), belt: new Map() };
   private net: Net | null = null;
-  private nextId = 1;
-  private readonly listeners = new Set<Listener>();
-  private past: Array<readonly Part[]> = [];
   private crew = 0;
   private firing: Fire = 'mid';
   private cooler = false;
@@ -386,14 +362,13 @@ export class PlantSim {
 
   // ---------------------------------------------------------------- layout
 
-  get parts(): readonly Part[] {
-    return this.list;
+  protected cost = partsCost;
+  protected bare = bare;
+  protected evicts(a: Placed, b: Part): boolean {
+    if (!replaces(a.kind, b.kind)) return false;
+    const mine = new Set(partTiles(a).map(([x, z]) => key(x, z)));
+    return partTiles(b).some(([x, z]) => mine.has(key(x, z)));
   }
-  subscribe = (l: Listener): (() => void) => {
-    this.listeners.add(l);
-    return () => this.listeners.delete(l);
-  };
-  getParts = (): readonly Part[] => this.list;
   get empty(): boolean {
     return !this.list.length && !this.crew && !this.cooler;
   }
@@ -415,16 +390,6 @@ export class PlantSim {
     return this.grid.floor.get(k) ?? this.grid.steam.get(k) ?? this.grid.belt.get(k) ?? this.grid.water.get(k) ?? null;
   }
 
-  /** The layout with `add` put into it (the lines in its place go); nothing is changed. */
-  with(add: Layout): Part[] {
-    let next = this.list.slice();
-    for (const a of add) {
-      const mine = new Set(partTiles(a).map(([x, z]) => key(x, z)));
-      next = next.filter((q) => !replaces(a.kind, q.kind) || !partTiles(q).some(([x, z]) => mine.has(key(x, z))));
-      next.push({ ...bare(a), id: this.nextId++ });
-    }
-    return next;
-  }
   /** The layout with `p` moved so that it is centred on (x, z), turned to `rot` (null: no room). */
   moved(p: Part, x: number, z: number, rot: Rot): Part[] | null {
     const [cx, cz] = partCorner(p.kind, x, z, rot), next = { kind: p.kind, x: cx, z: cz, rot };
@@ -438,35 +403,12 @@ export class PlantSim {
     return this.moved(p, p.x - ax, p.z - az, ((p.rot + 1) % 4) as Rot);
   }
 
-  /** Change the layout; returns what it costs (negative: money back). */
-  set(next: readonly Part[], remember = true): number {
-    const cost = partsCost(next) - partsCost(this.list);
-    if (remember) {
-      this.past.push(this.list);
-      if (this.past.length > 40) this.past.shift();
-    }
-    this.list = next;
-    this.index();
-    this.tell();
-    return cost;
-  }
-  undoCost(): number | null {
-    const was = this.past[this.past.length - 1];
-    return was ? partsCost(was) - partsCost(this.list) : null;
-  }
-  undo(): void {
-    const was = this.past.pop();
-    if (was) this.set(was, false);
-  }
-  private index(): void {
+  protected changed(): void {
     for (const g of Object.values(this.grid)) g.clear();
     for (const p of this.list) for (const [x, z] of partTiles(p)) this.grid[layerOf(p.kind)].set(key(x, z), p);
     this.net = null;
     // (A tank off its pipe for a moment keeps what is in it.)
     this.stored = Math.min(this.stored, this.list.filter((p) => p.kind === 'tank').length * TANK_HOLDS);
-  }
-  private tell(): void {
-    for (const l of this.listeners) l();
   }
 
   // ---------------------------------------------------------------- people, switches
@@ -912,7 +854,7 @@ export class PlantSim {
     const ok: Part[] = [];
     for (const q of s.parts ?? []) if (q.kind in PARTS && !partProblem(ok, q, Infinity)) ok.push({ ...bare(q), id: p.nextId++ });
     p.list = ok;
-    p.index();
+    p.changed();
     p.crew = Math.max(0, Math.floor(s.stokers) || 0);
     p.net = null;
     p.firing = s.fire in FIRES ? s.fire : 'mid';

@@ -9,28 +9,21 @@
 
 import * as THREE from 'three';
 import { CUTS, HALL_D, HALL_W, cutOf, isPipe, openings, partSize, partTiles, pipeEnds, portEnds, portsOf, type Cut, type Opening, type Part, type PartKind, type Placed, type RefinerySim, type Stuff } from '../sim/refinery';
-import { Kit, rnd, type Geoms, type Slot, type V3 } from '../render/modelKit';
-import { ARROW_G, BOX, GHOST, LAMP_G, MAT, SIGNAL, Swarm, TILE, Worker, clamp, ease, mix, mod, model, turnOf } from '../factory/FactoryStage';
-import { SUN, kit } from '../factory/hall';
+import { Kit, rnd, type Geoms, type V3 } from '../render/modelKit';
+import { ARROW_G, GHOST, LAMP_G, SIGNAL, Swarm, TILE, Worker, clamp, mix, mod, model, turnOf } from '../factory/FactoryStage';
+import { Dots, floorGrid, ghostModel, landing, openHall, places, sunlight } from '../factory/hallStage';
+import { kit } from '../factory/hall';
 import { CAT_AT, cat } from '../factory/pieces';
 import * as P from './hall';
 import * as M from './models';
 
-const { T, X0, X1, Z0, Z1 } = P;
+const { T, X0, Z0 } = P;
 const { Y, PAINT } = M;
 const TILES = HALL_W * HALL_D;
 const PUFFS = 500, BEADS = 700;
-const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), col = new THREE.Color();
+const col = new THREE.Color();
 
-const midOf = (p: Placed): [number, number] => {
-  const [w, d] = partSize(p.kind, p.rot);
-  return [X0 + p.x + w / 2, Z0 + p.z + d / 2];
-};
-/** A point of a machine's own frame, in the hall. */
-const fromPart = (p: Placed, [x, y, z]: V3): V3 => {
-  const [mx, mz] = midOf(p), a = turnOf(p.rot), c = Math.cos(a), s = Math.sin(a);
-  return [mx + c * x + s * z, y, mz - s * x + c * z];
-};
+const { midOf, fromPart, plates } = places<Placed>(X0, Z0, (k, r) => partSize(k as PartKind, r));
 
 /** A machine or piece of furniture as it stands in the hall. */
 interface Shown {
@@ -77,10 +70,8 @@ export class RefineryStage {
   private readonly bands: Swarm;
   private readonly caps: Swarm;
   private readonly posts: Swarm;
-  private readonly beads: THREE.InstancedMesh;
-  private bn = 0;
-  private readonly puffs: THREE.InstancedMesh;
-  private pn = 0;
+  private readonly beads: Dots;
+  private readonly puffs: Dots;
   private readonly shown = new Map<number, Shown>();
   private readonly crude: THREE.Mesh;
   private readonly driver: Worker;
@@ -114,29 +105,16 @@ export class RefineryStage {
     this.bands = new Swarm(M.band(), TILES * 3, root);
     this.caps = new Swarm(M.cap(), TILES, root);
     this.posts = new Swarm(M.post(), TILES * 2, root);
-    this.beads = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), BEADS);
-    this.puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), PUFFS);
-    for (const m of [this.beads, this.puffs]) {
-      m.setColorAt(0, col.set('#fff'));
-      m.frustumCulled = false;
-    }
+    this.beads = Dots.beads(BEADS, root);
+    this.puffs = Dots.puffs(PUFFS, root);
     const { DEPOT } = P;
     this.crude = new THREE.Mesh(new THREE.CylinderGeometry(DEPOT.r - 0.1, DEPOT.r - 0.1, 1, 26).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: PAINT.crude, roughness: 0.25 }));
     this.crude.position.set(DEPOT.x, 0.12, DEPOT.z);
-    root.add(this.beads, this.puffs, this.crude, this.ghost, this.pick, this.wanted, this.plan);
+    root.add(this.crude, this.ghost, this.pick, this.wanted, this.plan);
     this.driver = new Worker(root, P.LORRY[0] - 2.9, P.LORRY[2] + 1.5, 0.4, 0);
 
     root.add(new THREE.HemisphereLight('#fff1dc', '#a98a62', 1.65));
-    this.sun = new THREE.DirectionalLight('#ffd09a', 4.1);
-    this.sun.position.copy(SUN).multiplyScalar(32);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.setScalar(light ? 1024 : 2048);
-    Object.assign(this.sun.shadow.camera, { left: -19, right: 19, top: 16, bottom: -15, near: 1, far: 78 });
-    this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.03;
-    const fill = new THREE.DirectionalLight('#ffe0c4', 1.05);
-    fill.position.set(9, 9, 12);
-    root.add(this.sun, fill);
+    this.sun = sunlight(root, light, { color: '#ffd09a', strength: 4.1, far: 32, fill: ['#ffe0c4', 1.05] });
     if (!light) {
       for (const [x, y, z] of P.LAMPS) {
         const l = new THREE.PointLight('#ffb765', 7, 8, 1.7);
@@ -148,12 +126,7 @@ export class RefineryStage {
       root.add(this.flareLight);
     }
 
-    const line: number[] = [], y = T + 0.012;
-    for (let x = 0; x <= HALL_W; x++) line.push(X0 + x, y, Z0, X0 + x, y, Z1);
-    for (let z = 0; z <= HALL_D; z++) line.push(X0, y, Z0 + z, X1, y, Z0 + z);
-    this.grid = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(line, 3)), new THREE.LineBasicMaterial({ color: '#6b5a48', transparent: true, opacity: 0.3 }));
-    this.grid.visible = false;
-    root.add(this.grid);
+    this.grid = floorGrid(root, HALL_W, HALL_D, '#6b5a48', 0.3);
   }
 
   private get swarms(): Swarm[] {
@@ -180,27 +153,12 @@ export class RefineryStage {
   showGrid(on: boolean): void {
     this.grid.visible = on;
   }
-  private tiles(ps: readonly Placed[], mat: THREE.Material, into: THREE.Group): void {
-    for (const p of ps) {
-      const [w, d] = partSize(p.kind, p.rot), [x, z] = midOf(p);
-      const m = new THREE.Mesh(BOX, mat);
-      m.scale.set(w - 0.06, 0.02, d - 0.06);
-      m.position.set(x, T + 0.03, z);
-      into.add(m);
-    }
-  }
   /** Parts about to be built (null: none); `ok` false: they can't be. */
   setGhost(ps: readonly Placed[] | null, ok = true): void {
     this.ghost.clear();
     if (!ps) return;
-    this.tiles(ps, ok ? TILE.ok : TILE.bad, this.ghost);
-    const ghost = (g: Geoms, x: number, y: number, z: number, a: number) => {
-      const o = new THREE.Group();
-      for (const s of Object.keys(g) as Slot[]) o.add(new THREE.Mesh(g[s], s === 'glow' ? MAT.glow : ok ? GHOST.ok : GHOST.bad));
-      o.position.set(x, y, z);
-      o.rotation.y = a;
-      this.ghost.add(o);
-    };
+    plates(ps, ok ? TILE.ok : TILE.bad, this.ghost);
+    const ghost = (g: Geoms, x: number, y: number, z: number, a: number) => this.ghost.add(ghostModel(g, [x, y, z], a, ok));
     for (const p of ps) {
       const [x, z] = midOf(p);
       if (isPipe(p.kind)) {
@@ -231,7 +189,7 @@ export class RefineryStage {
   setPick(p: Part | null, bad = false): void {
     this.pick.clear();
     if (!p) return;
-    this.tiles([p], bad ? TILE.bad : TILE.pick, this.pick);
+    plates([p], bad ? TILE.bad : TILE.pick, this.pick);
     if (!bad && !isPipe(p.kind)) this.marks(p, this.pick);
   }
   /** With a pipe in hand: arrows, as high as that pipe would run, at every end that has none yet (`only`: of this stuff). */
@@ -377,23 +335,13 @@ export class RefineryStage {
 
   // ---------------------------------------------------------------- every frame
 
-  private puff(x: number, y: number, z: number, r: number, color: string): void {
-    if (this.pn >= PUFFS || r <= 0.001) return;
-    this.puffs.setMatrixAt(this.pn, m4.compose(pos.set(x, y, z), quat.identity(), scl.setScalar(r)));
-    this.puffs.setColorAt(this.pn++, col.set(color));
-  }
-  private bead(x: number, y: number, z: number, r: number, color: string): void {
-    if (this.bn >= BEADS || r <= 0) return;
-    this.beads.setMatrixAt(this.bn, m4.compose(pos.set(x, y, z), quat.identity(), scl.setScalar(r)));
-    this.beads.setColorAt(this.bn++, col.set(color));
-  }
-
   /** `dt`: real seconds, `speed`: the game's (0 = paused), `open` 0–1: how far the roof is off, `oil` 0–1: what waits outside. */
   frame(dt: number, speed: number, open: number, oil: number): void {
     const d = Math.min(dt, 0.1) * speed;
     this.t += d;
     this.sync();
-    this.pn = this.bn = 0;
+    this.puffs.begin();
+    this.beads.begin();
     const run = this.plant.run(), moving = speed > 0 ? performance.now() / 1000 : this.t;
     for (const s of this.shown.values()) this.moveMachine(s, dt, d, run);
     this.flowing(run);
@@ -408,28 +356,17 @@ export class RefineryStage {
     const f = 1 + Math.sin(this.t * 13) * 0.05 + Math.sin(this.t * 7.7) * 0.05;
     this.flame.scale.set(this.burn * (2 - f), this.burn * f, this.burn * (2 - f));
     if (this.flareLight) this.flareLight.intensity = this.burn * 26;
-    // Dust in the sun.
-    const now = performance.now() / 1000;
-    for (let i = 0; i < 60; i++) {
-      const x = X0 + 0.6 + rnd(i) * (HALL_W - 1.2), z = Z0 + 0.6 + rnd(i + 70) * (HALL_D - 2);
-      this.puff(x + Math.sin(now * 0.4 + i) * 0.15, 0.4 + mod(rnd(i + 140) * 2.6 + now * 0.05 * (0.5 + rnd(i)), 2.6), z, 0.011, '#ffe9b8');
-    }
-    this.roof(open);
-    for (const [m, n] of [[this.puffs, this.pn], [this.beads, this.bn]] as const) {
-      m.count = n;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    this.puffs.dust(60, X0, Z0, HALL_W, HALL_D);
+    openHall(this.roofs, [this.front, this.right], open, P.H);
+    this.puffs.done();
+    this.beads.done();
   }
 
   private moveMachine(s: Shown, dt: number, d: number, run: number): void {
     const { part, o } = s, { t } = this;
-    if (s.age < 1) {
-      // New: it drops into place.
-      s.age += dt / 0.35;
-      const u = clamp(s.age);
-      o.scale.setScalar(Math.max(0.05, 1 + 1.6 * (u - 1) ** 3 + 0.6 * (u - 1) ** 2));
-    } else o.scale.setScalar(1);
+    // New: it drops into place.
+    s.age += dt / 0.35;
+    o.scale.setScalar(landing(s.age));
     if (s.cat) s.cat.scale.set(1, 1 + Math.sin(performance.now() / 550) * 0.05, 1);
     const u = this.plant.unit(part), works = u.works && run > 0.03;
     if (s.lamp) s.lamp.material.color.set(u.why && !u.works ? SIGNAL.blocked : works ? SIGNAL.work : SIGNAL.wait);
@@ -440,7 +377,7 @@ export class RefineryStage {
       s.fire.scale.set(1, (0.65 + run * 0.4) * f, 1);
       if (works) for (let i = 0; i < 10; i++) {
         const q = mod(t * 0.14 + i / 10 + part.id * 0.13, 1), at = fromPart(part, M.STACK);
-        this.puff(at[0] + q * 1.9 + Math.sin(i * 5 + t * 0.4) * 0.12 * q, at[1] + 0.2 + q * 1.9, at[2] - q * 0.6, (0.13 + q * 0.34) * Math.min(1, (1 - q) * 4) * (0.6 + run * 0.4), i % 3 ? '#fbeedd' : '#e9dccb');
+        this.puffs.put(at[0] + q * 1.9 + Math.sin(i * 5 + t * 0.4) * 0.12 * q, at[1] + 0.2 + q * 1.9, at[2] - q * 0.6, (0.13 + q * 0.34) * Math.min(1, (1 - q) * 4) * (0.6 + run * 0.4), i % 3 ? '#fbeedd' : '#e9dccb');
       }
     }
     if (part.kind === 'tower' && works) {
@@ -449,7 +386,7 @@ export class RefineryStage {
       for (let i = 0; i < n; i++) for (let j = 0; j < 6; j++) {
         const q = mod(t * (0.35 + rnd(i * 7 + j) * 0.25) + rnd(i * 9 + j * 3), 1), a = M.AZ + (rnd(i * 9 + j) - 0.5) * 2, r = 0.25 + rnd(i * 5 + j + 40) * 0.55;
         const c = `#${col.set(M.floorPaint(i, n)).lerp(WHITE, 0.45).getHexString()}`;
-        this.puff(x + Math.sin(a) * r, M.BASE + i * M.FH + 0.24 + q * (M.FH - 0.32), z + Math.cos(a) * r, (0.04 + rnd(j + i * 2) * 0.07) * Math.min(1, (1 - q) * 4, q * 5), c);
+        this.puffs.put(x + Math.sin(a) * r, M.BASE + i * M.FH + 0.24 + q * (M.FH - 0.32), z + Math.cos(a) * r, (0.04 + rnd(j + i * 2) * 0.07) * Math.min(1, (1 - q) * 4, q * 5), c);
       }
     }
     if (s.liquid) {
@@ -483,20 +420,8 @@ export class RefineryStage {
     for (const f of this.plant.flows()) {
       if (f.stuff === 'cracked' && !cracks) continue;
       const u = mod(this.t * 1.5 * (0.4 + run * 0.6), 1), [ax, az] = f.a, [bx, bz] = f.b;
-      this.bead(X0 + 0.5 + mix(ax, bx, u), Y[f.stuff] + 0.09, Z0 + 0.5 + mix(az, bz, u), 0.055, BEAD[f.stuff]);
+      this.beads.put(X0 + 0.5 + mix(ax, bx, u), Y[f.stuff] + 0.09, Z0 + 0.5 + mix(az, bz, u), 0.055, BEAD[f.stuff]);
     }
-  }
-
-  private roof(open: number): void {
-    this.roofs.forEach((o, i) => {
-      const u = ease(clamp(open * 1.9 - i * 0.18));
-      o.position.y = P.H + 0.14 + u * u * 14;
-      o.rotation.z = u * 0.12;
-      o.visible = u < 0.995;
-    });
-    const w = ease(clamp(open * 1.9 - 0.75));
-    this.front.position.y = this.right.position.y = -w * (P.H + 0.35);
-    this.front.visible = this.right.visible = w < 0.97;
   }
 }
 

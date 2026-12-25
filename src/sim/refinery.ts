@@ -23,6 +23,7 @@
  */
 
 import { ROT_DIR, type Rot } from './interior';
+import { LaidOut, footprint } from './layout';
 import { bits, joined, opposite, piping } from './piping';
 
 export const HALL_W = 18;
@@ -163,27 +164,7 @@ const TOP_LEVEL = 5;
 
 // ---- layout
 
-export function partSize(kind: PartKind, rot: Rot): [number, number] {
-  const [l, w] = PARTS[kind].size;
-  return rot % 2 ? [w, l] : [l, w];
-}
-export function partTiles(p: Pick<Placed, 'kind' | 'x' | 'z' | 'rot'>): Array<[number, number]> {
-  const [w, d] = partSize(p.kind, p.rot), out: Array<[number, number]> = [];
-  for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) out.push([p.x + i, p.z + j]);
-  return out;
-}
-/** Where a part goes when the cursor is on tile (x, z): centred on it. */
-export function partCorner(kind: PartKind, x: number, z: number, rot: Rot): [number, number] {
-  const [w, d] = partSize(kind, rot);
-  return [x - Math.floor(w / 2), z - Math.floor(d / 2)];
-}
-/** A machine's own tile frame → tile of the hall: `along` its direction from its back, `across` from its left. */
-function local(p: Placed, along: number, across: number): [number, number] {
-  const [l, w] = PARTS[p.kind].size, [tw, td] = partSize(p.kind, p.rot);
-  const [dx, dz] = ROT_DIR[p.rot], [sx, sz] = ROT_DIR[(p.rot + 1) % 4];
-  const a = along + 0.5 - l / 2, b = across + 0.5 - w / 2;
-  return [Math.floor(p.x + tw / 2 + dx * a + sx * b), Math.floor(p.z + td / 2 + dz * a + sz * b)];
-}
+export const { partSize, partTiles, partCorner, local } = footprint<PartKind>((k) => PARTS[k].size);
 export interface Port {
   /** What may run there (a tank: whatever comes first). */
   takes: readonly Stuff[];
@@ -455,15 +436,10 @@ const MONTH = 30;
 /** What is shown follows what happens over about this many seconds. */
 const TAU = 4;
 
-type Listener = () => void;
 const none = (): Record<Cut | 'cracked', number> => ({ petrol: 0, mid: 0, heavy: 0, cracked: 0 });
 
-export class RefinerySim {
-  private list: readonly Part[] = [];
+export class RefinerySim extends LaidOut<Placed, Part> {
   private net: Net | null = null;
-  private nextId = 1;
-  private readonly listeners = new Set<Listener>();
-  private past: Array<readonly Part[]> = [];
   private chosen: Grade = 'plain';
   private level = 1;
   private stock = none();
@@ -482,14 +458,13 @@ export class RefinerySim {
 
   // ---------------------------------------------------------------- layout
 
-  get parts(): readonly Part[] {
-    return this.list;
+  protected cost = partsCost;
+  protected bare = bare;
+  protected evicts(a: Placed, b: Part): boolean {
+    if (!replaces(a.kind, b.kind)) return false;
+    const mine = new Set(partTiles(a).map(([x, z]) => key(x, z)));
+    return partTiles(b).some(([x, z]) => mine.has(key(x, z)));
   }
-  subscribe = (l: Listener): (() => void) => {
-    this.listeners.add(l);
-    return () => this.listeners.delete(l);
-  };
-  getParts = (): readonly Part[] => this.list;
   get empty(): boolean {
     return !this.list.length;
   }
@@ -500,16 +475,6 @@ export class RefinerySim {
     return this.list.find((p) => p.kind === 'tower') ?? null;
   }
 
-  /** The layout with `add` put into it (the pipes in its place go); nothing is changed. */
-  with(add: Layout): Part[] {
-    let next = this.list.slice();
-    for (const a of add) {
-      const mine = new Set(partTiles(a).map(([x, z]) => key(x, z)));
-      next = next.filter((q) => !replaces(a.kind, q.kind) || !partTiles(q).some(([x, z]) => mine.has(key(x, z))));
-      next.push({ ...bare(a), id: this.nextId++ });
-    }
-    return next;
-  }
   /** The layout with `p` turned a quarter about its middle (null: no room). */
   turned(p: Part): Part[] | null {
     const [ax, az] = partCorner(p.kind, 0, 0, p.rot), rot = ((p.rot + 1) % 4) as Rot;
@@ -536,28 +501,8 @@ export class RefinerySim {
     return this.towered((t) => ({ taps: CUTS.filter((c) => (c === cut ? on : t.taps?.includes(c))) }));
   }
 
-  /** Change the layout; returns what it costs (negative: money back). */
-  set(next: readonly Part[], remember = true): number {
-    const cost = partsCost(next) - partsCost(this.list);
-    if (remember) {
-      this.past.push(this.list);
-      if (this.past.length > 40) this.past.shift();
-    }
-    this.list = next;
+  protected changed(): void {
     this.net = null;
-    this.tell();
-    return cost;
-  }
-  undoCost(): number | null {
-    const was = this.past[this.past.length - 1];
-    return was ? partsCost(was) - partsCost(this.list) : null;
-  }
-  undo(): void {
-    const was = this.past.pop();
-    if (was) this.set(was, false);
-  }
-  private tell(): void {
-    for (const l of this.listeners) l();
   }
   setGrade(g: Grade): void {
     this.chosen = g;

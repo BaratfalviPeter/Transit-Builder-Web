@@ -18,7 +18,6 @@ import {
   STUFF_NAME,
   isRefinery,
   useGame,
-  useGameSnapshot,
   useInteriorSnapshot,
   useInteriorStore,
   useProductionVersion,
@@ -59,6 +58,7 @@ import {
 import { play } from '../audio/engine';
 import { HallFrame, Steps, dragTo, money, useHallKeys, type HallCamera, type OnTile, type Tile } from '../factory/hallView';
 import { useQuality } from '../render/quality';
+import { useLayout, useLeaving, useStroke } from '../factory/useLayout';
 import { Pin, type Pins } from '../ui/Pin';
 import { FLARE_AT, OIL_AT, RefineryStage, floorAt, labelOver, nextFloorAt, openingOn, partOn, worldAt } from './RefineryStage';
 import { PAINT, Y } from './models';
@@ -92,7 +92,6 @@ function Hall({ st }: { st: Station }) {
   const store = useInteriorStore();
   const prod = store.production;
   const game = useGame();
-  const snap = useGameSnapshot();
   const q = useQuality();
   useProductionVersion();
   const plant = prod.refine(st.id);
@@ -110,9 +109,9 @@ function Hall({ st }: { st: Station }) {
   const [stuff, setStuff] = useState<Stuff | null>(null);
   /** The floor of the tower the pointer is on. */
   const [floor, setFloor] = useState<number | null>(null);
-  const [path, setPath] = useState<Tile[] | null>(null);
+  const { path, now, setPath } = useStroke();
   const [picked, setPicked] = useState<number | null>(null);
-  const [leaving, setLeaving] = useState(false);
+  const { leaving, close } = useLeaving();
 
   const level = plant.getLevel();
   const oil = Math.floor(prod.inboundStock(st.id).oil ?? 0), fuel = Math.floor(prod.stationStock(st.id).fuel ?? 0);
@@ -120,63 +119,29 @@ function Hall({ st }: { st: Station }) {
   const sel = parts.find((p) => p.id === picked) ?? null;
   const tower = plant.tower;
 
-  const close = useCallback(() => {
-    setLeaving(true);
-    setTimeout(() => store.close(), 220);
-  }, [store]);
-  useEffect(() => {
-    if (snap.bankrupt) store.close();
-  }, [snap.bankrupt, store]);
-
   // ------------------------------------------------------------ changing the layout
-  const pay = (cost: number): boolean => {
-    if (cost > 0 && !game.canAfford(cost)) {
-      play('warn', { gap: 0.5 });
-      return false;
-    }
-    if (cost > 0) game.spend(cost);
-    else if (cost < 0) game.refund(-cost);
-    return true;
-  };
-  /** Put `next` in place if there is money for it. */
-  const apply = (next: readonly Part[], sound: 'build' | 'demolish' | 'clack' = 'build'): boolean => {
-    if (!pay(partsCost(next) - partsCost(plant.parts))) return false;
-    plant.set(next);
-    play(sound, { gap: 0.06 });
-    return true;
-  };
-  const undo = () => {
-    const cost = plant.undoCost();
-    if (cost === null || !pay(cost)) return;
-    plant.undo();
-    play('demolish', { gain: 0.5 });
-  };
-  const remove = (p: Part) => apply(plant.parts.filter((x) => x.id !== p.id), 'demolish');
-  const turn = (p: Part) => {
-    const all = plant.turned(p);
-    if (!all) play('warn', { gap: 0.5 });
-    else if (apply(all, 'clack')) setPicked(all[all.length - 1].id);
-  };
+  const { apply, undo, remove, turn } = useLayout(plant, partsCost, setPicked);
   const grow = () => {
     if (plant.floorProblem()) play('warn', { gap: 0.5 });
     else apply(plant.withFloor());
   };
   const tap = (cut: Cut, on = true) => apply(plant.withTap(cut, on), 'clack');
 
-  /** What the tool would build at the cursor, and why it can't. */
-  const draft = ((): { ps: Placed[]; why: string | null; cost: number } | null => {
+  /** What the tool would build with the cursor on `tile`, and why it can't. */
+  const draftAt = (tile: Tile | null): { ps: Placed[]; why: string | null; cost: number } | null => {
     if (tool === 'pipe') {
-      if (!stuff || !(path || hover)) return null;
-      const ps = drawPipe(plant.parts, stuff, path ?? [hover as Tile]);
+      if (!stuff || !(path || tile)) return null;
+      const ps = drawPipe(plant.parts, stuff, path ?? [tile as Tile]);
       const cost = partsCost(plant.with(ps)) - partsCost(plant.parts);
       return { ps, cost, why: path && cost > 0 && !game.canAfford(cost) ? 'Nincs rá elég pénz' : null };
     }
-    if (!isUnit(tool) || !hover) return null;
-    const [x, z] = partCorner(tool, hover[0], hover[1], rot);
+    if (!isUnit(tool) || !tile) return null;
+    const [x, z] = partCorner(tool, tile[0], tile[1], rot);
     const p: Placed = { kind: tool, x, z, rot, ...(tool === 'tower' ? { floors: 1, taps: [] } : {}) };
     const cost = partsCost(plant.with([p])) - partsCost(plant.parts);
     return { ps: [p], cost, why: partProblem(plant.parts, p, level) ?? (cost > 0 && !game.canAfford(cost) ? 'Nincs rá elég pénz' : null) };
-  })();
+  };
+  const draft = draftAt(hover);
   const shown = draft && (tool !== 'pipe' || path) ? draft : null;
   const draftKey = shown ? JSON.stringify([shown.ps, shown.why]) : '';
   useEffect(() => {
@@ -196,6 +161,8 @@ function Hall({ st }: { st: Station }) {
   const pointer = useRef<OnTile<Part>>(() => {});
   /** How high the pointer met what it is on. */
   const met = useRef(0);
+  /** What the pipe being drawn carries. */
+  const inHand = useRef<Stuff | null>(null);
   /** Pulling pipes down by dragging: this kind of them. */
   const wiping = useRef<PartKind | null>(null);
   pointer.current = (kind, tile, part) => {
@@ -204,10 +171,11 @@ function Hall({ st }: { st: Station }) {
       setOver(part?.id ?? null);
       setFloor(part?.kind === 'tower' ? floorAt(met.current, part.floors ?? 1) : null);
       if (tool === 'pipe') {
-        if (path && stuff && tile) {
-          const next = dragTo(path, tile, (x, z) => !partProblem(plant.parts, { kind: stuff, x, z, rot: 0 }, level));
-          if (next !== path) setPath(next);
-        } else if (!path) setStuff(part && isPipe(part.kind) ? part.kind : tile ? stuffAt(plant.parts, ...tile) : null);
+        const drawn = now(), carries = inHand.current;
+        if (drawn && carries && tile) {
+          const next = dragTo(drawn, tile, (x, z) => !partProblem(plant.parts, { kind: carries, x, z, rot: 0 }, level));
+          if (next !== drawn) setPath(next);
+        } else if (!drawn) setStuff(part && isPipe(part.kind) ? part.kind : tile ? stuffAt(plant.parts, ...tile) : null);
       }
       if (part && wiping.current === part.kind) remove(part);
       return;
@@ -219,6 +187,7 @@ function Hall({ st }: { st: Station }) {
         remove(part);
       } else if (tool === 'pipe') {
         const from = part && isPipe(part.kind) ? part.kind : tile ? stuffAt(plant.parts, ...tile) : null;
+        inHand.current = from;
         setStuff(from);
         if (from && tile) setPath([tile]);
         else play('warn', { gap: 0.5 });
@@ -228,20 +197,24 @@ function Hall({ st }: { st: Station }) {
     if (!tool) setPicked(part?.id ?? null);
     else if (tool === 'floor') grow();
     else if (tool === 'tap') {
-      if (tapHere && !tower?.taps?.includes(tapHere)) tap(tapHere);
+      // (Where the click itself was: the last drawn place may be behind a quick hand.)
+      const n = part?.kind === 'tower' ? (part.floors ?? 1) : 0, cut = n ? cutOf(floorAt(met.current, n), n) : null;
+      if (cut && !tower?.taps?.includes(cut)) tap(cut);
       else play('warn', { gap: 0.5 });
     } else if (isUnit(tool)) {
-      if (draft && !draft.why) apply(plant.with(draft.ps));
+      const here = draftAt(tile);
+      if (here && !here.why) apply(plant.with(here.ps));
       else play('warn', { gap: 0.5 });
     }
   };
   const release = useRef(() => {});
   release.current = () => {
     wiping.current = null;
-    if (!path || !stuff) return;
+    const drawn = now(), carries = inHand.current;
+    if (!drawn || !carries) return;
     setPath(null);
     // (A click on an arrow lays one tile, one on a pipe nothing.)
-    if (path.length > 1 || !plant.parts.some((p) => p.kind === stuff && p.x === path[0][0] && p.z === path[0][1])) apply(plant.with(drawPipe(plant.parts, stuff, path)), 'clack');
+    if (drawn.length > 1 || !plant.parts.some((p) => p.kind === carries && p.x === drawn[0][0] && p.z === drawn[0][1])) apply(plant.with(drawPipe(plant.parts, carries, drawn)), 'clack');
   };
   useEffect(() => {
     const up = () => release.current();
@@ -329,7 +302,7 @@ function Hall({ st }: { st: Station }) {
     if (tool) return `${PARTS[tool].hint.replace(/\.$/, '')}${tool === 'plant' ? '' : ' · Q: forgatás'}${draft?.cost ? ` · ${money(draft.cost)}` : ''} · Esc: vége`;
     return 'Húzás: mozgás · jobb húzás: forgatás · görgő: zoom · kattints egy gépre: mit csinál éppen';
   })();
-  const now = tower?.floors ?? 1, gain = (n: number) => `${Math.round(yieldOf(n, parts.some((p) => p.kind === 'lab')).petrol * 100)}%`;
+  const floors = tower?.floors ?? 1, gain = (n: number) => `${Math.round(yieldOf(n, parts.some((p) => p.kind === 'lab')).petrol * 100)}%`;
 
   return (
     <HallFrame
@@ -356,7 +329,7 @@ function Hall({ st }: { st: Station }) {
           )}
           {tool === 'floor' && topAt && !noFloor && (
             <Pin pins={pins} at={topAt}>
-              {now + 1}. emelet: {now + 1 > MIN_FLOORS ? `${gain(now)} → ${gain(now + 1)} benzin` : now + 1 === MIN_FLOORS ? 'innentől működik' : `még ${MIN_FLOORS - now - 1} kell utána`}
+              {floors + 1}. emelet: {floors + 1 > MIN_FLOORS ? `${gain(floors)} → ${gain(floors + 1)} benzin` : floors + 1 === MIN_FLOORS ? 'innentől működik' : `még ${MIN_FLOORS - floors - 1} kell utána`}
             </Pin>
           )}
           {report.spot && !tool && !sel && (

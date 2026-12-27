@@ -2,6 +2,8 @@
 
 Állapot: **terv, kód még nincs hozzá** (2026-12-27). A nagy ötlet a felhasználóé, a részleteket közösen beszéltük meg.
 
+**Képekben: [látványterv](megyek/README.md)** (45 kép, tíz megye témája, a város lépcsői, az ünnep, a sorrend). A témák 💡 javaslatok, a felhasználó még nem döntött róluk.
+
 Jelölések, hogy később is látszódjon, mi honnan jön:
 
 - ✅ **eldöntve**: a felhasználó kérte, vagy jóváhagyta
@@ -235,6 +237,8 @@ A megye kártyáján jelvény mutatja: **„✔ Beállt”**, vagy azt, hogy mi 
 | **Kutatós megye** (a felhasználó ötlete, még nem biztos) | tudás, találmányok | egyetem, labor | **embereket kell szállítani**, nem árut: kutatókat, diákokat |
 | Sivatag | homok, üveg, réz | üveghuta | kevés víz, napenergia |
 
+💡 **A látványterv tíz témája** ([képek és részletek](megyek/README.md)), a fenti táblázat folytatása. Mindegyiknek egy olyan szabálya van, ami máshol nincs: Zöldvölgy (alapok), Aranymező (évszakok), Vashegy (hó), Kékpart (romló áru, hajók), Homokpuszta (víz), Napdomb (érlelés), Tűzhegy (kitörés), Tudásliget (embert szállítasz), Gépváros (sok alkatrész egyszerre), Csillagföld (rakéta, a végső cél). Tartalék: Jégvidék, Szigetvilág, Vidámpark-megye, Várvidék, Filmváros.
+
 A síkság jó második megye: a tanyákat és szántóföldeket már a tájfelújításkor is ide tettük félre, és az élelmiszert minden város kérheti.
 
 💡 **Egy megye akkor jó, ha:**
@@ -305,7 +309,7 @@ A 2. és 3. lépés között érdemes megállni és dönteni.
 7. Melyik legyen a második megye? (javaslat: síkság)
 8. Mi legyen meg minden megyében, és mi csak egyben?
 9. Mi nyissa meg a következő megyét: pénz, lakosság vagy feladat?
-10. Mi a játék végső célja, ha minden megye kész?
+10. Mi a játék végső célja, ha minden megye kész? (javaslat a látványtervből: rakéta, amihez minden megye ad valamit)
 
 ## 12. Kapcsolódó ötletek
 

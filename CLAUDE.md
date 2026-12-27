@@ -8,12 +8,12 @@ lépések” részt.
 ## A projekt röviden
 Magyar nyelvű, böngészős 3D logisztikai/városépítő játék (Transport
 Tycoon-szerű). Domborzat, utak, autópálya, sínek, iparágak, állomások, raktár, olajlánc,
-kamion- és vonatjáratok, város árammal és kereslettel, szerződések, jelzések; a gyár, a bánya, a fatelep és az erőmű belseje.
+kamion- és vonatjáratok, város árammal és kereslettel, szerződések, jelzések; a gyár, a bánya, a fatelep, az erőmű és a finomító belseje.
 
 - **Stack:** React 18 + React Three Fiber v8 + drei + three r169 + Vite + TypeScript
 - `src/sim/`: tiszta TS szimuláció (megfigyelhető store-ok + `useSyncExternalStore`)
 - `src/render/`: R3F 3D render (modellek, terep, járművek)
-- `src/factory/`: a GYÁR BELSEJE (saját Canvas, sima three.js jelenet); `src/mine/`: a BÁNYA, `src/mill/`: a FATELEP, `src/plant/`: az ERŐMŰ BELSEJE (ugyanígy)
+- `src/factory/`: a GYÁR BELSEJE (saját Canvas, sima three.js jelenet); `src/mine/`: a BÁNYA, `src/mill/`: a FATELEP, `src/plant/`: az ERŐMŰ, `src/refinery/`: a FINOMÍTÓ BELSEJE (ugyanígy)
 - `src/ui/`: DOM UI — `GameUI.tsx` (felső sáv, panelgombok, alsó eszköztár, oldalpanel:
   Járatok / Pénzügyek / Szerződések / Jelzések / Játék / Dev, súgó, gyorsbillentyűk).
 - `src/audio/`: hangok és zene, kódból
@@ -137,6 +137,13 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   2,2 magasan fut, ezért gőzcsőnél az egér ezt a síkot nézi (`HallScene height`), nem a padlót. Nyitott vég: piros sapka (`CAP`); csővel a kézben nyíl mutatja a bekötetlen helyeket (`setWanted`); a tartály egy csonkkal kötődik (`tankTap`).
   Jelzések: `plant …` kulcsok; mentés: `ProductionSave.plants`. LÁTVÁNY: `models.ts`, `hall.ts` (csarnok, udvar, a falon a nagy nyomásmérő és a VÁROS TÁBLÁJA: annyi ablak világít, ahány százalék áramot kap), `PlantStage.ts` (a `FactoryStage` segédeit használja: `Swarm`, `Worker`;
   ~50 rajzolási hívás), `PlantView.tsx` (`.fv` + `.pw-` osztályok). KÖZÖS a gyárral: `src/factory/hallView.tsx` (`HallFrame`: Canvas, kamera, egér, felső sáv, eszköztár; `useHallKeys`, `dragTo`, `Steps`) — új, rácsos csarnokhoz EZT használd, `usePlantSound.ts`. Teszt: `tests/plant.test.ts`, a `smoke` is belép.
+- **FINOMÍTÓ BELSEJE** (2026-12, látványterv után jóváhagyva; KÖTELEZŐ, üresen indul, NINCS egy gombos kész finomító). SZABÁLYOK: `src/sim/refinery.ts` (`RefinerySim`, tiszta TS): 18×12-es csarnok, az olaj a bal falnál jön be (`INLET`), a benzin jobb oldalt megy ki (`OUTLET`):
+  `furnace` → `tower` (egy darab, `floors` 1–8, `MIN_FLOORS` 3; emelet = `withFloor`, csap = `withTap`, melyik emeleten mi gyűlik: `cutOf`) → `tank` → (`mixer`, 2. szint) → kint. `cracker` (4.): maradék → krakkolt benzin; `lab` (3.): jobb szétválasztás; `yieldOf(emelet, labor)` = arányok. Ami gáz vagy nem fér el, a fáklyán ég el (`flare()`).
+  Benzin: `GRADES` 'plain' | 'good' | 'premium' (`setGrade`, `gradeProblem`, `mix`): a megálló benzinjének átlagos szorzója a `ProductionSim.fuelPay()`, ezzel fizet a város (alapérték 36 → 52, mert 100 olajból már nem 100 benzin lesz: kis finomítónál ~52, készen ~92). `report()`: `step` 0–4 (`REFINERY_STEPS`), `state` ('setup' | 'nooil' | 'full' | 'ok'),
+  `waste`, `outcome`, `over`, `spot + why`. Szint: az elvitt benzinnel nő (`REFINERY_LEVEL_FUEL`), nem esik vissza. Megálló-azonosító szerint: `ProductionSim.refine(id)`, mentve `refineries`; `settle(1|2|3)` csak régi mentés, bot, tesztek. A „+1 lepárlóoszlop” (`units`) megszűnt: a kinti modell méretét a `size()` (1–3) adja. Jelzések: `refine / full / input / flare …` kulcsok.
+  CSÖVEK: közös modul `src/sim/piping.ts` (az erőmű is ezt használja): egy cső csak arra megy tovább, amerre húzták. EGY cső-eszköz van: amiben a húzás indul (színes nyíl: `openings` / `openingOn`, vagy meglévő cső), az megy benne. Anyagonként más magasságban futnak (`models.ts` `Y`), húzáskor az egér ezt a síkot nézi (`HallScene height`).
+  KÖZÖS AZ ERŐMŰVEL (új csöves csarnokhoz is EZEKET használd): `src/sim/layout.ts` (`footprint`, `LaidOut`: elrendezés, visszavonás), `src/factory/hallStage.ts` (`Dots`, `sunlight`, `floorGrid`, `places`, `ghostModel`, `openHall`), `src/factory/useLayout.ts` (`useLayout`, `useLeaving`, `useStroke`: a húzás legfrissebb mezői, egy képkockával sincs lemaradva).
+  LÁTVÁNY: `models.ts`, `hall.ts` (csarnok, kint olajtartály, a hátsó fal mögött a fáklya, tartálykamion), `RefineryStage.ts` (a cső fehér modell, példányonként színezve: `Swarm.put(…, color, tall)`), `RefineryView.tsx` (`HallFrame`, `.rf-` osztályok), `useRefinerySound.ts`. Az `InteriorStore.open(st.anchor)` nyitja. Teszt: `tests/refinery-inside.test.ts`, a `smoke` is belép (egy finomítót tesz a mentett állásba).
 - **GYÁR BELSEJE** (2026-12, a felhasználó a képtervek / videó alapján jóváhagyta; a régi `src/interior/` törölve). KÖTELEZŐ (2026-12, a felhasználó
   kérte), mint a bánya: üresen indul, a deszka enélkül csak gyűlik; NINCS egy gombos kész sor, és ne is legyen („a játékosnak kelljen tényleg összeraknia”). A szalagon KÖTEG megy
   (`PLANKS_PER_LOAD` 2 deszka) → `BOX_GOODS`: 3 áru, festve 4. Egy sor 16 deszka / hó (egy 2. szintű fatelep 15-öt ad), `DOUBLE` 32, a szalag kb. 70. `report().step` (0–`LINE_STEPS` 4): meddig jut a deszka →
@@ -624,6 +631,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   is (`lotGives`). A megállók rajza a megállólista változására is frissül (`StationsM`). Csak benzin van; a többi
   melléktermék (fűtőolaj, dízel, kerozin, bitumen) az `ötletek.md`-ben. Modellnéző: Refinery, RefineryMax. Teszt:
   scratchpad `refine.ts` (vonat: depó → finomító), `refcity.ts` (kamion: finomító → város).
+  (A lepárlóoszlop-gomb és a $15 000-os ár megszűnt: lásd FINOMÍTÓ BELSEJE.)
   ÚJ MODELL + MŰKÖDÉS (2026-12; a fenti oszlop / kemence / fáklya leírást felváltja): `RefineryModel.tsx` `RefineryPlant`
   (`modelKit`, egységszámonként gyorsítótárazva, a `StaticBatch`-en KÍVÜL: `noPlant`, eltolás: `oilLotShift`): kemence → lepárlóoszlop
   (sztripper, hőcserélők, reflux tartály) → csőhíd 4 léghűtő ventilátorral → olaj- és benzintartály (úszó tető + külső mérce a készlet
@@ -761,7 +769,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#124): GYÁR BELSEJE + JELZÉSEK + SZERZŐDÉSEK + KIHASZNÁLTSÁG / FORGALOM + dugó-javítások; előtte ÍVES / ÁTLÓS UTAK + CSOMÓPONTOK + ÍVES AUTÓPÁLYA (az új útrendszer 1–3. része) + a régi részek átnézése + raktár-korlátok, ❗ jelzés.
 - Mergelve (#125): bánya belseje + forgalmi vonalak + kötelező gyár.
 - Mergelve (#126): FATELEP BELSEJE (tetszett neki).
-- Nyitott PR (#127): a kereszteződésben nem áll meg a sor + ERŐMŰ BELSEJE (a felhasználó még nem látta).
+- Mergelve (#127): a kereszteződésben nem áll meg a sor + ERŐMŰ BELSEJE (tetszett neki, egy-két simítást később mond).
+- PR #128: a finomító és a város látványterve + FINOMÍTÓ BELSEJE (a felhasználó teszteli).
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -787,7 +796,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 ## Következő lépések
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
   játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a
-  GYÁR: KÉSZ (tetszett neki), majd a BÁNYA: KÉSZ egyben (tetszett neki, egy-két simítást később mond) → FATELEP: KÉSZ (tetszett neki) → ERŐMŰ: KÉSZ (véleményt vár) → utána a többi belső: város, finomító (az olajfúró, olajdepó, raktár nem kap) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
+  GYÁR: KÉSZ (tetszett neki), majd a BÁNYA: KÉSZ egyben (tetszett neki, egy-két simítást később mond) → FATELEP: KÉSZ (tetszett neki) → ERŐMŰ: KÉSZ (tetszett neki) → FINOMÍTÓ: KÉSZ (a felhasználó teszteli) → utána a VÁROS (az olajfúró, olajdepó, raktár nem kap; a látványterve kész: Mini Motorways-szerű legyen, és csak később nyíljon meg, a mikor még nincs eldöntve: `ötletek.md` + `docs/tervek/`) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
 - ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
   körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).

@@ -3,7 +3,7 @@
  * jump, stand for long, carry more than they can?
  */
 
-import { CellType, laneAt, TransportSim, WAGON_CAPACITY, type Item, type TerrainStore, type TruckPose } from '../../src/sim';
+import { CellType, isRefinery, laneAt, TransportSim, WAGON_CAPACITY, type Item, type TerrainStore, type TruckPose } from '../../src/sim';
 import { pathValid } from '../../src/sim/rail';
 import { ProductionSim } from '../../src/sim/production';
 
@@ -56,13 +56,14 @@ export class World {
   private step = 0;
   private last = new Map<string, Pt>();
 
-  /** (Its factories, mills and power plants are set up inside, so that there is something to carry.) */
+  /** (Its factories, mills, power plants and refineries are set up inside, so that there is something to carry.) */
   constructor(readonly store: TerrainStore) {
     store.getMap().cells.forEach((r, x) => r.forEach((c, z) => {
       if (c === CellType.Factory) this.prod.floor([x, z]).settle(32);
       if (c === CellType.LumberMill) this.prod.mill(store.getMap(), [x, z]).settle(18, true);
       if (c === CellType.PowerPlant) this.prod.plant([x, z]).settle(400);
     }));
+    for (const st of store.getMap().stations ?? []) if (isRefinery(st)) this.prod.refine(st.id).settle(2);
   }
 
   /** Everything the industries' stops and the vehicles hold of `item`. */

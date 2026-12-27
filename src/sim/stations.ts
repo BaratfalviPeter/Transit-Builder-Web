@@ -51,7 +51,7 @@ export interface Station {
   /** An oil depot's truck bays (1–5, missing = 2) and rail tracks (1–3, missing = 1). */
   readonly bays?: number;
   readonly tracks?: number;
-  /** A refinery's distillation columns (1–3, missing = 1). */
+  /** A refinery's units, in saves from before it had an inside (production.ts). */
   readonly units?: number;
   /** A rail station's platform runs this many cells past the lot at each end (0…3). */
   readonly ext?: number;

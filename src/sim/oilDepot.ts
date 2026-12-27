@@ -121,21 +121,15 @@ export const isOilDepot = (s: Station): boolean => s.kind === 'oil';
 
 /**
  * THE REFINERY (finomító) is built on the same lot as the oil depot — the same
- * truck loading U and rail tracks under a gantry, the same upgrades — with
- * distillation columns in place of the tank farm: oil comes in by truck / train,
- * petrol goes out the same way (production.ts turns it, REFINERY_RATE per column).
+ * truck loading U and rail tracks under a gantry, the same upgrades — with the
+ * plant in place of the tank farm: oil comes in by truck / train, petrol goes out
+ * the same way. What it makes comes from what is built inside (refinery.ts).
  */
 export const isRefinery = (s: Station): boolean => s.kind === 'refinery';
 /** A stop on such a lot (oil depot or refinery). */
 export const isOilLot = (s: Station): boolean => s.kind === 'oil' || s.kind === 'refinery';
-export const REFINERY_PRICE = 15000;
-/** One more distillation column (more petrol a second). */
-export const REFINERY_UNIT_PRICE = 6000;
-export const MAX_REFINERY_UNITS = 3;
-/** What each unit is (they look different, each adds REFINERY_RATE). */
-export const REFINERY_UNIT_NAMES = ['Lepárlóoszlop', 'Vákuumoszlop', 'Krakkoló'] as const;
-/** Petrol a second per column (from as much oil). */
-export const REFINERY_RATE = 1;
+/** (Empty: its machines are bought inside.) */
+export const REFINERY_PRICE = 7000;
 /** What the lot gives out: the depot its oil, the refinery its petrol. */
 export const lotProduct = (s: Station): Item => (isRefinery(s) ? 'fuel' : 'oil');
 /** What the lot takes in (the refinery: oil; the depot: nothing — its oil comes by pipe). */

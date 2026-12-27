@@ -41,8 +41,8 @@ describe('finomító', () => {
     const { w, refinery } = oilWorld();
     w.run(20);
     expect(w.prod.refinery(refinery.id)).toMatchObject({ idle: 'nooil' });
-    w.prod.deliver(refinery.id, 'oil', 40);
-    w.run(20);
+    w.prod.deliver(refinery.id, 'oil', 60);
+    w.run(25);
     expect(w.prod.refinery(refinery.id).idle).toBeNull();
     expect(w.prod.stationStock(refinery.id).fuel).toBeGreaterThan(10);
   });

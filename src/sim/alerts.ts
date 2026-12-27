@@ -18,6 +18,7 @@ import { isRefinery } from './oilDepot';
 import { LINE_STEPS, PLANKS_PER_LOAD } from './factory';
 import { SOON, VERY_SOON } from './mine';
 import { WOOD_SOON } from './mill';
+import { REFINERY_STEPS, STUFF_NAME } from './refinery';
 import { PLANT_STEPS, WINTER, type Bottleneck } from './plant';
 import { FIXED_PRODUCTION, STATION_CAPACITY, type ProductionSim } from './production';
 import { stopGivesOut, stopTakesIn, type Station } from './stations';
@@ -85,14 +86,13 @@ export function findProblems({ map, transport, production, city, history }: Aler
   for (const [key, stops] of industries) {
     const [ax, az] = stops[0].anchor;
     if (isRefinery(stops[0])) {
-      const { idle } = production.refinery(stops[0].id);
-      const at = stopCenter(stops[0]);
-      if (idle && served.has(stops[0].id))
-        out.push(
-          idle === 'full'
-            ? { key: `full ${key}`, icon: '🏭', text: 'A finomító leállt: nem fér több benzin', hint: 'Vidd a benzint a városba (több kamion / vonat).', at, anchor: stops[0].anchor, tone: 'bad', after: 15 }
-            : { key: `input ${key}`, icon: '🏭', text: 'A finomító áll: nincs olaj', hint: 'Hozz bele olajat az olajdepóból (több jármű).', at, anchor: stops[0].anchor, tone: 'bad', after: 60 },
-        );
+      const plant = production.refine(stops[0].id), r = plant.report();
+      const at = stopCenter(stops[0]), inside = 'Kijelölés → finomító → Belépés a finomítóba';
+      const tell = (k: string, text: string, hint: string, tone: Problem['tone'], after: number) => out.push({ key: `${k} ${key}`, icon: '🏭', text, hint, at, anchor: stops[0].anchor, tone, after });
+      if (r.step < REFINERY_STEPS) tell('refine', plant.empty ? 'A finomító üres: nem készít benzint' : 'A finomító nem készít benzint: nincs összekötve', `${inside}: ${r.why ? r.why.toLowerCase() : 'kemence → torony → tartály, csövekkel összekötve'}.`, 'bad', 3);
+      else if (r.state === 'full') tell('full', 'A finomító leállt: nem fér több benzin', 'Vidd a benzint a városba (több kamion / vonat).', 'bad', 15);
+      else if (r.state === 'nooil' && served.has(stops[0].id)) tell('input', 'A finomító áll: nincs olaj', 'Hozz bele olajat az olajdepóból (több jármű).', 'bad', 60);
+      else if (r.over && r.waste > 0.25) tell('flare', `Megtelt a ${STUFF_NAME[r.over]} tartálya: az olaj ${Math.round(r.waste * 100)}%-a elég a fáklyán`, plant.getLevel() < 4 ? `${inside}: magasabb torony vagy keverő kell.` : `${inside}: egy krakkoló ebből is benzint csinál.`, 'warn', 30);
       continue;
     }
     const type = map.cells[ax][az];

@@ -20,6 +20,7 @@ export * from './mine';
 // (The rest of it is only for the mill's own view and the tests.)
 export { MillSim, WOOD_SOON, type MillReport, type MillSave, type MillEvent } from './mill';
 // (The same with the power plant's.)
+export { RefinerySim, REFINERY_STEPS, STUFF_NAME, type RefineryReport, type RefinerySave } from './refinery';
 export { PlantSim, PLANT_STEPS, WINTER, winterOf, type PlantReport, type PlantSave } from './plant';
 export * from './production';
 export * from './InteriorStore';
@@ -51,10 +52,6 @@ export * from './interchange';
 export {
   OIL_DEPOT_PRICE,
   REFINERY_PRICE,
-  REFINERY_UNIT_PRICE,
-  REFINERY_RATE,
-  MAX_REFINERY_UNITS,
-  REFINERY_UNIT_NAMES,
   isOilLot,
   isRefinery,
   OIL_DEPOT_CAPACITY,

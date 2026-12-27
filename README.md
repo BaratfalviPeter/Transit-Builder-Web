@@ -50,7 +50,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 | Olajfúró | olaj, csővezetéken | Olajdepó → Finomító |
 | Finomító | benzin (olajból) | Város (gyorsabban nő tőle) |
 
-- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát, a fatelepet, a gyárat és az erőművet előbb belül is ki kell építeni.
+- Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát, a fatelepet, a gyárat, az erőművet és a finomítót előbb belül is ki kell építeni.
 - Egy térképen több is van a legtöbb iparból; a helyüket a térkép adja, te a szállítást építed.
 - **Szintek (1–5):** ha elviszed, amit termel, fejlődik; ha nem, visszaesik.
 - Szállításkor a **mennyiség, a távolság és a menetidő** számít: a lassú út kevesebbet ér.
@@ -92,6 +92,15 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - Az erőmű szintje azzal nő, hogy sok áramot ad: 3. szinttől turbina (kétszer annyi áram ugyanabból a szénből) és vastag cső, 4.-től szénszalag és hűtőtorony, 5.-től jobb égők. Bontáskor minden visszajár.
 - **A város havonta fizet az áramért.** Régi mentésben a már használt erőművek kész berendezést kapnak.
 
+### A finomító belseje
+
+- Kijelölés → finomítóra kattintva **„Belépés a finomítóba”**. Üresen indul: **kemence → lepárlótorony → csap → tartály → kamionok**. Kész finomító nincs, a kártya lépésenként segít.
+- **A torony emeletenként épül:** legalább 3 kell, és minden további emelettel több benzin jön ugyanannyi olajból. Lent a maradék, középen a középpárlat, fent a benzin gyűlik; a **csap** engedi ki.
+- **Csövek:** egy eszköz van, a színes nyíltól húzd odáig, ahová menjen; amiben indul, azt viszi. Csak az azonos színűek kötődnek össze.
+- **Ne vesszen kárba:** aminek nincs helye, a **fáklyán** ég el. A **keverő** a középpárlatot is a benzinbe teszi, a **krakkoló** a maradékból is benzint csinál.
+- **Sima / jó / prémium benzin:** a jobbért többet fizet a város, de krakkolt benzin kell bele.
+- A szintje azzal nő, hogy sok benzint visznek el: 2. szinttől keverő, 3.-tól labor, 4.-től krakkoló és jó benzin, 5.-től új égők és prémium. Régi mentésben a meglévő finomító kész berendezést kap.
+
 ### Utak
 
 - **Három úttípus**, a földút később főúttá alakítható:
@@ -118,7 +127,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 
 - **Vasútállomás** és **kamionrakodó** az iparágak és a város oldalára. A rakodó egyik végén be, a másikon ki: mindkettőhöz kell út.
 - **Raktár:** átrakóhely több járat közé. Árufajtánként korlátozható, mennyi lehet benne. Ha tele van, a jármű ❗ jelet kap és továbbmegy; áru nem tűnik el.
-- **Olajdepó**, **csővezetékkel** az olajfúróhoz kötve, és **finomító**. Mindkettőhöz kamion és vonat is mehet, és bővíthetők (töltőállás, vágány, lepárlóoszlop).
+- **Olajdepó**, **csővezetékkel** az olajfúróhoz kötve, és **finomító**. Mindkettőhöz kamion és vonat is mehet, és bővíthetők (töltőállás, vágány).
 - **Megálló szerepe:** kijelöléssel az épületre kattintva megállónként beállítható, hogy oda csak érkezzen (Be), csak onnan menjen el (Ki) áru, vagy mindkettő, és milyen arányban kapjon a termelésből.
 - **Híd, alagút, aluljáró** úthoz és sínhez.
 
@@ -154,9 +163,9 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 | Szóköz / T | szünet / gyorsítás |
 | J / P / I / K / M / H | járatok / pénzügyek / szerződések / statisztika / játék / súgó |
 
-**Bent a bányában, a fatelepen, a gyárban és az erőműben** a szünet, a gyorsítás, a WASD, a görgő és az Esc (mégse, majd vissza a térképre) ugyanúgy működik, a többi billentyű mást jelent:
+**Bent a bányában, a fatelepen, a gyárban, az erőműben és a finomítóban** a szünet, a gyorsítás, a WASD, a görgő és az Esc (mégse, majd vissza a térképre) ugyanúgy működik, a többi billentyű mást jelent:
 
-| Billentyű | Bánya, fatelep | Gyár, erőmű |
+| Billentyű | Bánya, fatelep | Gyár, erőmű, finomító |
 |---|---|---|
 | számok | az alsó eszköztár gombjai sorban | az alsó eszköztár gombjai sorban |
 | V | kijelölés | kijelölés |
@@ -180,6 +189,7 @@ src/
   mine/      a bánya belseje: a föld metszete, járatok, gépek, kiépítés
   mill/      a fatelep belseje: ültetett erdő, folyó, fűrészcsarnok
   plant/     az erőmű belseje: gépház, kazánok, csövek, gépek
+  refinery/  a finomító belseje: torony, kemencék, csövek, keverő, fáklya
   dev/       fejlesztői eszközök: modellnéző, modellszerkesztő, teljesítménymérő
 tests/       a szimuláció tesztjei
 scripts/     modellek renderelése, böngészős próba, automata játékos
@@ -189,7 +199,7 @@ dev/         Vite-bővítmény a modellszerkesztőhöz
 .claude/     modellkészítő parancs és ágensek (Claude Code)
 ```
 
-- `sim/mine.ts`, `sim/mill.ts`, `sim/factory.ts` és `sim/plant.ts`: a bánya, a fatelep, a gyár és az erőmű belsejének szabályai; a `src/mine/`, `src/mill/`, `src/factory/` és `src/plant/` csak kirajzolja és kezeli őket.
+- `sim/mine.ts`, `sim/mill.ts`, `sim/factory.ts`, `sim/plant.ts` és `sim/refinery.ts`: a bánya, a fatelep, a gyár, az erőmű és a finomító belsejének szabályai; az azonos nevű mappák (`src/mine/`, `src/refinery/`…) csak kirajzolja és kezeli őket.
 - `sim/transport.ts`: a kamionok és vonatok mozgása; a legnagyobb és legkényesebb fájl.
 - Az állapotot megfigyelhető tárolók tartják (`TerrainStore`, `GameState`, `TransportSim`…), a React `useSyncExternalStore`-ral olvassa őket.
 - A járművek nem React-frissítéssel, hanem képkockánként (`useFrame`) mozognak.
@@ -205,7 +215,7 @@ eszközeivel, percekig futtatja rajtuk a szimulációt, és azt nézi, hogy:
 - eljut-e az áru a céljáig, nem ragad-e be a forgalom;
 - betartja-e a raktár a korlátokat, és nem tűnik-e el semmi;
 - járható-e minden, amit az úttervező megépített;
-- azt adja-e a bánya, a fatelep, a gyár és az erőmű, amit bent kiépítettek, elfogynak-e a telepek, visszanő-e az erdő;
+- azt adja-e a bánya, a fatelep, a gyár, az erőmű és a finomító, amit bent kiépítettek, elfogynak-e a telepek, visszanő-e az erdő;
 - jól szólnak-e a jelzések, számolnak-e a szerződések;
 - mentés és visszatöltés után ugyanaz-e a játék.
 

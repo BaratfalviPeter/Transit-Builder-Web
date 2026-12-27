@@ -9,28 +9,20 @@
 
 import * as THREE from 'three';
 import { BUNKER, HALL_D, HALL_W, PARTS, isLine, partSize, portsOf, type LineKind, type Part, type PartKind, type PlantReport, type PlantSim, type Placed, pipeEnds, portEnds } from '../sim/plant';
-import { rnd, type Geoms, type Slot, type V3 } from '../render/modelKit';
-import { ARROW, ARROW_G, BOX, GHOST, LAMP_G, MAT, SIGNAL, Swarm, TILE, Worker, clamp, ease, mix, mod, model, turnOf } from '../factory/FactoryStage';
-import { SUN } from '../factory/hall';
+import { rnd, type Geoms, type V3 } from '../render/modelKit';
+import { ARROW, ARROW_G, BOX, LAMP_G, SIGNAL, Swarm, TILE, Worker, clamp, ease, mix, mod, model, turnOf } from '../factory/FactoryStage';
+import { Dots, floorGrid, ghostModel, landing, openHall, places, sunlight } from '../factory/hallStage';
 import { CAT_AT, cat } from '../factory/pieces';
 import * as P from './hall';
 import * as M from './models';
 
-const { T, X0, X1, Z0, Z1 } = P;
+const { T, X0, Z0 } = P;
 const TILES = HALL_W * HALL_D;
 const PUFFS = 700;
 const DIRS: ReadonlyArray<readonly [number, number]> = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), col = new THREE.Color();
+const m4 = new THREE.Matrix4(), col = new THREE.Color();
 
-const midOf = (p: Placed): [number, number] => {
-  const [w, d] = partSize(p.kind, p.rot);
-  return [X0 + p.x + w / 2, Z0 + p.z + d / 2];
-};
-/** A point of a machine's own frame, in the hall. */
-const fromPart = (p: Placed, [x, y, z]: V3): V3 => {
-  const [mx, mz] = midOf(p), a = turnOf(p.rot), c = Math.cos(a), s = Math.sin(a);
-  return [mx + c * x + s * z, y, mz - s * x + c * z];
-};
+const { midOf, fromPart, plates } = places<Placed>(X0, Z0, (k, r) => partSize(k as PartKind, r));
 
 /** A machine or piece of furniture as it stands in the hall. */
 interface Shown {
@@ -83,10 +75,8 @@ export class PlantStage {
   private readonly beltEnds: Swarm;
   private readonly hoppers: Swarm;
   private readonly lumps: Swarm;
-  private readonly beads: THREE.InstancedMesh;
-  private bn = 0;
-  private readonly puffs: THREE.InstancedMesh;
-  private pn = 0;
+  private readonly beads: Dots;
+  private readonly puffs: Dots;
   private readonly windows: THREE.InstancedMesh;
   private lit = -1;
   private readonly hand = new THREE.Group();
@@ -136,14 +126,12 @@ export class PlantStage {
     this.beltEnds = swarm(M.conveyorEnd());
     this.hoppers = swarm(M.hopper(), 40);
     this.lumps = swarm(M.lump(), 700);
-    this.beads = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), 600);
-    this.puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), PUFFS);
+    this.beads = Dots.beads(600, root);
+    this.puffs = Dots.puffs(PUFFS, root);
     this.windows = new THREE.InstancedMesh(BOX, new THREE.MeshBasicMaterial({ toneMapped: false }), 120);
-    for (const m of [this.beads, this.puffs, this.windows]) {
-      m.setColorAt(0, col.set('#fff'));
-      m.frustumCulled = false;
-    }
-    root.add(this.beads, this.puffs, this.windows, this.hand, this.ghost, this.pick, this.wanted, this.heap);
+    this.windows.setColorAt(0, col.set('#fff'));
+    this.windows.frustumCulled = false;
+    root.add(this.windows, this.hand, this.ghost, this.pick, this.wanted, this.heap);
     this.hand.position.set(P.DIAL[0], P.DIAL[1], P.DIAL[2] + 0.09);
     const needle = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: '#33363d' }));
     needle.scale.set(P.DIAL_R * 0.72, 0.045, 0.015);
@@ -153,28 +141,14 @@ export class PlantStage {
     this.board();
 
     root.add(new THREE.HemisphereLight('#fff0dc', '#b39070', 1.7));
-    this.sun = new THREE.DirectionalLight('#ffc98c', 4.4);
-    this.sun.position.copy(SUN).multiplyScalar(30);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.setScalar(light ? 1024 : 2048);
-    Object.assign(this.sun.shadow.camera, { left: -18, right: 18, top: 14, bottom: -14, near: 1, far: 75 });
-    this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.03;
-    const fill = new THREE.DirectionalLight('#ffdcc0', 0.95);
-    fill.position.set(9, 9, 12);
-    root.add(this.sun, fill);
+    this.sun = sunlight(root, light, { color: '#ffc98c', strength: 4.4, far: 30, fill: ['#ffdcc0', 0.95] });
     for (const [x, y, z] of light ? [] : P.LAMPS) {
       const l = new THREE.PointLight('#ffb765', 9, 8, 1.7);
       l.position.set(x, y - 0.25, z);
       root.add(l);
     }
 
-    const line: number[] = [], y = T + 0.012;
-    for (let x = 0; x <= HALL_W; x++) line.push(X0 + x, y, Z0, X0 + x, y, Z1);
-    for (let z = 0; z <= HALL_D; z++) line.push(X0, y, Z0 + z, X1, y, Z0 + z);
-    this.grid = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(line, 3)), new THREE.LineBasicMaterial({ color: '#fff6dd', transparent: true, opacity: 0.45 }));
-    this.grid.visible = false;
-    root.add(this.grid);
+    this.grid = floorGrid(root, HALL_W, HALL_D, '#fff6dd', 0.45);
   }
 
   private get swarms(): Swarm[] {
@@ -193,27 +167,12 @@ export class PlantStage {
   showGrid(on: boolean): void {
     this.grid.visible = on;
   }
-  private tiles(ps: readonly Placed[], mat: THREE.Material, into: THREE.Group): void {
-    for (const p of ps) {
-      const [w, d] = partSize(p.kind, p.rot), [x, z] = midOf(p);
-      const m = new THREE.Mesh(BOX, mat);
-      m.scale.set(w - 0.06, 0.02, d - 0.06);
-      m.position.set(x, T + 0.03, z);
-      into.add(m);
-    }
-  }
   /** Parts about to be built (null: none); `ok` false: they can't be. */
   setGhost(ps: readonly Placed[] | null, ok = true): void {
     this.ghost.clear();
     if (!ps) return;
-    this.tiles(ps, ok ? TILE.ok : TILE.bad, this.ghost);
-    const ghost = (g: Geoms, x: number, z: number, a: number) => {
-      const o = new THREE.Group();
-      for (const s of Object.keys(g) as Slot[]) o.add(new THREE.Mesh(g[s], s === 'glow' ? MAT.glow : ok ? GHOST.ok : GHOST.bad));
-      o.position.set(x, 0.02, z);
-      o.rotation.y = a;
-      this.ghost.add(o);
-    };
+    plates(ps, ok ? TILE.ok : TILE.bad, this.ghost);
+    const ghost = (g: Geoms, x: number, z: number, a: number) => this.ghost.add(ghostModel(g, [x, 0.02, z], a, ok));
     for (const p of ps) {
       const [x, z] = midOf(p);
       if (p.kind === 'belt') ghost(M.conveyorEnd(), x, z, 0);
@@ -246,7 +205,7 @@ export class PlantStage {
   setPick(p: Part | null, bad = false): void {
     this.pick.clear();
     if (!p) return;
-    this.tiles([p], bad ? TILE.bad : TILE.pick, this.pick);
+    plates([p], bad ? TILE.bad : TILE.pick, this.pick);
     if (!bad && !isLine(p.kind)) this.marks(p, this.pick);
   }
 
@@ -418,19 +377,14 @@ export class PlantStage {
 
   // ---------------------------------------------------------------- every frame
 
-  private puff(x: number, y: number, z: number, r: number, color: string): void {
-    if (this.pn >= PUFFS || r <= 0.001) return;
-    this.puffs.setMatrixAt(this.pn, m4.compose(pos.set(x, y, z), quat.identity(), scl.setScalar(r)));
-    this.puffs.setColorAt(this.pn++, col.set(color));
-  }
-
   /** `dt`: real seconds, `speed`: the game's (0 = paused), `open` 0–1: how far the roof is off. */
   frame(dt: number, speed: number, open: number, w: PlantWatch): void {
     const d = Math.min(dt, 0.1) * speed;
     this.t += d;
     this.sync();
     if (this.men.length !== Math.min(9, this.plant.stokers)) this.crew();
-    this.pn = this.bn = 0;
+    this.puffs.begin();
+    this.beads.begin();
     this.lumps.clear();
     // (Heavy: they take their time to start and to stop.)
     const run = w.report.cap > 0 ? clamp(w.report.mw / w.report.cap) : 0;
@@ -442,23 +396,17 @@ export class PlantStage {
     this.beadsAlong();
     this.smoke(run, w.report);
     this.gauge(w.report, dt);
-    this.roof(open);
+    openHall(this.roofs, [this.front, this.right], open, P.H);
     this.lumps.done();
-    for (const [m, n] of [[this.puffs, this.pn], [this.beads, this.bn]] as const) {
-      m.count = n;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    this.puffs.done();
+    this.beads.done();
   }
 
   private moveMachine(s: Shown, dt: number, w: PlantWatch): void {
     const { part, o } = s;
-    if (s.age < 1) {
-      // New: it drops into place.
-      s.age += dt / 0.35;
-      const u = clamp(s.age);
-      o.scale.setScalar(Math.max(0.05, 1 + 1.6 * (u - 1) ** 3 + 0.6 * (u - 1) ** 2));
-    } else o.scale.setScalar(1);
+    // New: it drops into place.
+    s.age += dt / 0.35;
+    o.scale.setScalar(landing(s.age));
     if (s.cat) s.cat.scale.set(1, 1 + Math.sin(performance.now() / 550) * 0.05, 1);
     if (!s.lamp) return;
     const u = this.plant.unit(part), works = u.state === 'work' && (part.kind === 'tank' || u.run > 0);
@@ -480,12 +428,12 @@ export class PlantStage {
       for (let i = 0; i < 5 && u.run > 0; i++) {
         const q = mod(this.t * 1.1 + i / 5 + part.id * 0.3, 1);
         const at = fromPart(part, [M.DOOR[0] + (rnd(i + part.id) - 0.5) * 0.4, 0, M.DOOR[2] + 0.05 + q * 0.4]);
-        this.bead(at[0], M.DOOR[1] - 0.1 + q * 0.7 - q * q * 0.35, at[2], 0.02 * (1 - q), '#ffb347');
+        this.beads.put(at[0], M.DOOR[1] - 0.1 + q * 0.7 - q * q * 0.35, at[2], 0.02 * (1 - q), '#ffb347');
       }
       // The valve blows when nobody takes the steam.
       if (w.report.valve && u.run > 0) for (let i = 0; i < 9; i++) {
         const q = mod(this.t * 1.5 + i / 9, 1), at = fromPart(part, [M.VALVE[0] + q * 0.5, M.VALVE[1] + 0.1 + q * 0.9, M.VALVE[2]]);
-        this.puff(...at, 0.04 + q * 0.15, '#fffaf0');
+        this.puffs.put(...at, 0.04 + q * 0.15, '#fffaf0');
       }
     }
     if (s.level) s.level.scale.y = Math.max(0.001, (w.report.tank ?? 0) * M.TANK_GLASS.h);
@@ -556,11 +504,6 @@ export class PlantStage {
   }
   private beltT = 0;
 
-  private bead(x: number, y: number, z: number, r: number, color: string): void {
-    if (this.bn >= 600 || r <= 0) return;
-    this.beads.setMatrixAt(this.bn, m4.compose(pos.set(x, y, z), quat.identity(), scl.setScalar(r)));
-    this.beads.setColorAt(this.bn++, col.set(color));
-  }
   /** Light runs along the pipes that work: orange steam, pale water. */
   private beadsAlong(): void {
     const by = this.shown;
@@ -573,7 +516,7 @@ export class PlantStage {
         let j = 1;
         while (j < r.at.length - 1 && r.at[j] < at) j++;
         const u = clamp((at - r.at[j - 1]) / Math.max(1e-6, r.at[j] - r.at[j - 1])), a = r.pts[j - 1], b = r.pts[j];
-        this.bead(mix(a[0], b[0], u), a[1] + r.lift, mix(a[2], b[2], u), r.kind === 'steam' ? 0.075 : 0.05, r.kind === 'steam' ? '#ffd9a0' : '#d6f4ff');
+        this.beads.put(mix(a[0], b[0], u), a[1] + r.lift, mix(a[2], b[2], u), r.kind === 'steam' ? 0.075 : 0.05, r.kind === 'steam' ? '#ffd9a0' : '#d6f4ff');
       }
     }
   }
@@ -582,13 +525,13 @@ export class PlantStage {
     const { t } = this;
     if (r.coal > 0.5) for (let i = 0; i < 11; i++) {
       const q = mod(t * 0.13 + i / 11, 1);
-      this.puff(P.CHIMNEY[0] + q * 2.6 + Math.sin(i * 5 + t * 0.4) * 0.15 * q, P.CHIMNEY_H + 0.25 + q * 2.6, P.CHIMNEY[2] - q * 0.7, (0.2 + q * 0.5) * Math.min(1, (1 - q) * 4) * (0.6 + run * 0.4), i % 3 ? '#f1e8dd' : '#dcd2c7');
+      this.puffs.put(P.CHIMNEY[0] + q * 2.6 + Math.sin(i * 5 + t * 0.4) * 0.15 * q, P.CHIMNEY_H + 0.25 + q * 2.6, P.CHIMNEY[2] - q * 0.7, (0.2 + q * 0.5) * Math.min(1, (1 - q) * 4) * (0.6 + run * 0.4), i % 3 ? '#f1e8dd' : '#dcd2c7');
     }
     this.tower.visible = this.plant.tower;
     if (this.plant.tower) {
       if (run > 0.03) for (let i = 0; i < 12; i++) {
         const q = mod(t * 0.1 + i / 12, 1);
-        this.puff(P.TOWER[0] + Math.sin(i * 2.4) * 0.5 + q * 0.9, P.TOWER[1] + 4.75 + q * 2, P.TOWER[2] + Math.cos(i * 1.7) * 0.4, (0.42 + q * 0.4) * Math.min(1, (1 - q) * 3.5) * (0.6 + run * 0.4), '#fffdf8');
+        this.puffs.put(P.TOWER[0] + Math.sin(i * 2.4) * 0.5 + q * 0.9, P.TOWER[1] + 4.75 + q * 2, P.TOWER[2] + Math.cos(i * 1.7) * 0.4, (0.42 + q * 0.4) * Math.min(1, (1 - q) * 3.5) * (0.6 + run * 0.4), '#fffdf8');
       }
       this.ducks.forEach((o, i) => {
         const a = performance.now() / 14000 + (i < 3 ? i * 0.28 : 2.9), [x, y, z] = P.pondAt(a, i < 3 ? 0.62 - i * 0.04 : 0.45);
@@ -596,12 +539,7 @@ export class PlantStage {
         o.rotation.y = -a - Math.PI / 2;
       });
     }
-    // Dust in the sun.
-    const now = performance.now() / 1000;
-    for (let i = 0; i < 70; i++) {
-      const x = X0 + 0.6 + rnd(i) * (HALL_W - 1.2), z = Z0 + 0.6 + rnd(i + 70) * (HALL_D - 2);
-      this.puff(x + Math.sin(now * 0.4 + i) * 0.15, 0.4 + mod(rnd(i + 140) * 2.6 + now * 0.05 * (0.5 + rnd(i)), 2.6), z, 0.011, '#ffe9b8');
-    }
+    this.puffs.dust(70, X0, Z0, HALL_W, HALL_D);
   }
 
   private gauge(r: PlantReport, dt: number): void {
@@ -614,18 +552,6 @@ export class PlantStage {
     const order = Array.from({ length: n }, (_, i) => i).sort((p, q) => rnd(p * 3.7) - rnd(q * 3.7));
     order.forEach((i, k) => this.windows.setColorAt(i, col.set(k < on ? (i % 3 ? '#ffd36b' : '#ffe6a3') : '#243342')));
     if (this.windows.instanceColor) this.windows.instanceColor.needsUpdate = true;
-  }
-
-  private roof(open: number): void {
-    this.roofs.forEach((o, i) => {
-      const u = ease(clamp(open * 1.9 - i * 0.18));
-      o.position.y = P.H + 0.14 + u * u * 14;
-      o.rotation.z = u * 0.12;
-      o.visible = u < 0.995;
-    });
-    const w = ease(clamp(open * 1.9 - 0.75));
-    this.front.position.y = this.right.position.y = -w * (P.H + 0.35);
-    this.front.visible = this.right.visible = w < 0.97;
   }
 }
 

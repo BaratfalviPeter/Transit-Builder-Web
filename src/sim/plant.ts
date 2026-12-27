@@ -14,14 +14,15 @@
  *
  * Grid: tiles (x, z), HALL_W × HALL_D; the coal's bunker is fixed. Lines (steam
  * pipe, water pipe, coal belt) are laid tile by tile, each kind in a layer of its
- * own, so they may cross. A pipe goes on only where it was drawn (`ends`), so two
- * can run side by side; `drawPipe` says what a stroke of the mouse joins.
+ * own, so they may cross; which pipes are joined: piping.ts.
  *
  * Steam is counted in the coal it is made from (units a second).
  * Pure TypeScript.
  */
 
 import { ROT_DIR, type Rot } from './interior';
+import { LaidOut, footprint } from './layout';
+import { headed, joined, opposite, piping } from './piping';
 
 export const HALL_W = 18;
 export const HALL_D = 12;
@@ -118,27 +119,7 @@ export function winterOf(ms: number): number {
 /** Where the coal lies: [x0, z0, x1, z1]. */
 export const BUNKER = [0, 0, 2, 2] as const;
 
-export function partSize(kind: PartKind, rot: Rot): [number, number] {
-  const [l, w] = PARTS[kind].size;
-  return rot % 2 ? [w, l] : [l, w];
-}
-export function partTiles(p: Placed): Array<[number, number]> {
-  const [w, d] = partSize(p.kind, p.rot), out: Array<[number, number]> = [];
-  for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) out.push([p.x + i, p.z + j]);
-  return out;
-}
-/** Where a part goes when the cursor is on tile (x, z): centred on it. */
-export function partCorner(kind: PartKind, x: number, z: number, rot: Rot): [number, number] {
-  const [w, d] = partSize(kind, rot);
-  return [x - Math.floor(w / 2), z - Math.floor(d / 2)];
-}
-/** A machine's own tile frame → tile of the hall: `along` its direction from its back, `across` from its left. */
-function local(p: Placed, along: number, across: number): [number, number] {
-  const [l, w] = PARTS[p.kind].size, [tw, td] = partSize(p.kind, p.rot);
-  const [dx, dz] = ROT_DIR[p.rot], [sx, sz] = ROT_DIR[(p.rot + 1) % 4];
-  const a = along + 0.5 - l / 2, b = across + 0.5 - w / 2;
-  return [Math.floor(p.x + tw / 2 + dx * a + sx * b), Math.floor(p.z + td / 2 + dz * a + sz * b)];
-}
+export const { partSize, partTiles, partCorner, local } = footprint<PartKind>((k) => PARTS[k].size);
 export type PortKind = 'steam' | 'water' | 'shaft';
 export interface Port {
   kind: PortKind;
@@ -201,18 +182,6 @@ export function portShut(parts: readonly Part[], p: Placed): string | null {
 
 // ---- which pipes are joined
 
-const ALL = 15;
-const opposite = (r: number): Rot => ((r + 2) % 4) as Rot;
-/** Two pipes beside each other, `b` in direction `r` from `a`: are they one? */
-const joined = (a: Placed, b: Placed, r: number) => !!((a.ends ?? ALL) & (1 << r) && (b.ends ?? ALL) & (1 << opposite(r)));
-/** The sides on which a pipe really is joined to another one (bits). */
-export function pipeEnds(parts: readonly Placed[], p: Placed): number {
-  let n = 0;
-  ROT_DIR.forEach(([dx, dz], r) => {
-    if (parts.some((q) => layerOf(q.kind) === layerOf(p.kind) && q.x === p.x + dx && q.z === p.z + dz && joined(p, q, r))) n |= 1 << r;
-  });
-  return n;
-}
 /** The sides on which a pipe goes into a machine (bits; for a tank see `tankTap`). */
 export function portEnds(parts: readonly Placed[], p: Placed): number {
   const want = layerOf(p.kind);
@@ -232,63 +201,12 @@ export function tankTap(parts: readonly Placed[], tank: Placed, live?: (x: numbe
     }
   return tap;
 }
-const bits = (n: number) => ROT_DIR.filter((_, r) => n & (1 << r)).length;
-
-/**
- * A pipe drawn along `path` (tiles one beside the other): its tiles, each joined to
- * the one before and after it, not to those it only runs along. An end left open is
- * joined to the pipe it runs into, or to another open end that points at it (whose tile is
- * then given back too, with its new `ends`).
- */
-export function drawPipe(parts: readonly Placed[], kind: LineKind, path: ReadonlyArray<readonly [number, number]>): Placed[] {
-  if (kind === 'belt') return path.map(([x, z]) => ({ kind, x, z, rot: 0 }));
-  const at = (x: number, z: number) => parts.find((q) => layerOf(q.kind) === layerOf(kind) && q.x === x && q.z === z);
-  const ends = path.map(([x, z]) => {
-    const was = at(x, z);
-    return was ? pipeEnds(parts, was) : 0;
-  });
-  for (let i = 1; i < path.length; i++) {
-    const r = headed(path[i - 1], path[i]);
-    ends[i - 1] |= 1 << r;
-    ends[i] |= 1 << opposite(r);
-  }
-  const others = new Map<Placed, number>();
-  const beside = (i: number, r: number): Placed | undefined => {
-    const x = path[i][0] + ROT_DIR[r][0], z = path[i][1] + ROT_DIR[r][1];
-    return path.some((t) => t[0] === x && t[1] === z) ? undefined : at(x, z);
-  };
-  /** Is there an open end in direction `r` that points here (a pipe beside it running the same way doesn't)? */
-  const meets = (i: number, r: number): boolean => {
-    const q = beside(i, r);
-    if (!q) return false;
-    const e = pipeEnds(parts, q) | portEnds(parts, q);
-    return !e || e === 1 << r;
-  };
-  const join = (i: number, r: number) => {
-    const q = beside(i, r);
-    if (!q) return;
-    ends[i] |= 1 << r;
-    others.set(q, (others.get(q) ?? pipeEnds(parts, q)) | (1 << opposite(r)));
-  };
-  const all = [0, 1, 2, 3], last = path.length - 1;
-  if (last === 0) {
-    // One tile: it closes the gap between open ends, or goes on from the pipe beside it.
-    if (at(...(path[0] as [number, number]))) return [{ kind, x: path[0][0], z: path[0][1], rot: 0, ends: ends[0] }];
-    const near = all.filter((r) => beside(0, r)), loose = near.filter((r) => meets(0, r));
-    for (const r of loose.length ? near.filter((q) => loose.includes(q) || loose.includes(opposite(q))) : near.slice(0, 1)) join(0, r);
-  } else
-    for (const [i, from] of [[0, 1], [last, last - 1]]) {
-      const [x, z] = path[i], was = at(x, z);
-      if (bits(ends[i] | portEnds(parts, { kind, x, z, rot: 0 })) > 1) continue;
-      const ahead = headed(path[from], path[i]);
-      if (beside(i, ahead)) join(i, ahead);
-      else if (!was) {
-        const r = all.find((q) => q !== opposite(ahead) && meets(i, q));
-        if (r !== undefined) join(i, r);
-      }
-    }
-  return [...path.map(([x, z], i): Placed => ({ kind, x, z, rot: 0, ends: ends[i] })), ...[...others].map(([q, e]): Placed => ({ kind: q.kind, x: q.x, z: q.z, rot: 0, ends: e }))];
-}
+const tubes = piping<PartKind, Placed>(layerOf, portEnds);
+/** The sides on which a pipe really is joined to another one (bits). */
+export const pipeEnds = (parts: readonly Placed[], p: Placed): number => tubes.pipeEnds(parts, p);
+/** What a pipe drawn along `path` lays and joins (see piping.ts). */
+export const drawPipe = (parts: readonly Placed[], kind: LineKind, path: ReadonlyArray<readonly [number, number]>): Placed[] =>
+  kind === 'belt' ? path.map(([x, z]) => ({ kind, x, z, rot: 0 })) : tubes.draw(parts, kind, path);
 
 type Layout = ReadonlyArray<Placed>;
 const lay = (kind: LineKind, ...at: Array<[number, number]>): Layout => at.map(([x, z]) => ({ kind, x, z, rot: 0 }));
@@ -420,15 +338,10 @@ const MONTH = 30;
 /** Output follows the need over about this many seconds. */
 const TAU = 5;
 
-type Listener = () => void;
 
-export class PlantSim {
-  private list: readonly Part[] = [];
+export class PlantSim extends LaidOut<Placed, Part> {
   private grid: Record<Layer, Map<number, Part>> = { floor: new Map(), steam: new Map(), water: new Map(), belt: new Map() };
   private net: Net | null = null;
-  private nextId = 1;
-  private readonly listeners = new Set<Listener>();
-  private past: Array<readonly Part[]> = [];
   private crew = 0;
   private firing: Fire = 'mid';
   private cooler = false;
@@ -449,14 +362,13 @@ export class PlantSim {
 
   // ---------------------------------------------------------------- layout
 
-  get parts(): readonly Part[] {
-    return this.list;
+  protected cost = partsCost;
+  protected bare = bare;
+  protected evicts(a: Placed, b: Part): boolean {
+    if (!replaces(a.kind, b.kind)) return false;
+    const mine = new Set(partTiles(a).map(([x, z]) => key(x, z)));
+    return partTiles(b).some(([x, z]) => mine.has(key(x, z)));
   }
-  subscribe = (l: Listener): (() => void) => {
-    this.listeners.add(l);
-    return () => this.listeners.delete(l);
-  };
-  getParts = (): readonly Part[] => this.list;
   get empty(): boolean {
     return !this.list.length && !this.crew && !this.cooler;
   }
@@ -478,16 +390,6 @@ export class PlantSim {
     return this.grid.floor.get(k) ?? this.grid.steam.get(k) ?? this.grid.belt.get(k) ?? this.grid.water.get(k) ?? null;
   }
 
-  /** The layout with `add` put into it (the lines in its place go); nothing is changed. */
-  with(add: Layout): Part[] {
-    let next = this.list.slice();
-    for (const a of add) {
-      const mine = new Set(partTiles(a).map(([x, z]) => key(x, z)));
-      next = next.filter((q) => !replaces(a.kind, q.kind) || !partTiles(q).some(([x, z]) => mine.has(key(x, z))));
-      next.push({ ...bare(a), id: this.nextId++ });
-    }
-    return next;
-  }
   /** The layout with `p` moved so that it is centred on (x, z), turned to `rot` (null: no room). */
   moved(p: Part, x: number, z: number, rot: Rot): Part[] | null {
     const [cx, cz] = partCorner(p.kind, x, z, rot), next = { kind: p.kind, x: cx, z: cz, rot };
@@ -501,35 +403,12 @@ export class PlantSim {
     return this.moved(p, p.x - ax, p.z - az, ((p.rot + 1) % 4) as Rot);
   }
 
-  /** Change the layout; returns what it costs (negative: money back). */
-  set(next: readonly Part[], remember = true): number {
-    const cost = partsCost(next) - partsCost(this.list);
-    if (remember) {
-      this.past.push(this.list);
-      if (this.past.length > 40) this.past.shift();
-    }
-    this.list = next;
-    this.index();
-    this.tell();
-    return cost;
-  }
-  undoCost(): number | null {
-    const was = this.past[this.past.length - 1];
-    return was ? partsCost(was) - partsCost(this.list) : null;
-  }
-  undo(): void {
-    const was = this.past.pop();
-    if (was) this.set(was, false);
-  }
-  private index(): void {
+  protected changed(): void {
     for (const g of Object.values(this.grid)) g.clear();
     for (const p of this.list) for (const [x, z] of partTiles(p)) this.grid[layerOf(p.kind)].set(key(x, z), p);
     this.net = null;
     // (A tank off its pipe for a moment keeps what is in it.)
     this.stored = Math.min(this.stored, this.list.filter((p) => p.kind === 'tank').length * TANK_HOLDS);
-  }
-  private tell(): void {
-    for (const l of this.listeners) l();
   }
 
   // ---------------------------------------------------------------- people, switches
@@ -975,7 +854,7 @@ export class PlantSim {
     const ok: Part[] = [];
     for (const q of s.parts ?? []) if (q.kind in PARTS && !partProblem(ok, q, Infinity)) ok.push({ ...bare(q), id: p.nextId++ });
     p.list = ok;
-    p.index();
+    p.changed();
     p.crew = Math.max(0, Math.floor(s.stokers) || 0);
     p.net = null;
     p.firing = s.fire in FIRES ? s.fire : 'mid';
@@ -990,4 +869,3 @@ export class PlantSim {
 const bare = ({ kind, x, z, rot, ends }: Placed): Placed => (ends === undefined ? { kind, x, z, rot } : { kind, x, z, rot, ends });
 /** Tiles between the coal and a boiler. */
 export const coalWay = (p: Placed): number => Math.max(0, p.x - BUNKER[2] - 1) + Math.max(0, p.z - BUNKER[3] - 1);
-const headed = (a: readonly [number, number], b: readonly [number, number]): Rot => (b[0] > a[0] ? 0 : b[1] > a[1] ? 1 : b[0] < a[0] ? 2 : 3);

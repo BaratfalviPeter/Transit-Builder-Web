@@ -50,6 +50,7 @@ import { TerraformSelection } from './TerraformSelection';
 import { PathPreview, InterchangePreview } from './PathPreview';
 import {
   CellType,
+  cityBounds,
   selection,
   stationAt,
   canStartRoute,
@@ -741,7 +742,9 @@ function Scene() {
           // An industry (or one of its stops): its panel (stops in / out, shares); a depot: its limits.
           const st = stationAt(m, x, z);
           const a = industryAnchorOf(m, x, z) ?? (st && m.cells[st.anchor[0]][st.anchor[1]] !== CellType.CityCenter ? st.anchor : null);
-          selection.set(a ? [a[0], a[1]] : null);
+          // The city (or one of its stops): its panel, the way inside.
+          const city = !a && (m.cells[x][z] === CellType.CityCenter || st) ? cityBounds(m) : null;
+          selection.set(a ? [a[0], a[1]] : city ? [city.x0, city.z0] : null);
           return;
         }
         const sk = structKindOf(tool.id);

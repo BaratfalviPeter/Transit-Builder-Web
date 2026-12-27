@@ -8,6 +8,8 @@ export * from './TerraformPlan';
 export * from './useTerraformPlan';
 export * from './CityDevelopment';
 export * from './useCityDevelopment';
+export { RIDES, RIDE_KINDS, type Ride } from './transit';
+export { TOWN_OPENS, TownSim, type TownReport, type TownSave } from './town';
 export * from './pathfind';
 export * from './PathPlan';
 export * from './usePathPlan';

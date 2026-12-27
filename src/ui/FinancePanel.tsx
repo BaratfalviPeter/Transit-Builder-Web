@@ -10,6 +10,7 @@ import {
   MAX_LOAN,
   runningOf,
   upkeepOf,
+  useCity,
   useGame,
   useGameSnapshot,
   useTerrainMap,
@@ -40,7 +41,8 @@ export function FinancePanel() {
   const map = useTerrainMap();
   const { lines } = useTransportSnapshot();
   const upkeep = upkeepOf(map);
-  const upkeepTotal = upkeep.reduce((a, i) => a + i.cost, 0);
+  const transit = useCity().town.transit.upkeep();
+  const upkeepTotal = upkeep.reduce((a, i) => a + i.cost, transit);
   const transport = useTransport();
   const runningTotal = lines.reduce((a, l) => a + runningOf(l, transport.dirtShare(l.id)), 0);
   const wages = useInteriorStore().production.wages();
@@ -136,6 +138,12 @@ export function FinancePanel() {
               <td className="is-minus">{money(-i.cost)}</td>
             </tr>
           ))}
+          {transit > 0 && (
+            <tr>
+              <th>Városi busz, villamos, metró</th>
+              <td className="is-minus">{money(-transit)}</td>
+            </tr>
+          )}
           {runningTotal > 0 && (
             <tr>
               <th>Járművek üzemeltetése</th>

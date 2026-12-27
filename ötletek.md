@@ -7,10 +7,17 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 | Kész | Következik (megbeszélt sorrend) | Csak ötlet |
 |---|---|---|
-| utak, autópálya, vasút, raktár | a város belseje (nagy, később feloldódó rész) | munkások a városból |
+| utak, autópálya, vasút, raktár | az első 20–30 perc, pénz hangolása, külső tesztelők | munkások a városból |
 | olajlánc a finomítóig | új árulánc (élelmiszer) | sokszínű ipar, épületek anyagból |
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
-| a gyár, a bánya, a fatelep, az erőmű és a finomító belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
+| a gyár, a bánya, a fatelep, az erőmű, a finomító és a város belseje (busz, villamos, metró is) | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
+
+## MVP (2026-12-27, a felhasználóval megbeszélve)
+
+- A **város belseje az MVP része** („úgy a kerek”). Utána csiszolás és külső tesztelők, csak azután új tartalom.
+- **Az első 20–30 perc kritikus:** egy új játékosnak se legyen túl nehéz és túl sok egyszerre.
+- **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
+- Javaslat, még nem döntött: mentés letöltése fájlba.
 
 ## Makro és mikro nézet
 
@@ -45,7 +52,7 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 > A **gyár belseje** (`src/factory/`), a **bánya belseje** (`src/mine/`), a **fatelep belseje** (`src/mill/`), az **erőmű belseje** (`src/plant/`) és a **finomító belseje** (`src/refinery/`) kész. Mind az öt kötelező:
 > üresen indul, és csak azt adja, amit a játékos bent épített. Egyikben sincs egy gombos kész berendezés (a felhasználó kérte: tényleg össze kelljen rakni).
-> Utánuk jöhet: a város belseje. Az olajfúró, az olajdepó és a raktár nem kap.
+> A város belseje is kész, busszal, villamossal, metróval. Az olajfúró, az olajdepó és a raktár nem kap.
 
 - **Minden iparnak saját, a modelljéhez illő belső tere:** ne egy általános
   rács legyen (a gyár csarnoka, a bánya metszete, a fatelep erdeje és az erőmű gépháza már ilyen).
@@ -119,16 +126,21 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## Terv: a város belső (mikro) nézete
 
-> 2026-12: látványterv is készült, a felhasználó véleményére vár. Képek: `docs/tervek/varos/` (vonalrajzoló „papírváros” nézet, elosztóraktár, metró a föld metszetében).
+> **Az első fele KÉSZ (2026-12-27):** épületek maguktól, útrajzolás, autók, dugó, lámpa, körforgalom, híd, gyorsút, furgonok a kapuktól; 2000 lakosnál nyílik (a felhasználó döntése). **A második fele is KÉSZ (2026-12-27):** busz 3500, villamos 5500, metró 8000 lakostól.
+>
+> 2026-12: látványterv is készült. Képek: `docs/tervek/varos/` (vonalrajzoló „papírváros” nézet, elosztóraktár, metró a föld metszetében).
 
 **Irány a felhasználó visszajelzése után (2026-12; ahol eltér a lenti régebbi leírástól, ez számít):**
 
 - **Mini Motorways-hangulat, nehezebb:** az épületek maguktól jelennek meg, szétszórtan, nem rácsban; minden utat a játékos húz hozzájuk. Amelyik nincs bekötve, nem számít a lakosságba.
-- **Később nyílik meg, nagy durranásként** (a felhasználó kérte). Javaslat, még nem döntött: 5000 lakosnál, a mostani „teszt vége” ablak helyén, mint a játék második fele; az addigi város az óváros, kész utcákkal.
+- **Később nyílik meg, nagy durranásként** (a felhasználó kérte). ELDÖNTVE: 2000 lakosnál; az addigi város az óváros, kész utcákkal. A cél azóta 10 000 lakos, az 5000 a félidő.
 - Javaslat a nehezítésre: havonta kevés útelem + választás kettőből (híd / körforgalom / lámpa / több út); a kiszolgálatlan épület fölött gyűlnek a pöttyök, ha betelik, bezár (nincs azonnali vereség); az út ingyen áthelyezhető; lassú tempó, előre szóló jelzés, szünetben is lehet építeni.
 - **Utasok, lépésről lépésre (a felhasználó íve):** 1) csak utak; 2) nő a város, sok az autó, az utak nem bírják; 3) busz: kevesebb autó, de a dugóban ő is áll; 4) villamos: saját pálya, csak a kereszteződésben vár; 5) metró: nincs késés, sokat visz, nagyon drága.
   - Javaslat: mindenki a leggyorsabbat választja (gyalog / autó / tömegközlekedés, a sétát és a várakozást is beleszámolva); a vonal akkor jó, ha közel a megálló, sűrűn jár, és nincs tele. A metró korlátja a férőhely és az ár, a busz és a villamos hordja rá az utasokat.
-  - Javasolt nyitás: 5000 utak, 7000 busz, 10 000 villamos, 13 000 metró (a bottal hangolandó).
+  - Nyitás (a bottal hangolva): 2000 utak, 3500 busz, 5500 villamos, 8000 metró. A mostani utak 5000–6000 lakos körül telnek meg, a busznak akkorra kell jönnie.
+  - LÁTVÁNYTERV (2026-12-27, jóváhagyva, megépítve): `docs/tervek/varos/k1-busz.jpg` … `k5-dontes.jpg`, a kész belső város stílusában. Busz a mostani utcákon (beáll a dugóba), villamos füves, kettős sínen az út mellett (a kereszteződésben ő kap zöldet), metrónézet (a város elhalványul, a vonalak és szerelvények világosak), vonal húzása megállótól megállóig + járműszám.
+  - PÉNZ ÉS KIHÍVÁS (megépítve): az út véges marad (a boltban negyedévenként 2 csomag), a pénz a tömegközlekedésre megy: jármű, sín, alagút és havi fenntartás, amit a jegyek csak részben hoznak vissza. A végső cél 10 000 lakos (12 000 volt a terv, de azt az automata játékos sem érte el), az 5000 félidő. 5000 fölött a kereslet és az áramigény laposabban nő, különben kint nem lehetne ellátni.
+  - KÉSŐBBI ÖTLET: látszódjon, melyik ház melyik vonallal jár; éjszakai járat; végállomás-hurok; a villamos sínje az utca közepén.
 
 > A felhasználó jóváhagyta irányként („ez mehet a tervekbe”). Kint Transport
 > Tycoon, bent egy kicsi, letisztult Cities: Skylines / Mini Motorways.

@@ -19,20 +19,29 @@
  *   - growth: up to UNSUPPLIED_LEVELS the town grows on its own (GROWTH_BASE a
  *     day); beyond that only as fast as it is supplied (GROWTH_SUPPLIED × the
  *     mean satisfaction) — an unsupplied city stops growing, and so does one
- *     short of power (below POWER_MIN of POWER_PER_POP per inhabitant).
+ *     short of power (below POWER_MIN of POWER_PER_POP per inhabitant);
+ *   - from TOWN_OPENS inhabitants its inside opens (town.ts): then it grows only
+ *     while its people get around there.
  */
 
 import type { Item } from './interior';
 import { winterOf } from './plant';
 import { CellType, type TerrainMap } from './terrain';
+import { TOWN_OPENS, TownSim, type Side4, type TownSave } from './town';
 
 /** Maximum development level a building can reach. */
 export const MAX_LEVEL = 5;
-/** The beta test's goal: this many inhabitants. */
-export const GOAL_POPULATION = 5000;
+/** The beta test's goal: this many inhabitants; and halfway there. */
+export const GOAL_POPULATION = 10000, HALF_POPULATION = 5000;
 /** Inhabitants per building level (display only). */
 export const POP_PER_LEVEL = 40;
-/** Monthly demand per item: `base + perLevel × size`. */
+/**
+ * Beyond HALF_POPULATION every further level asks for this much of what the
+ * first ones did: a city twice as big isn't fed by twice as many trucks (its
+ * own streets are the challenge by then, not the ones outside).
+ */
+const BIG = { items: 0.2, power: 0.45 };
+/** Monthly demand per item: `base + perLevel × size` (see BIG). */
 export const DEMAND: Readonly<Partial<Record<Item, { base: number; perLevel: number }>>> = {
   // Sized to a few trucks a month (one makes ~20–60 units a month).
   goods: { base: 40, perLevel: 2 },
@@ -48,7 +57,7 @@ export const FUEL_BONUS = 0.5;
 /** Price factor for deliveries beyond this month's demand. */
 export const OVERSUPPLY_PRICE = 0.25;
 /**
- * POWER: the city needs POWER_PER_POP MW per inhabitant, from the power
+ * POWER: the city needs POWER_PER_POP MW per inhabitant (fewer for those beyond HALF_POPULATION), from the power
  * plants (automatic, see production.ts), more in winter (plant.ts `winterOf`). Beyond the small town, below
  * POWER_MIN of it (the month's mean) it stops growing.
  */
@@ -79,8 +88,8 @@ export interface CitySnapshot {
   delivered: Partial<Record<Item, number>>;
   /** Supply (0…1) per item — last months' delivered / demand, smoothed; null before the first month ends. */
   satisfaction: Partial<Record<Item, number>> | null;
-  /** Growing right now: 'free' (small town), 'supplied', 'stalled' (needs supply) or 'nopower'. */
-  growth: 'free' | 'supplied' | 'stalled' | 'nopower';
+  /** Growing right now: 'free' (small town), 'supplied', 'stalled' (needs supply), 'nopower' or 'traffic' (its streets are jammed or missing). */
+  growth: 'free' | 'supplied' | 'stalled' | 'nopower' | 'traffic';
   /** Power: the plants' output now / what the city needs now (MW). */
   power: { supply: number; demand: number };
   /** Power supply (0…1) of the last months, smoothed; null before the first month ends. */
@@ -98,6 +107,8 @@ export interface CitySave {
   powerSat?: number | null;
   powerSum?: number;
   powerDays?: number;
+  /** Its inside, once it has opened. */
+  town?: TownSave;
 }
 
 type Listener = () => void;
@@ -113,6 +124,10 @@ const monthOf = (ms: number) => {
 };
 
 export class CityDevelopment {
+  /** Its inside. */
+  readonly town = new TownSim();
+  /** Sides with stops; null: nobody runs the inside (it never opens). */
+  private sides: readonly Side4[] | null = null;
   /** All CityCenter cell coordinates eligible for growth. */
   private cityCells: ReadonlyArray<readonly [number, number]> = [];
   private readonly byCell = new Map<string, Building>();
@@ -161,6 +176,7 @@ export class CityDevelopment {
     this.powerSum = 0;
     this.powerDays = 0;
     this.powerSat = null;
+    this.town.reset();
     this.emit();
   }
 
@@ -176,6 +192,7 @@ export class CityDevelopment {
       powerSat: this.powerSat,
       powerSum: this.powerSum,
       powerDays: this.powerDays,
+      town: this.town.exportState(),
     };
   }
 
@@ -192,13 +209,19 @@ export class CityDevelopment {
     this.powerSat = s.powerSat ?? null;
     this.powerSum = s.powerSum ?? 0;
     this.powerDays = s.powerDays ?? 0;
+    this.town.importState(s.town);
     this.emit();
   }
 
+  /** The size as its needs see it. */
+  private asking(share: number): number {
+    const full = HALF_POPULATION / POP_PER_LEVEL;
+    return Math.min(full, this.size) + Math.max(0, this.size - full) * share;
+  }
   /** This month's demand for `item` (0 if the city doesn't take it). */
   demandOf(item: Item): number {
     const d = DEMAND[item];
-    return d ? Math.round(d.base + d.perLevel * this.size) : 0;
+    return d ? Math.round(d.base + d.perLevel * this.asking(BIG.items)) : 0;
   }
 
   /**
@@ -222,9 +245,15 @@ export class CityDevelopment {
     this.emit();
   }
 
+  /** The sides with stops: their goods come in by a gate inside. (Whoever calls this runs `town.tick` too.) */
+  setSides(sides: readonly Side4[]): void {
+    this.sides = sides;
+    if (this.town.founded) this.town.setGates(sides);
+  }
+
   /** What the city needs now (MW). */
   powerDemand(): number {
-    return this.size * POP_PER_LEVEL * POWER_PER_POP * this.winter;
+    return this.asking(BIG.power) * POP_PER_LEVEL * POWER_PER_POP * this.winter;
   }
   /** The winter's share of it now: 1 in summer … WINTER in January (plant.ts). */
   winterShare(): number {
@@ -245,8 +274,8 @@ export class CityDevelopment {
       this.endMonth();
       this.month = m;
     }
+    let changed = this.tendTown(m);
     this.growthCarry += days * this.growthPerDay();
-    let changed = false;
     while (this.growthCarry >= 1) {
       this.growthCarry -= 1;
       if (this.grow(rng)) changed = true;
@@ -281,10 +310,20 @@ export class CityDevelopment {
     return s / GROWTH_ITEMS.length;
   }
 
+  /** Open the inside when its time has come; tell it about the city outside. True: something changed. */
+  private tendTown(month: number): boolean {
+    const people = this.size * POP_PER_LEVEL, was = this.snapshot.growth;
+    if (!this.town.founded && this.sides && people >= TOWN_OPENS) this.town.found(this.seed ?? 1, this.sides);
+    this.town.setOutside(people, Math.max(0.25, this.satisfaction?.goods ?? 0.6));
+    this.town.month(month);
+    return this.growthMode() !== was;
+  }
+
   private growthMode(): CitySnapshot['growth'] {
     if (this.size < UNSUPPLIED_LEVELS) return 'free';
     if (this.powerSat !== null && this.powerSat < POWER_MIN) return 'nopower';
-    return this.meanSatisfaction() >= SUPPLY_MIN ? 'supplied' : 'stalled';
+    if (this.meanSatisfaction() < SUPPLY_MIN) return 'stalled';
+    return this.town.growth() > 0.25 ? 'supplied' : 'traffic';
   }
 
   private growthPerDay(): number {
@@ -293,7 +332,7 @@ export class CityDevelopment {
     if (mode !== 'supplied') return 0;
     // Fuel isn't needed to grow, but a city that gets it grows faster.
     const fuel = this.satisfaction?.fuel ?? 0;
-    return GROWTH_SUPPLIED * this.meanSatisfaction() * (1 + FUEL_BONUS * fuel);
+    return GROWTH_SUPPLIED * this.meanSatisfaction() * (1 + FUEL_BONUS * fuel) * this.town.growth();
   }
 
   /** Month over: what was delivered against what was wanted. */
@@ -317,8 +356,13 @@ export class CityDevelopment {
   /** One growth step: a new building or a level up. False if it hit a maxed one. */
   private grow(rng: () => number): boolean {
     if (this.cityCells.length === 0) return false;
-    const [x, z] = this.cityCells[Math.floor(rng() * this.cityCells.length)];
-    const k = key(x, z);
+    // (A big city has many finished buildings: a few more tries for one that isn't.)
+    let k = '', x = 0, z = 0;
+    for (let i = 0; i < 5; i++) {
+      [x, z] = this.cityCells[Math.floor(rng() * this.cityCells.length)];
+      k = key(x, z);
+      if ((this.byCell.get(k)?.level ?? 0) < MAX_LEVEL) break;
+    }
     const existing = this.byCell.get(k);
     if (!existing) this.byCell.set(k, { x, z, level: 1 });
     else if (existing.level < MAX_LEVEL) existing.level += 1;

@@ -161,7 +161,7 @@ export function SoundDriver({ cellSize }: { cellSize: number }): null {
       const nextDays = s.dateMs - p.dateMs;
       if (nextDays < 0 || nextDays > 5 * 86_400_000) return; // loaded / new game
       if (s.month.cat.vehicles > p.month.cat.vehicles && s.money < p.money) play('truckHorn', { gain: 0.6, gap: 0.5 });
-      if (s.goalAt !== null && p.goalAt === null) play('goal');
+      if ((s.goalAt !== null && p.goalAt === null) || (s.halfAt !== null && p.halfAt === null)) play('goal');
       if (s.negMonths > p.negMonths || (s.bankrupt && !p.bankrupt)) play('warn');
     });
 

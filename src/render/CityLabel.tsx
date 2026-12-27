@@ -26,6 +26,7 @@ const GROWTH_TEXT = {
   free: 'Kisváros — magától nő',
   supplied: 'Nő, amíg ellátod',
   stalled: 'Nem nő — szállíts ide árut és deszkát (megálló a város szélén)',
+  traffic: 'Alig nő — bent nem jutnak el az emberek (Kijelölés → város → Belépés)',
   nopower: 'Nem nő — kevés az áram (nézz be az erőműbe)',
 } as const;
 

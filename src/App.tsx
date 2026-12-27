@@ -15,7 +15,8 @@ import { MineView } from './mine/MineView';
 import { MillView } from './mill/MillView';
 import { PlantView } from './plant/PlantView';
 import { RefineryView } from './refinery/RefineryView';
-import { CityDriver, CityProvider } from './sim/useCityDevelopment';
+import { TownView } from './town/TownView';
+import { CityDriver, CityProvider, TownDriver } from './sim/useCityDevelopment';
 import { ContractProvider, EventDriver } from './sim/useContracts';
 import { FinanceDriver } from './sim/useFinance';
 import { SaveProvider } from './sim/useSave';
@@ -30,7 +31,7 @@ import { SaveProvider } from './sim/useSave';
  *   - PathPlanProvider: the two-click (A → B) road/rail route planner shared
  *     by the canvas (input + hologram) and the cost/hint overlay.
  *   - InteriorProvider: the industries' production, and which industry's inside is
- *     open (from its panel), shown by <FactoryView> / <MineView> / <MillView> / <PlantView> / <RefineryView>.
+ *     open (from its panel), shown by <FactoryView> / <MineView> / <MillView> / <PlantView> / <RefineryView> / <TownView>.
  *   - TransportProvider: lines and trucks (network view in the side panel's
  *     "Járatok" tab).
  *   - SaveProvider: saving / loading in the browser (autosave; useSave()).
@@ -53,6 +54,7 @@ export default function App() {
             <ContractProvider>
             <SaveProvider>
             <CityDriver />
+            <TownDriver />
             <FinanceDriver />
             <ProductionDriver />
             <TransportDriver />
@@ -68,6 +70,7 @@ export default function App() {
             <MillView />
             <PlantView />
             <RefineryView />
+            <TownView />
             </SaveProvider>
             </ContractProvider>
             </CityProvider>

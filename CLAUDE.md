@@ -151,7 +151,15 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   FORGALOM: `townTraffic.ts` (`Traffic`): célonkénti távolságmező (`field`), kereszteződés-foglalás (`crossings`, `holders`): csak a sáv ELSŐ autója kérhet, és akinek nincs hely / piros, nem tart fel mást (e nélkül beragadt); lámpa: annak ad zöldet, aki vár (`lamp`); körforgalom max. `RING_MAX` 7 autó (különben körbeér a sor);
   `TOO_LONG`: hosszú dugóba nem indulnak el; `GIVE_UP`: végső mentőöv. Mérve: lámpa / körforgalom +15–50% egy forgalmas kereszteződésen, a második út mindig segít; a szorítás 5000–6000 lakosnál jön. Jelzések: `town …`. Mentés: `CitySave.town`.
   LÁTVÁNY: `ground.ts` (talaj, `roadSheet`, `flySheet`), `models.ts`, `TownStage.ts` (minden instancolva), `TownView.tsx` (`.twn` + `.fv` / `.mnv` osztályok), `useTownSound.ts`. Teszt: `tests/town.test.ts`, `tests/helpers/mayor.ts` (`Mayor`: automata polgármester, a bot is ezt használja; `notown` = nélküle), a `smoke` egérrel utat is húz.
-  A felhasználó kipróbálta („eddig szuper”). A 2. FELE (busz → villamos → metró): látványterv kész (`docs/tervek/varos/k1–k5`, leírás: `ötletek.md`), jóváhagyásra vár; addig ne építsd.
+  A felhasználó kipróbálta („eddig szuper”).
+- **VÁROS BELSEJE, 2. fele: BUSZ, VILLAMOS, METRÓ** (2026-12-27, látványterv után jóváhagyva: „Mehet az építés”). SZABÁLYOK: `src/sim/transit.ts` (`Transit`, tiszta TS, `TownSim.transit`): `RIDES` (nyitás 3500 / 5500 / 8000 lakos, férőhely, árak, fenntartás), `plan` → `open` /
+  `longer` (ára vagy a hiba szövege), `setCars`, `remove` (fele jön vissza), `stopProblem`, `lock`. Busz = igazi autó a `townTraffic.ts`-ben (`Car.bus`; a megállónál az út mellé áll: `bay`, így nem zárja el az utcát; kereszteződésben elsőbbsége van). Villamos: saját cellák
+  (`rails`, `taken`), kettős sín, kereszteződésben csak szabad úton megy át (`passable`). Metró: egyenes a megállók közt, csak a lejárat foglal helyet. UTASOK: `offer`: 5 ház közül akinek a legtöbbet segít; `route` (séta + várakozás + út, max. 3 átszállás) kontra `driveTime` (dugóval);
+  egy „látogató” = egy autó = `PARTY` 3 ember (három bábu, három férőhely, három jegy à `TICKET` 3 $). `Place.riding`: akik úton vannak oda; a hely csak a többiek miatt forrósodik. Úthiánynál `Line.broken`. `ROAD_PACKS` 2 / negyedév a boltban (`inShop`).
+  KÜLSŐ OLDAL: cél `GOAL_POPULATION` 10 000, félút `HALF_POPULATION` 5000 (`GameState.halfAt`; régi mentés `goalAt`-ja félútnak számít); 5000 fölött a kereslet és az áramigény laposabb (`BIG`), mert különben kint nem lehetne ellátni; a `grown` osztója 4000 → 7500. Fenntartás:
+  `transit.upkeep()` a `useFinance`-ban. Bejelentés: `opened()` / `openedSeen()`, `RideOpened` ablak (kint és bent). Jelzések: `town line …`.
+  LÁTVÁNY: `TransitStage.ts` (sín, megállók, járművek, emberek a `TownStage` jelenetében; `dim` + `over`: második jelenet a kép FÖLÖTT: vonalak szalagként, vagy a metrónézet — ezért a `TownView` `useFrame`-je maga rajzol, 1-es prioritással), `linePen.ts` (`LinePen`: kattintás vagy húzás megállótól
+  megállóig, vonal végéről folytatás), `Lines.tsx` (vonallista, feliratok, bejelentés), modellek: `models.ts` (`bus…`, `tram…`, `metro…`, `…Paint` = a vonal színe). Teszt: `tests/transit.test.ts`; `Mayor.lines()` a `purse`-ből vonalat is épít; a `smoke` egérrel buszvonalat rajzol.
 - **GYÁR BELSEJE** (2026-12, a felhasználó a képtervek / videó alapján jóváhagyta; a régi `src/interior/` törölve). KÖTELEZŐ (2026-12, a felhasználó
   kérte), mint a bánya: üresen indul, a deszka enélkül csak gyűlik; NINCS egy gombos kész sor, és ne is legyen („a játékosnak kelljen tényleg összeraknia”). A szalagon KÖTEG megy
   (`PLANKS_PER_LOAD` 2 deszka) → `BOX_GOODS`: 3 áru, festve 4. Egy sor 16 deszka / hó (egy 2. szintű fatelep 15-öt ad), `DOUBLE` 32, a szalag kb. 70. `report().step` (0–`LINE_STEPS` 4): meddig jut a deszka →
@@ -373,10 +381,12 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - UDVAR + HOLTPONT (2026-12, a bot találta): (1) `yardFits`: a kihajtó mögé / a beálló után hamarabb jöhet a következő (`BAY_MOUTH`, `gone`): havi 4 helyett 6
   beállás / udvar. (2) A kapunál váró kamion elengedi az előtte lévő kereszteződést. (3) `breakDeadlocks`: sorban kapnak elsőbbséget (`passed`), és a kapura
   váró (`atGate`) nem — előtte mindig ugyanaz kapta, örök dugó lett. (4) `stationProblem`: rakodó csak oda, ahol MINDKÉT végéhez férhet út.
-- EGYENSÚLY-BOT: `npm run bot -- <térképek, pl. 3,4,5> [nap] [tőke] [quiet] [nocontracts] [notown]` (`scripts/bot.ts`; a bányákat is kiépíti). 2026-12, mind a négy kötelező belsővel: 6 térképből (3, 4, 5, 7, 9, 11) 6 eléri az 5000
+- EGYENSÚLY-BOT: `npm run bot -- <térképek, pl. 3,4,5> [nap] [tőke, ha kapcsoló is jön utána: 50000] [quiet] [nocontracts] [notown]` (`scripts/bot.ts`; a bányákat is kiépíti). 2026-12, mind a négy kötelező belsővel: 6 térképből (3, 4, 5, 7, 9, 11) 6 eléri az 5000
   lakost a 610–934. napon (az erőmű előtt 599–684), csőd és tartós dugó nélkül; bányák $17–38 000, erőművek $15–37 000 (a bot félretesz a nagyobbra), gyártósorok ~$3800. A bot visszavesz a deszkás kamionokból, ha a gyárban > 200 deszka áll (enélkül a hiába járó kamionok eldugítják az
   udvart, és a 3-as, 4-es térkép csődbe ment: embernél erre a „Nincs hely” jelzés van). Gazdasági / forgalmi változás után futtasd le (térképenként külön folyamatban, párhuzamosan).
 - BOT A VÁROS BELSEJÉVEL (2026-12-27): 5000 lakos a 3 / 4 / 5 / 7 / 11-es térképen a 756 / 661 / 683 / 754 / 578. napon; a 9-es (a legszegényebb, belső nélkül is csak a 934. nap) 1000 nap alatt nem éri el, csőd nincs. A város belsejére $9–17 000 megy el, onnan $13–25 000 jön.
+- BOT TÖMEGKÖZLEKEDÉSSEL (2026-12-27, 1700 nap): 5000 lakos a 3 / 5 / 11-es térképen a 736 / 803 / 584. napon; a végén 6840 / 8440 / 10 440 lakos (a vonalak előtt 5560 / 5520 / 6880), a 10 000-es célt csak a 11-es érte el (1434. nap); csőd nincs, a félretett pénz $108–243 000 helyett $19–38 000. Csak a
+  várost mérve, bőven pénzzel (metróval) 12 000 lakosig is eljut. A dugót az automata polgármester sosem oldja meg teljesen: embernek jobbnak kell lennie.
 - KAPUNÁL BERAGADT KAMION (2026-12, a bot találta): a rakodó vonala előtt egy hajszállal megálló kamion se nem várt, se nem ment, és örökre lezárta az udvart; most ott állónak számít (`gate - 0.03`, csak ha áll). Külön teszt
   nincs rá (nem sikerült kis pályán előidézni), a bot 4-es térképe mutatta.
 - KERESZTEZŐDÉS SZABADON (2026-12, a felhasználó kérte: mint a KRESZ-ben, a sor ne álljon bele, hogy a kikanyarodó kiférjen): a szabad helyre váró behajtás (`junctionWait`) megvolt, de a teli rakodóra váró kamion a kapu vonalánál
@@ -529,7 +539,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   (bal felső sarokban, 9 feladat, a játék állapotából pipálódik; a `sticky` feladatok — első bevétel,
   városba szállítás — a `done` listában maradnak). Állapot: localStorage `transit-builder:tutorial`
   (`useTutorial`, közös modul-tároló). A Súgóból (H) mindkettő újra előhozható. ÚJ JÁTÉK (Játék panel,
-  csőd ablak) → `resetTutorial()`: újra feljön a bemutató, üres feladatlista. Cél: `GOAL_POPULATION` 5000
+  csőd ablak) → `resetTutorial()`: újra feljön a bemutató, üres feladatlista. Cél: `GOAL_POPULATION` (azóta 10 000, lásd VÁROS BELSEJE, 2. fele)
   (`CityDevelopment.ts`).
 - HANGOK (`src/audio/`, 2026-12): minden hang KÓDBÓL készül (Web Audio, nincs hangfájl). `synth.ts`: `SOUNDS[név](ctx, out, t)` egyszeri
   hangok + hurkok (`TruckLoop`, `TrainLoop`, `HumLoop`, `NoiseLoop`); `engine.ts`: keverő (effects / vehicles / ambience → master → limiter,
@@ -780,7 +790,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#126): FATELEP BELSEJE (tetszett neki).
 - Mergelve (#127): a kereszteződésben nem áll meg a sor + ERŐMŰ BELSEJE (tetszett neki, egy-két simítást később mond).
 - Mergelve (#128): a finomító és a város látványterve + FINOMÍTÓ BELSEJE (jó neki, később finomítani kell).
-- Folyamatban: A VÁROS BELSEJE, 1. fele (a felhasználó próbálja).
+- Folyamatban (#129): A VÁROS BELSEJE, 1. fele (tetszett neki) + 2. fele (busz, villamos, metró: a felhasználó próbálja).
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -804,10 +814,10 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része: az 1. fele KÉSZ, a 2. (busz, villamos, metró) a kipróbálás után jön; utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).
+- MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része: KÉSZ mind a két fele (a 2. kipróbálásra vár); utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
   játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a
-  GYÁR: KÉSZ (tetszett neki), majd a BÁNYA: KÉSZ egyben (tetszett neki, egy-két simítást később mond) → FATELEP: KÉSZ (tetszett neki) → ERŐMŰ: KÉSZ (tetszett neki) → FINOMÍTÓ: KÉSZ (jó neki) → a VÁROS: 1. fele KÉSZ, 2. fele jön (az olajfúró, olajdepó, raktár nem kap; `ötletek.md` + `docs/tervek/`) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
+  GYÁR: KÉSZ (tetszett neki), majd a BÁNYA: KÉSZ egyben (tetszett neki, egy-két simítást később mond) → FATELEP: KÉSZ (tetszett neki) → ERŐMŰ: KÉSZ (tetszett neki) → FINOMÍTÓ: KÉSZ (jó neki) → a VÁROS: KÉSZ (az olajfúró, olajdepó, raktár nem kap; `ötletek.md` + `docs/tervek/`) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
 - ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
   körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).

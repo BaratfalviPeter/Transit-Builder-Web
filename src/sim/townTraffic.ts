@@ -165,12 +165,22 @@ export interface Car {
   has: number;
   asks: number;
   since: number;
+  /** A bus of a line (transit.ts). Seconds it has stood in the bay of a stop, or −1; it wants out; where it came in. */
+  bus: boolean;
+  bay: number;
+  wants: boolean;
+  came: [number, number, number];
   /** Seconds stood still lately. */
   stood: number;
   /** Where it is, and was at the last tick: x, y, z, angle. */
   pos: [number, number, number, number];
   was: [number, number, number, number];
 }
+
+/** How far beside the lane a bus stands at its stop; seconds it takes to get there. */
+const BAY = 0.14, PULL_IN = 1.1;
+/** The part of its step on which a car is on the lane out of the cell (a bus starting there: all of it). */
+const outward = (s: Step) => (s.p.a === NONE ? 0 : s.len / 2);
 
 export interface Field {
   /** Cost from each cell to the target; the next cell on the way. */
@@ -276,7 +286,7 @@ export class Traffic {
   }
 
   /** The steps along cells; `from`: the cell before the first one (else it starts there). */
-  private steps(cells: readonly number[], from = -1): Step[] {
+  steps(cells: readonly number[], from = -1): Step[] {
     const t = this.town, out: Step[] = [];
     const arm = (c: number, o: number): [number, boolean] => {
       const f = this.flyBetween(c, o);
@@ -295,7 +305,7 @@ export class Traffic {
     }
     return out;
   }
-  private cells(from: number, target: number): number[] | null {
+  cells(from: number, target: number): number[] | null {
     const f = this.field(target);
     if (f.dist[from] === Infinity) return null;
     const out = [from];
@@ -305,11 +315,55 @@ export class Traffic {
 
   // ------------------------------------------------------------------ sending cars
 
-  private send(car: Omit<Car, 'id' | 'way' | 'i' | 's' | 'v' | 'slot' | 'wait' | 'has' | 'asks' | 'since' | 'stood' | 'pos' | 'was'>, from: number, target: number): boolean {
+  /** A new bus, in the bay of its first stop, going on along cells. */
+  sendBus(cells: readonly number[]): Car {
+    const [x, z] = [cellX(cells[0]), cellZ(cells[0])];
+    const c: Car = { id: this.nextId++, home: null, gate: null, to: null, load: 0, way: this.steps(cells), i: 0, s: 0, v: 0, slot: -1, wait: 0, has: -1, asks: -1, since: 0, bus: true, bay: PULL_IN, wants: false, came: [x, z, 0], stood: 0, pos: [x, 0, z, 0], was: [x, 0, z, 0] };
+    this.atStop(c);
+    c.was = [...c.pos];
+    this.cars.push(c);
+    return c;
+  }
+  /** Its way from the cell it is on. */
+  goOn(c: Car, cells: readonly number[]): void {
+    const way = this.steps(cells, c.way[c.i].from);
+    c.s = (c.s / c.way[c.i].len) * way[0].len;
+    Object.assign(c, { way, i: 0, has: -1, asks: -1 });
+  }
+  /** Has a bus got to the stop at the end of its way? */
+  atEnd(c: Car): boolean {
+    const last = c.way.length - 1;
+    return c.bay < 0 && c.i === last && c.s >= c.way[last].len - 0.02;
+  }
+  /** Off the lane, to go on along `cells` later. False: another bus stands there. */
+  pullIn(c: Car, cells: readonly number[]): boolean {
+    const way = this.steps(cells);
+    if (this.cars.some((o) => o !== c && o.bay >= 0 && o.way[0].n === cells[0] && o.way[0].p.b === way[0].p.b)) return false;
+    Object.assign(c, { way, i: 0, s: 0, v: 0, has: -1, asks: -1, bay: 0, wants: false, came: [c.pos[0], c.pos[2], c.pos[3]] });
+    return true;
+  }
+  /** Back onto the lane, if there is room. */
+  pullOut(c: Car): boolean {
+    c.wants = true;
+    const s = c.way[0], [dx, dz] = norm(s.p.b), x = cellX(s.n) - dz * LANE, z = cellZ(s.n) + dx * LANE;
+    if (this.cars.some((o) => o !== c && o.slot < 0 && o.bay < 0 && !(o.bus && this.atEnd(o)) && Math.hypot(o.pos[0] - x, o.pos[2] - z) < GAP - 0.05)) return false;
+    c.bay = -1;
+    c.wants = false;
+    return true;
+  }
+  dropBus(c: Car | null): void {
+    if (c) this.cars = this.cars.filter((o) => o !== c);
+  }
+  /** Is a car on a crossing (or let onto it)? */
+  busyAt(c: number): boolean {
+    return (this.holders.get(c)?.length ?? 0) > 0;
+  }
+
+  private send(car: Omit<Car, 'id' | 'bus' | 'bay' | 'wants' | 'came' | 'way' | 'i' | 's' | 'v' | 'slot' | 'wait' | 'has' | 'asks' | 'since' | 'stood' | 'pos' | 'was'>, from: number, target: number): boolean {
     const cells = this.cells(from, target);
     if (!cells || cells.length < 2 || !this.clearDoor(from)) return false;
     const x = cellX(from), z = cellZ(from);
-    const c: Car = { ...car, id: this.nextId++, way: this.steps(cells), i: 0, s: 0, v: 0, slot: -1, wait: 0, has: -1, asks: -1, since: 0, stood: 0, pos: [x, 0, z, 0], was: [x, 0, z, 0] };
+    const c: Car = { ...car, id: this.nextId++, way: this.steps(cells), i: 0, s: 0, v: 0, slot: -1, wait: 0, has: -1, asks: -1, since: 0, bus: false, bay: -1, wants: false, came: [0, 0, 0], stood: 0, pos: [x, 0, z, 0], was: [x, 0, z, 0] };
     this.place(c);
     c.was = [...c.pos];
     this.cars.push(c);
@@ -327,7 +381,7 @@ export class Traffic {
     for (const p of t.places) {
       if (p.shut !== null) continue;
       const wanted = p.kind === 'market' ? Math.min(p.pins, p.stock) : p.pins;
-      let free = wanted - p.coming;
+      let free = wanted - p.coming - p.riding;
       if (free <= 0) continue;
       const f = this.field(p.at);
       const homes = t.homes.filter((h) => h.kind === p.kind && h.cars > 0 && f.dist[h.at] < Infinity).sort((a, b) => f.dist[a.at] - f.dist[b.at]);
@@ -362,11 +416,19 @@ export class Traffic {
     this.fields.clear();
     this.lamps.clear();
     const t = this.town;
+    t.transit.roadsChanged();
     const there = (a: number, b: number) => {
       const d = t.dirOf(a, b);
       return d >= 0 ? (t.arms[a] & (1 << d)) !== 0 : this.flyBetween(a, b) !== null;
     };
     for (const c of [...this.cars]) {
+      if (c.bus) {
+        if (!t.transit.rebus(c)) {
+          t.transit.busGone(c);
+          this.dropBus(c);
+        }
+        continue;
+      }
       if (c.slot >= 0) {
         if (!t.places.includes(c.to!)) this.goHome(c);
         continue;
@@ -432,11 +494,12 @@ export class Traffic {
     if (this.time % 0.3 < dt) this.dispatch();
     this.sort();
     this.crossings();
-    for (const c of this.cars) if (c.slot < 0) this.drive(c, dt);
-    for (const c of [...this.cars]) this.arrive(c, dt);
+    for (const c of this.cars) if (c.bay >= 0) this.place(c);
+      else if (c.slot < 0) this.drive(c, dt);
+    for (const c of [...this.cars]) if (!c.bus) this.arrive(c, dt);
     // One after the other: the first ones often free the rest.
     if (this.time - this.lastGone > 1.5) {
-      const tired = this.cars.reduce<Car | null>((a, c) => (c.slot < 0 && c.stood > Math.max(GIVE_UP, a?.stood ?? 0) ? c : a), null);
+      const tired = this.cars.reduce<Car | null>((a, c) => (c.slot < 0 && !c.bus && c.stood > Math.max(GIVE_UP, a?.stood ?? 0) ? c : a), null);
       if (tired) {
         this.lastGone = this.time;
         this.gone++;
@@ -462,6 +525,11 @@ export class Traffic {
     for (const c of this.cars) {
       if (c.slot >= 0) continue;
       const s = c.way[c.i];
+      // (A bus in its bay is in nobody's way; when it wants out they let it in.)
+      if (c.bay >= 0) {
+        if (c.wants) put(this.out, s.n * 9 + s.p.b, c);
+        continue;
+      }
       if (s.fly) put(this.onFly, this.flyKey(s), c);
       else {
         put(this.inn, s.n * 9 + s.p.a, c);
@@ -488,8 +556,10 @@ export class Traffic {
       if (s.p.b !== NONE)
         for (const o of this.out.get(s.n * 9 + s.p.b) ?? []) {
           const q = o.way[o.i];
-          if (o === c || q.p.a === s.p.a || o.s < q.len / 2) continue;
+          if (o === c || q.p.a === s.p.a || o.s < outward(q)) continue;
           const gap = s.len - c.s - (q.len - o.s);
+          // (Who is too near to stop for a bus that wants out goes first.)
+          if (o.bay >= 0 && gap < GAP - 0.05) continue;
           if (gap > 0 || (gap === 0 && o.id < c.id)) best = Math.min(best, gap);
         }
     }
@@ -513,7 +583,7 @@ export class Traffic {
     if (q.p.b !== NONE)
       for (const o of this.out.get(q.n * 9 + q.p.b) ?? []) {
         const w = o.way[o.i];
-        if (o !== me && w.p.a !== q.p.a && o.s >= w.len / 2) best = Math.min(best, q.len - (w.len - o.s));
+        if (o !== me && w.p.a !== q.p.a && o.s >= outward(w)) best = Math.min(best, q.len - (w.len - o.s));
       }
     return best;
   }
@@ -524,6 +594,7 @@ export class Traffic {
     const t = this.town;
     if (t.rounds.length && t.ringOf(s.n)) return 3;
     if (t.ways(s.n) > 2) return 2;
+    if (t.transit.crossing(s.n) ) return 1;
     let n = 0;
     for (let m = t.allArms(s.n); m; m >>= 1) n += m & 1;
     return n > 2 ? 1 : 0;
@@ -560,7 +631,7 @@ export class Traffic {
       else this.holders.delete(n);
     }
     for (const c of this.cars) {
-      if (c.slot >= 0 || c.has >= c.i) continue;
+      if (c.slot >= 0 || c.bay >= 0 || c.has >= c.i) continue;
       let way = -c.s;
       for (let k = c.i; k < c.way.length && way < 1.3; k++) {
         const s = c.way[k], kind = this.kind(s), line = s.len / 2 - CORE - LINE;
@@ -570,11 +641,11 @@ export class Traffic {
               c.asks = k;
               c.since = this.time;
             }
-            // Who goes first: the ring, the street past a drive, then as they came.
+            // Who goes first: the ring, a bus, the street past a drive, then as they came.
             const t = this.town, ring = kind === 3 && DIAGONAL[s.p.a];
             const drive = kind === 1 && (t.homeAt(t.to(s.n, s.p.a)) !== null || t.homeAt(t.to(s.n, s.p.b)) !== null);
             const tired = this.time - c.since > PATIENCE;
-            const first = ring || (kind === 1 && !drive) ? -1e6 + c.since : drive && !tired ? 1e6 + c.since : c.since;
+            const first = ring || c.bus || (kind === 1 && !drive) ? -1e6 + c.since : drive && !tired ? 1e6 + c.since : c.since;
             const list = asking.get(s.n);
             if (list) list.push({ c, k, s, first, line: way + line });
             else asking.set(s.n, [{ c, k, s, first, line: way + line }]);
@@ -596,6 +667,7 @@ export class Traffic {
       list.sort((a, b) => a.first - b.first);
       const held = this.holders.get(n) ?? [];
       const light = this.town.lights.has(n);
+      if (!this.town.transit.passable(n)) continue;
       if (light) this.lamp(n, list);
       const waiting: typeof list = [];
       for (const e of list) {
@@ -632,7 +704,7 @@ export class Traffic {
     };
     for (const o of this.out.get(s.n * 9 + s.p.b) ?? []) {
       const q = o.way[o.i];
-      if (o !== c && !held.includes(o) && o.s > q.len / 2) seen(o, way - (q.len - o.s));
+      if (o !== c && !held.includes(o) && o.bay < 0 && (o.s > q.len / 2 || (o.bus && q.p.a === NONE))) seen(o, way - (q.len - o.s));
     }
     for (let j = k + 1; j < c.way.length && j <= k + 2 && near === Infinity; j++) {
       const q = c.way[j];
@@ -672,7 +744,7 @@ export class Traffic {
       const end = (c.i === last ? 0 : s.len) + c.way[last].len - c.s;
       v = Math.min(v, Math.max(0.5, Math.sqrt(2 * DEC * Math.max(0, end))));
     }
-    const gap = this.ahead(c) - GAP;
+    const gap = this.ahead(c) - GAP - (c.bus ? 0.1 : 0);
     v = Math.min(v, gap <= 0 ? 0 : Math.sqrt(2 * DEC * gap * 0.8));
     c.v = Math.min(v, c.v + ACC * dt);
     let go = c.v * dt;
@@ -746,7 +818,20 @@ export class Traffic {
     let k = 1;
     while (k < SAMPLES && at[k] < c.s) k++;
     const u = (c.s - at[k - 1]) / Math.max(1e-4, at[k] - at[k - 1]);
+    if (c.bus && s.p.a === NONE) return this.atStop(c);
     c.pos = [cellX(s.n) + x[k - 1] + (x[k] - x[k - 1]) * u, 0, cellZ(s.n) + z[k - 1] + (z[k] - z[k - 1]) * u, Math.atan2(-(z[k] - z[k - 1]), x[k] - x[k - 1])];
+  }
+
+  /** A bus pulling in at a stop (turning round there, if it goes back), and out again. */
+  private atStop(c: Car): void {
+    const s = c.way[c.i], [dx, dz] = norm(s.p.b), aside = LANE + BAY * (c.bay >= 0 ? 1 : 1 - Math.min(1, c.s / s.len));
+    const x = cellX(s.n) - dz * aside + dx * c.s, z = cellZ(s.n) + dx * aside + dz * c.s, a = Math.atan2(-dz, dx);
+    const t = c.bay < 0 ? 1 : Math.min(1, c.bay / PULL_IN), u = t * t * (3 - 2 * t), [x0, z0, a0] = c.came;
+    // (Round to the left, as one drives on the right.)
+    let turn = Math.atan2(Math.sin(a - a0), Math.cos(a - a0));
+    if (turn < -3) turn += 2 * Math.PI;
+    const on = turn > 2 ? Math.sin(u * Math.PI) * 0.22 : 0;
+    c.pos = [x0 + (x - x0) * u + Math.cos(a0) * on, 0, z0 + (z - z0) * u - Math.sin(a0) * on, a0 + turn * u];
   }
 
   /** The cell where most time was stood lately. */

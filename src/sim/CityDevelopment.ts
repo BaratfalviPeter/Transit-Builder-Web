@@ -31,11 +31,17 @@ import { TOWN_OPENS, TownSim, type Side4, type TownSave } from './town';
 
 /** Maximum development level a building can reach. */
 export const MAX_LEVEL = 5;
-/** The beta test's goal: this many inhabitants. */
-export const GOAL_POPULATION = 5000;
+/** The beta test's goal: this many inhabitants; and halfway there. */
+export const GOAL_POPULATION = 10000, HALF_POPULATION = 5000;
 /** Inhabitants per building level (display only). */
 export const POP_PER_LEVEL = 40;
-/** Monthly demand per item: `base + perLevel × size`. */
+/**
+ * Beyond HALF_POPULATION every further level asks for this much of what the
+ * first ones did: a city twice as big isn't fed by twice as many trucks (its
+ * own streets are the challenge by then, not the ones outside).
+ */
+const BIG = { items: 0.2, power: 0.45 };
+/** Monthly demand per item: `base + perLevel × size` (see BIG). */
 export const DEMAND: Readonly<Partial<Record<Item, { base: number; perLevel: number }>>> = {
   // Sized to a few trucks a month (one makes ~20–60 units a month).
   goods: { base: 40, perLevel: 2 },
@@ -51,7 +57,7 @@ export const FUEL_BONUS = 0.5;
 /** Price factor for deliveries beyond this month's demand. */
 export const OVERSUPPLY_PRICE = 0.25;
 /**
- * POWER: the city needs POWER_PER_POP MW per inhabitant, from the power
+ * POWER: the city needs POWER_PER_POP MW per inhabitant (fewer for those beyond HALF_POPULATION), from the power
  * plants (automatic, see production.ts), more in winter (plant.ts `winterOf`). Beyond the small town, below
  * POWER_MIN of it (the month's mean) it stops growing.
  */
@@ -207,10 +213,15 @@ export class CityDevelopment {
     this.emit();
   }
 
+  /** The size as its needs see it. */
+  private asking(share: number): number {
+    const full = HALF_POPULATION / POP_PER_LEVEL;
+    return Math.min(full, this.size) + Math.max(0, this.size - full) * share;
+  }
   /** This month's demand for `item` (0 if the city doesn't take it). */
   demandOf(item: Item): number {
     const d = DEMAND[item];
-    return d ? Math.round(d.base + d.perLevel * this.size) : 0;
+    return d ? Math.round(d.base + d.perLevel * this.asking(BIG.items)) : 0;
   }
 
   /**
@@ -242,7 +253,7 @@ export class CityDevelopment {
 
   /** What the city needs now (MW). */
   powerDemand(): number {
-    return this.size * POP_PER_LEVEL * POWER_PER_POP * this.winter;
+    return this.asking(BIG.power) * POP_PER_LEVEL * POWER_PER_POP * this.winter;
   }
   /** The winter's share of it now: 1 in summer … WINTER in January (plant.ts). */
   winterShare(): number {
@@ -345,8 +356,13 @@ export class CityDevelopment {
   /** One growth step: a new building or a level up. False if it hit a maxed one. */
   private grow(rng: () => number): boolean {
     if (this.cityCells.length === 0) return false;
-    const [x, z] = this.cityCells[Math.floor(rng() * this.cityCells.length)];
-    const k = key(x, z);
+    // (A big city has many finished buildings: a few more tries for one that isn't.)
+    let k = '', x = 0, z = 0;
+    for (let i = 0; i < 5; i++) {
+      [x, z] = this.cityCells[Math.floor(rng() * this.cityCells.length)];
+      k = key(x, z);
+      if ((this.byCell.get(k)?.level ?? 0) < MAX_LEVEL) break;
+    }
     const existing = this.byCell.get(k);
     if (!existing) this.byCell.set(k, { x, z, level: 1 });
     else if (existing.level < MAX_LEVEL) existing.level += 1;

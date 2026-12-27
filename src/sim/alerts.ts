@@ -13,6 +13,7 @@
 import { useSyncExternalStore } from 'react';
 import type { CitySnapshot } from './CityDevelopment';
 import { KINDS, type TownSim } from './town';
+import { CROWD, RIDES } from './transit';
 import type { MonthRecord } from './GameState';
 import { ACCEPTS, INDUSTRY_ICON, INDUSTRY_NAME, ITEMS } from './interior';
 import { isRefinery } from './oilDepot';
@@ -238,6 +239,13 @@ export function findProblems({ map, transport, production, city, town, history }
     else if (r.state === 'jam') say('jam', 'A város alig nő: bedugultak az utcái', 'Bent egy második út, híd, lámpa vagy körforgalom segít.', 'bad', 5);
     else if (r.hot && r.hot.heat > 0.4) say('hot', `A városban túl sokan várnak: ${KINDS[r.hot.kind].label.toLowerCase()}`, 'Nézz be: ha megtelik a piros kör, egy időre bezár.', 'warn', 3);
     else if (r.cut + r.cutPlaces > 1) say('loose', `A városban ${r.cut + r.cutPlaces} új épület vár útra`, 'Kijelölés → város → Belépés.', 'warn', 15);
+  }
+
+  if (town?.founded) {
+    const T = town.transit, b = cityBounds(map), at = b ? ([(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2] as const) : undefined;
+    const cut = T.lines.find((l) => l.broken), full = T.lines.find((l) => l.cars < T.maxCars(l) && l.stops.some((c) => T.waitingAt(l.kind, c) >= CROWD));
+    if (cut) out.push({ key: 'town line cut', icon: '🚌', text: `Nem jár a városi ${cut.no}. buszvonal`, hint: 'Megszakadt az út a megállói közt: kösd össze újra, vagy szüntesd meg.', at, tone: 'bad', after: 2 });
+    else if (full) out.push({ key: 'town line full', icon: RIDES[full.kind].icon, text: `Tömeg vár a megállóban: ${full.no}. ${RIDES[full.kind].label.toLowerCase()}vonal`, hint: 'Belépés a városba → Vonalak: tegyél rá még egy járművet.', at, tone: 'warn', after: 6 });
   }
 
   const jam = transport.hotspots()[0];

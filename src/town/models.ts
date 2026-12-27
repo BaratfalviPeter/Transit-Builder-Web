@@ -326,6 +326,128 @@ export const bridgeRail = cached(() =>
 );
 export const pillar = cached(() => kit((k) => { k.cyl('#e9dcc2', [0, 0, 0], 0.07, 0.085, 1, 10); }));
 
+// ---------------------------------------------------------------- buses, trams, the underground
+// Front +X. `…Paint`: the white part that takes the line's colour.
+
+const DEEP_GLASS = '#33505e';
+const headlights = (k: Kit, x: number, w: number, front: boolean, y = 0.085): void =>
+  k.as('glow', () => {
+    for (const s of [-1, 1]) k.box(front ? '#fff4cf' : '#e8503c', [x, y, s * w], [0.006, 0.028, 0.038]);
+  });
+export const busPaint = cached(() =>
+  kit((k) => {
+    k.box('#ffffff', [0, 0.1, 0], [0.54, 0.1, 0.19]);
+    k.box('#ffffff', [0, 0.243, 0], [0.52, 0.03, 0.18]);
+  }));
+export const busRest = cached(() =>
+  kit((k) => {
+    for (const x of [-0.16, 0.17]) for (const s of [-1, 1]) cylZ(k, DARK, x, 0.045, s * 0.087, 0.045, 0.03, 10);
+    k.box(DEEP_GLASS, [0, 0.188, 0], [0.53, 0.09, 0.184]);
+    for (const x of [-0.17, -0.06, 0.05, 0.16]) for (const s of [-1, 1]) k.box(CREAM, [x, 0.188, s * 0.0925], [0.016, 0.09, 0.004]);
+    k.box(CREAM, [-0.08, 0.27, 0], [0.2, 0.035, 0.11]);
+    k.box(CREAM, [0, 0.142, 0], [0.545, 0.014, 0.194]);
+    headlights(k, 0.272, 0.06, true);
+    headlights(k, -0.272, 0.06, false);
+    k.as('glow', () => k.box('#ffb84a', [0.268, 0.236, 0], [0.006, 0.026, 0.11]));
+  }));
+/** One of a tram's cars; `end`: 1 front, 0 middle, −1 back. */
+export const tramPaint = cached((l: number) => kit((k) => k.box('#ffffff', [0, 0.095, 0], [l, 0.095, 0.185])));
+export const tramRest = cached((l: number, end: number) =>
+  kit((k) => {
+    k.box(DARK, [0, 0.032, 0], [l * 0.7, 0.04, 0.12]);
+    k.box(DEEP_GLASS, [0, 0.18, 0], [l - 0.012, 0.085, 0.178]);
+    k.box(CREAM, [0, 0.236, 0], [l, 0.03, 0.18]);
+    k.box(CREAM, [0, 0.146, 0], [l + 0.002, 0.014, 0.188]);
+    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) k.box(CREAM, [(i - 1) * l * 0.3, 0.18, s * 0.09], [0.014, 0.09, 0.004]);
+    if (end) {
+      k.box(DEEP_GLASS, [end * (l / 2 + 0.015), 0.17, 0], [0.04, 0.09, 0.15]);
+      k.box(CREAM, [end * (l / 2 + 0.012), 0.1, 0], [0.04, 0.07, 0.16]);
+      headlights(k, end * (l / 2 + 0.034), 0.05, end > 0, 0.09);
+      return;
+    }
+    k.bar(DARK, [-0.06, 0.25, 0], [0.02, 0.32, 0], 0.012);
+    k.bar(DARK, [0.02, 0.32, 0], [-0.05, 0.385, 0], 0.012);
+    k.box(DARK, [-0.05, 0.388, 0], [0.02, 0.008, 0.13]);
+  }));
+export const metroPaint = cached((l: number) => kit((k) => k.box('#ffffff', [0, 0.2, 0], [l, 0.31, 0.4])));
+export const metroRest = cached((l: number, end: number) =>
+  kit((k) => {
+    k.box(DARK, [0, 0.03, 0], [l * 0.8, 0.06, 0.31]);
+    k.box(CREAM, [0, 0.38, 0], [l * 0.98, 0.045, 0.37]);
+    k.as('glow', () => {
+      for (let i = 0; i < 4; i++) for (const s of [-1, 1]) k.box('#ffe9ac', [(i - 1.5) * l * 0.23, 0.255, s * 0.203], [l * 0.16, 0.115, 0.006]);
+    });
+    if (end) headlights(k, end * (l / 2 + 0.004), 0.12, end > 0, 0.14);
+    if (end > 0) k.box(DEEP_GLASS, [l / 2, 0.27, 0], [0.012, 0.12, 0.31]);
+  }));
+/** Somebody on foot (white: takes the colour of their home). */
+export const pawn = cached(() =>
+  kit((k) => {
+    k.cyl('#ffffff', [0, 0, 0], 0.014, 0.036, 0.085, 8);
+    k.add(new THREE.SphereGeometry(0.028, 10, 7).translate(0, 0.103, 0), '#ffffff');
+  }));
+/** A bus stop, along X; the street is on −Z. */
+export const busStopPaint = cached(() =>
+  kit((k) => {
+    k.box('#ffffff', [0, 0.215, 0.09], [0.5, 0.018, 0.16]);
+    cylZ(k, '#ffffff', 0.37, 0.32, 0, 0.06, 0.016, 18);
+  }));
+export const busStopRest = cached(() =>
+  kit((k) => {
+    k.box(PAVE, [0, 0.02, 0.02], [0.86, 0.035, 0.24]);
+    for (const x of [-0.23, 0.23]) k.bar(DARK, [x, 0.03, 0.15], [x, 0.21, 0.15], 0.014);
+    k.box('#a9cdd0', [0, 0.125, 0.155], [0.46, 0.14, 0.006]);
+    k.box('#b98a5b', [0, 0.075, 0.12], [0.3, 0.014, 0.05]);
+    k.bar(DARK, [0.37, 0.03, 0], [0.37, 0.3, 0], 0.014);
+    cylZ(k, '#fffaf0', 0.37, 0.32, 0, 0.04, 0.02, 18);
+  }));
+/** A tram's platform, along X; the track is on −Z. */
+export const platformPaint = cached(() =>
+  kit((k) => {
+    for (const x of [-0.6, 0.6]) k.box('#ffffff', [x, 0.3, 0.03], [0.15, 0.08, 0.016]);
+    k.box('#ffffff', [0, 0.27, 0.04], [0.7, 0.018, 0.13]);
+  }));
+export const platformRest = cached(() =>
+  kit((k) => {
+    k.box(STONE, [0, 0.03, 0], [1.3, 0.05, 0.15]);
+    k.box('#fff3cf', [0, 0.057, -0.06], [1.3, 0.005, 0.016]);
+    for (const x of [-0.6, 0.6]) {
+      k.bar(DARK, [x, 0.05, 0.03], [x, 0.3, 0.03], 0.014);
+      k.box('#fffaf0', [x, 0.3, 0.03], [0.09, 0.03, 0.02]);
+    }
+    for (const x of [-0.3, 0.3]) k.bar(DARK, [x, 0.05, 0.06], [x, 0.265, 0.06], 0.014);
+  }));
+/** Holds a tram's wire, over both tracks. */
+export const mast = cached(() =>
+  kit((k) => {
+    k.bar('#5f7a72', [0, 0, 0], [0, 0.44, 0], 0.018);
+    k.bar('#5f7a72', [0, 0.41, -0.2], [0, 0.41, 0.2], 0.01);
+  }));
+/** The way down to the underground. */
+export const entrancePaint = cached(() =>
+  kit((k) => {
+    k.box('#ffffff', [0.03, 0.375, 0], [0.68, 0.03, 0.42], [0, 0, -0.18]);
+    k.box('#ffffff', [-0.36, 0.57, 0.3], [0.2, 0.2, 0.035]);
+  }));
+export const entranceRest = cached(() =>
+  kit((k) => {
+    k.box(PAVE, [0, 0.012, 0], [0.92, 0.024, 0.8]);
+    k.box('#26303a', [0.02, 0.026, 0], [0.56, 0.006, 0.26]);
+    for (let i = 0; i < 6; i++) k.box(i % 2 ? '#cfc4ad' : '#b7ab93', [-0.22 + i * 0.075, 0.028, 0], [0.036, 0.006, 0.24]);
+    for (const s of [-1, 1]) {
+      k.box(CREAM, [0.02, 0.08, s * 0.155], [0.62, 0.13, 0.04]);
+      for (const x of [-0.24, 0.3]) k.bar(DARK, [x, 0.1, s * 0.15], [x, 0.36 + (x > 0 ? -0.06 : 0.04), s * 0.15], 0.018);
+      // The M on its sign.
+      const z = 0.3 + s * 0.02, m = (a: number, b: number, c: number, d: number) => k.bar('#fffaf0', [-0.36 + a, 0.57 + b, z], [-0.36 + c, 0.57 + d, z], 0.022);
+      m(-0.05, -0.055, -0.05, 0.055);
+      m(0.05, -0.055, 0.05, 0.055);
+      m(-0.05, 0.05, 0, -0.01);
+      m(0, -0.01, 0.05, 0.05);
+    }
+    k.box(CREAM, [0.33, 0.08, 0], [0.04, 0.13, 0.35]);
+    k.bar(DARK, [-0.36, 0, 0.3], [-0.36, 0.5, 0.3], 0.02);
+  }));
+
 /** Flat rectangle on the ground (marks). */
 export const TILE_GEO = new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2);
 export const DISC_GEO = new THREE.CircleGeometry(0.42, 20).rotateX(-Math.PI / 2);

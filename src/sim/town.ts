@@ -15,10 +15,11 @@
  *   - What the lorries bring to the city's stops waits at the gates; vans take
  *     it to the markets. An empty market has no customers.
  *
- * How the cars move: townTraffic.ts.
+ * How the cars move: townTraffic.ts; buses, trams, the underground: transit.ts.
  */
 
 import { Traffic, flyHeight, type Fly } from './townTraffic';
+import { RIDE_KINDS, Transit, type Ride, type TransitSave } from './transit';
 
 export const TOWN_OPENS = 2000;
 /** Cells of the land. */
@@ -55,6 +56,8 @@ const DEARER = 1.15;
 /** What the town starts with, and what every quarter brings besides the gift. */
 const START_STOCK: Record<Good, number> = { road: 18, bridge: 1, light: 1, round: 0, fly: 0 };
 const QUARTER_ROADS = 6;
+/** The shop has so many packs of roads a quarter: room stays scarce, however rich one is. */
+export const ROAD_PACKS = 2;
 /** At most this many gifts wait to be chosen. */
 const MAX_GIFTS = 3;
 /** A gift of roads is bigger than a pack bought. */
@@ -108,8 +111,9 @@ export interface Place {
   /** Its car park's cell a road can join. */
   at: number;
   pins: number;
-  /** Cars on their way here. */
+  /** Cars on their way here; people on their way by bus, tram or underground. */
   coming: number;
+  riding: number;
   heat: number;
   /** Day it opens again, if it is shut. */
   shut: number | null;
@@ -138,7 +142,7 @@ export interface TownSave {
   rng: number;
   arms: Array<[number, number]>;
   homes: Array<Omit<Home, 'cars'>>;
-  places: Array<Omit<Place, 'coming' | 'due' | 'parked'>>;
+  places: Array<Omit<Place, 'coming' | 'riding' | 'due' | 'parked'>>;
   gates: Side4[];
   rounds: number[];
   lights: number[];
@@ -153,6 +157,11 @@ export interface TownSave {
   flow: { made: number; served: number };
   trips: number;
   welcomed: boolean;
+  /** Packs of roads bought this quarter. */
+  packs?: number;
+  /** Which kinds of lines the player knows have opened. */
+  shown?: number;
+  transit?: TransitSave;
 }
 
 export interface TownReport {
@@ -219,6 +228,10 @@ export class TownSim {
   /** Visits so far. */
   trips = 0;
   readonly traffic: Traffic;
+  readonly transit: Transit;
+  packs = 0;
+  /** So many kinds of lines (RIDE_KINDS) have been announced. */
+  shown = 0;
   /** When (ms) the last step in time was made, and how long after the one before: the picture runs between the two. */
   steppedAt = 0;
   stepGap = 100;
@@ -227,7 +240,8 @@ export class TownSim {
   private seed = 1;
   private rng = 1;
   private quarter: number | null = null;
-  private people = 0;
+  people = 0;
+  private monthNow: number | null = null;
   private lastSpawn = 0;
   private made = 0;
   private served = 0;
@@ -245,6 +259,7 @@ export class TownSim {
   private newsId = 1;
 
   constructor() {
+    this.transit = new Transit(this);
     this.traffic = new Traffic(this);
   }
 
@@ -255,6 +270,10 @@ export class TownSim {
     return () => this.listeners.delete(l);
   };
   getVersion = (): number => this.version;
+  /** (transit) Something about the lines changed. */
+  touched(): void {
+    this.publish();
+  }
   private publish(): void {
     this.version++;
     this.repAt = -1;
@@ -278,6 +297,15 @@ export class TownSim {
   }
 
   /** The player has been told that it opened. */
+  /** The kind of ride that opened and hasn't been told of yet. */
+  opened(): Ride | null {
+    const k = RIDE_KINDS[this.shown];
+    return k && this.founded && !this.transit.lock(k) ? k : null;
+  }
+  openedSeen(): void {
+    this.shown++;
+    this.touched();
+  }
   welcome(): void {
     if (this.welcomed) return;
     this.welcomed = true;
@@ -309,6 +337,9 @@ export class TownSim {
     this.nextId = 1;
     this.news = [];
     this.traffic.clear();
+    this.transit.clear();
+    this.packs = this.shown = 0;
+    this.monthNow = null;
     this.roads++;
     this.layLand();
   }
@@ -512,11 +543,14 @@ export class TownSim {
       if (ring && this.dirOf(ring.at, c) !== (c === a ? d : d ^ 4)) return 'A körforgalomhoz egyenesen csatlakozz';
     }
     if (this.isEnd(a) && this.isEnd(b)) return 'Kell köztük egy út';
+    const track = this.transit.roadProblem(a, d) ?? this.transit.roadProblem(b, d ^ 4);
+    if (track) return track;
     if (d % 2) {
       // Two slanting roads may not cross between the cells.
       const p = cell(cellX(a) + DIR[d][0], cellZ(a)), q = cell(cellX(a), cellZ(a) + DIR[d][1]);
       const e = this.dirOf(p, q);
       if (this.arms[p] & (1 << e) || this.arms[q] & (1 << (e ^ 4))) return 'Itt már átmegy egy ferde út';
+      if (this.transit.between(p, q)) return 'Itt ferdén megy át a sín';
     }
     if (this.fresh(a) + this.fresh(b) > this.stock.road) return 'Elfogyott az út: bonts el egyet, vagy vegyél';
     return null;
@@ -546,7 +580,7 @@ export class TownSim {
       if (c < 0) return 'Itt nincs túlpart';
       out.push(c);
       if (this.land[c] !== Land.Water) break;
-      if (this.arms[c]) return 'Itt már van egy híd';
+      if (this.arms[c] || this.transit.taken(c)) return 'Itt már van egy híd';
       if (d % 2) {
         const p = this.to(this.to(c, d ^ 4), (d + 1) % 8), q = this.to(this.to(c, d ^ 4), (d + 7) % 8);
         if (p >= 0 && q >= 0 && this.arms[p] & (1 << this.dirOf(p, q))) return 'Itt már van egy híd';
@@ -554,7 +588,7 @@ export class TownSim {
       if (out.length > 7) return 'Itt túl széles a folyó: keresztben húzd át';
     }
     if (this.land[a] !== Land.Grass || this.isEnd(a)) return 'A híd útról induljon';
-    if (this.land[c] !== Land.Grass || this.isEnd(c) || this.ringOf(c) || this.ringOf(a)) return 'A túloldalon nincs hely a hídfőnek';
+    if (this.land[c] !== Land.Grass || this.isEnd(c) || this.ringOf(c) || this.ringOf(a) || this.transit.taken(c) || this.transit.taken(a)) return 'A túloldalon nincs hely a hídfőnek';
     if (this.stock.bridge < 1) return 'Nincs több hidad: válassz ajándékba, vagy vegyél';
     if (this.fresh(a) + this.fresh(c) + out.length - 1 > this.stock.road) return 'Elfogyott az út: a híd is útból épül';
     return out;
@@ -620,7 +654,7 @@ export class TownSim {
     if (x < 1 || z < 1 || x > TW - 2 || z > TH - 2) return 'Túl közel van a térkép széle';
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const n = cell(x + i, z + j);
-      if (this.land[n] !== Land.Grass || this.built[n] || this.gateAt(n) || this.ringOf(n)) return 'Nem fér el: 3×3 szabad mező kell';
+      if (this.land[n] !== Land.Grass || this.built[n] || this.gateAt(n) || this.ringOf(n) || this.transit.taken(n) || this.transit.busStops.has(n)) return 'Nem fér el: 3×3 szabad mező kell';
       if (i && j && this.arms[n]) return 'A sarkokban nem lehet út';
       if (this.flies.some((f) => f.a === n || f.b === n)) return 'Gyorsút vége van itt';
     }
@@ -648,7 +682,7 @@ export class TownSim {
 
   flyProblem(a: number, b?: number): string | null {
     for (const c of b === undefined ? [a] : [a, b]) {
-      if (!this.isRoad(c) || this.land[c] === Land.Water || this.ringOf(c)) return 'A gyorsút útmezőről útmezőre vezet';
+      if (!this.isRoad(c) || this.land[c] === Land.Water || this.ringOf(c) || this.transit.crossing(c) || this.transit.busStops.has(c)) return 'A gyorsút útmezőről útmezőre vezet';
       if (this.flies.some((f) => f.a === c || f.b === c)) return 'Itt már van egy gyorsút vége';
     }
     if (this.stock.fly < 1) return 'Nincs több gyorsutad: válassz ajándékba, vagy vegyél';
@@ -659,6 +693,7 @@ export class TownSim {
     if (this.ramp(a, b) < 0 || this.ramp(b, a) < 0) return 'Nincs hely a felhajtónak: túl sok út találkozik itt';
     for (const [c, h] of this.under({ a, b, da: this.ramp(a, b), db: this.ramp(b, a) })) {
       if (this.land[c] === Land.Square || this.placeAt(c)) return 'Egy magas épület van útban: kerüld ki';
+      if (this.transit.taken(c) && h < 0.6) return 'A felhajtó a sínbe ütközne';
       if (this.homeAt(c) && h < 1.4) return 'Egy ház van útban a felhajtónál';
       if (this.arms[c] && h < 0.35 && c !== a && c !== b) return 'A felhajtó egy útba ütközne';
     }
@@ -700,7 +735,13 @@ export class TownSim {
   price(g: Good): number {
     return Math.round((GOODS[g].price * DEARER ** this.bought[g]) / 100) * 100;
   }
+  /** Is there any left in the shop this quarter? */
+  inShop(g: Good): boolean {
+    return g !== 'road' || this.packs < ROAD_PACKS;
+  }
   buy(g: Good): void {
+    if (!this.inShop(g)) return;
+    if (g === 'road') this.packs++;
     this.bought[g]++;
     this.give(g, GOODS[g].n);
   }
@@ -719,6 +760,7 @@ export class TownSim {
     return g === 'road' ? GIFT_ROADS : GOODS[g].n;
   }
   private quarterOver(): void {
+    this.packs = 0;
     this.pieces += QUARTER_ROADS;
     this.stock.road += QUARTER_ROADS;
     if (this.gifts.length >= MAX_GIFTS) return;
@@ -738,7 +780,7 @@ export class TownSim {
   }
   private addPlace(kind: PlaceKind, x: number, z: number, rot: Place['rot']): Place {
     const cells = placeCells(x, z, rot);
-    const p: Place = { id: this.nextId++, kind, size: 1, x, z, rot, at: cells[5], pins: 0, coming: 0, heat: 0, shut: null, stock: SHELF, due: 0, born: this.day, next: this.random(), parked: [] };
+    const p: Place = { id: this.nextId++, kind, size: 1, x, z, rot, at: cells[5], pins: 0, coming: 0, riding: 0, heat: 0, shut: null, stock: SHELF, due: 0, born: this.day, next: this.random(), parked: [] };
     this.places.push(p);
     this.byId.set(p.id, p);
     for (const c of cells) this.built[c] = -p.id;
@@ -763,7 +805,7 @@ export class TownSim {
     return seen;
   }
   private free(c: number): boolean {
-    return c >= 0 && !this.built[c] && !this.arms[c] && this.land[c] === Land.Grass && !this.shaded.has(c) && !this.gateAt(c);
+    return c >= 0 && !this.built[c] && !this.arms[c] && this.land[c] === Land.Grass && !this.shaded.has(c) && !this.gateAt(c) && !this.transit.taken(c);
   }
   /** Room left round a building: some way out, and nobody walled in. */
   private breathes(cells: readonly number[]): boolean {
@@ -882,6 +924,8 @@ export class TownSim {
   /** A calendar month began (its index): every third brings a gift. */
   month(m: number): void {
     if (!this.founded) return;
+    if (this.monthNow !== null && m !== this.monthNow) this.transit.month();
+    this.monthNow = m;
     const q = Math.floor(m / 3);
     if (this.quarter !== null && q !== this.quarter) {
       this.quarterOver();
@@ -901,11 +945,13 @@ export class TownSim {
   tick(dt: number): void {
     if (!this.founded || dt <= 0) return;
     this.traffic.mark();
+    this.transit.mark();
     for (let left = dt; left > 1e-6; left -= 0.1) {
       const s = Math.min(0.1, left);
       this.day += s;
       this.live(s);
       this.traffic.step(s);
+      this.transit.tick(s);
     }
     if (this.day - this.told > 0.25) {
       this.told = this.day;
@@ -921,7 +967,7 @@ export class TownSim {
       for (const g of this.gates) g.vans += fleet - this.fleet;
       this.fleet = fleet;
     }
-    const grown = 1 + Math.max(0, this.people - TOWN_OPENS) / 4000;
+    const grown = 1 + Math.max(0, this.people - TOWN_OPENS) / 7500;
     let need = 0;
     for (const p of this.places) {
       const rate = PINS_A_DAY * (0.35 + 0.65 * p.size) * grown;
@@ -943,10 +989,13 @@ export class TownSim {
           p.next -= 1;
           p.pins++;
           this.made++;
+          this.ride(p);
         }
       }
       // (Waiting for goods is not the roads' fault: nobody closes for that.)
-      if (p.pins > patience(p.size) && (p.kind !== 'market' || p.stock > 0)) p.heat += dt / HEAT_UP;
+      // (Who can't get there by car thinks again.)
+      else if (Math.floor(this.day / 3) !== Math.floor((this.day - dt) / 3) && p.pins > p.coming + p.riding) for (let n = p.pins - p.coming - p.riding; n > 0; n--) this.ride(p);
+      if (p.pins - p.riding > patience(p.size) && (p.kind !== 'market' || p.stock > 0)) p.heat += dt / HEAT_UP;
       else p.heat = Math.max(0, p.heat - dt / COOL_DOWN);
       if (p.heat >= 1) {
         p.shut = this.day + SHUT;
@@ -964,9 +1013,24 @@ export class TownSim {
     }
   }
 
+  /** Somebody who wants to a place may go there by bus, tram or underground. */
+  private ride(p: Place): void {
+    if (this.transit.offer(p, () => this.random())) p.riding++;
+  }
+  /** (transit) Somebody got there with a line; a ticket. */
+  arrived(p: Place): void {
+    p.riding = Math.max(0, p.riding - 1);
+    this.serve(p);
+  }
+  ticket(n: number): void {
+    this.owed += n;
+  }
   /** (traffic) Somebody got there. */
   visited(p: Place): void {
     p.coming = Math.max(0, p.coming - 1);
+    this.serve(p);
+  }
+  private serve(p: Place): void {
     if (p.shut !== null || p.pins <= 0) return;
     p.pins--;
     if (p.kind === 'market') p.stock = Math.max(0, p.stock - 1);
@@ -1029,7 +1093,7 @@ export class TownSim {
       rng: this.rng,
       arms,
       homes: this.homes.map(({ cars: _, ...h }) => h),
-      places: this.places.map(({ coming: _c, due: _d, parked: _p, ...p }) => p),
+      places: this.places.map(({ coming: _c, riding: _r, due: _d, parked: _p, ...p }) => p),
       gates: this.gates.map((g) => g.side),
       rounds: this.rounds.map((r) => r.at),
       lights: [...this.lights],
@@ -1044,6 +1108,9 @@ export class TownSim {
       flow: { made: this.made, served: this.served },
       trips: this.trips,
       welcomed: this.welcomed,
+      packs: this.packs,
+      shown: this.shown,
+      transit: this.transit.exportState(),
     };
   }
 
@@ -1061,7 +1128,7 @@ export class TownSim {
       this.built[h.at] = h.id;
     }
     for (const p of s.places) {
-      const place: Place = { ...p, coming: 0, due: 0, parked: [] };
+      const place: Place = { ...p, coming: 0, riding: 0, due: 0, parked: [] };
       this.places.push(place);
       this.byId.set(p.id, place);
       for (const c of placeCells(p.x, p.z, p.rot)) this.built[c] = -p.id;
@@ -1087,6 +1154,9 @@ export class TownSim {
     this.served = s.flow.served;
     this.trips = s.trips;
     this.pieces = this.laid + s.stock.road;
+    this.packs = s.packs ?? 0;
+    this.shown = s.shown ?? 0;
     this.changed();
+    this.transit.importState(s.transit);
   }
 }

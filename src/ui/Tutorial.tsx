@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CellType,
-  GOAL_POPULATION, LINE_STEPS,
+  GOAL_POPULATION, HALF_POPULATION, LINE_STEPS,
   useCitySnapshot,
   useGame,
   useGameSnapshot,
@@ -109,8 +109,8 @@ const PAGES: Page[] = [
           között, és ebből keresel.
         </p>
         <p className="tut__goal">
-          🎯 A cél: nőjön a város <b>{GOAL_POPULATION.toLocaleString('hu-HU')} lakosra</b>. Ez egy bétateszt — ha elérted, vége a
-          tesztnek (utána játszhatsz tovább).
+          🎯 A cél: nőjön a város <b>{GOAL_POPULATION.toLocaleString('hu-HU')} lakosra</b>. Félúton, {HALF_POPULATION.toLocaleString('hu-HU')} lakosnál is
+          szólunk; ez egy bétateszt, a cél után is játszhatsz tovább.
         </p>
         <p>Pár oldalon elmondjuk, hogyan működik. Bármikor kihagyhatod, és később a Súgóból (H) újra előhozhatod.</p>
       </>
@@ -318,6 +318,7 @@ const TASKS: Task[] = [
   { id: 'factory', text: 'Rakd össze egy gyár gyártósorát', hint: 'V, kattints a gyárra, Belépés a gyárba: ott lépésről lépésre segít' },
   { id: 'city', text: 'Szállíts árut vagy deszkát a városba', hint: 'megálló a város szélére', sticky: true },
   { id: 'grow', text: 'A város elérje a 2000 lakost', hint: 'áru, deszka és áram kell neki' },
+  { id: 'half', text: `Félút: ${HALF_POPULATION.toLocaleString('hu-HU')} lakos`, hint: 'a városban bent buszvonalak segítenek a dugón' },
   { id: 'goal', text: `Cél: ${GOAL_POPULATION.toLocaleString('hu-HU')} lakos`, hint: 'ez a teszt vége' },
 ];
 
@@ -349,6 +350,7 @@ export function Checklist({ done, onDone, onClose }: { done: string[]; onDone: (
     factory: (map.stations ?? []).some((s) => map.cells[s.anchor[0]][s.anchor[1]] === CellType.Factory && prod.floor(s.anchor).report(0).step >= LINE_STEPS),
     city: delivered,
     grow: city.population >= 2000,
+    half: city.population >= HALF_POPULATION,
     goal: city.population >= GOAL_POPULATION,
   };
   const isDone = (t: Task) => done.includes(t.id) || live[t.id];

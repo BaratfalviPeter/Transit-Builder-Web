@@ -1,4 +1,4 @@
-/** The city's sounds: the traffic's murmur by how many cars drive near, horns in a jam, birds. Only listens. */
+/** The city's sounds: the traffic's murmur by how many cars drive near, horns in a jam, buses and trams at their stops, birds. Only listens. */
 
 import { useEffect } from 'react';
 import { useGame, type TownSim } from '../sim';
@@ -11,6 +11,7 @@ export function useTownSound(town: TownSim, look: { x: number; z: number; far: n
   useEffect(() => {
     let hum: { m: Mixer; loop: HumLoop } | null = null;
     let tick = 0, trips = town.trips;
+    const stood = new Set<number>();
     const id = setInterval(() => {
       const m = audio();
       if (!m) return;
@@ -24,6 +25,17 @@ export function useTownSound(town: TownSim, look: { x: number; z: number; far: n
       if (jam && tick % 37 === 0) play('truckHorn', { bus: 'vehicles', gain: 0.1 * near, pan: 0.3, gap: 4 });
       if (town.trips > trips) play('coin', { bus: 'effects', gain: 0.1 * near, gap: 0.6 });
       trips = town.trips;
+      // Buses let their air out at a stop, trams ring when they set off.
+      for (const v of town.transit.runners) {
+        const stands = v.dwell > 0, was = stood.has(v.id);
+        if (stands === was || v.line.kind === 'metro') continue;
+        if (stands) stood.add(v.id);
+        else stood.delete(v.id);
+        const pos = v.car ? v.car.pos : null, [x, z] = pos ? [pos[0], pos[2]] : town.transit.trackFor(v.line).track.pos(v.s), far = Math.hypot(x + OX - look.x, z + OZ - look.z);
+        if (far > look.far * 0.45) continue;
+        if (v.line.kind === 'bus' && stands) play('airBrake', { bus: 'vehicles', gain: 0.16 * near, gap: 1.2 });
+        if (v.line.kind === 'tram' && !stands) play('tramBell', { bus: 'vehicles', gain: 0.4 * near, gap: 2 });
+      }
       if (tick % 43 === 0) play('bird', { bus: 'ambience', gain: 0.3, pan: ((tick / 43) % 3) * 0.6 - 0.6, gap: 2 });
     }, 130);
     return () => {

@@ -132,6 +132,10 @@ export const SOUNDS = {
       const last = i === 5;
       for (const k of last ? [1, 1.26, 1.5] : [1]) tone(c, o, t + dt, { f: f * k, type: 'sawtooth', lp: 2200, g: last ? 0.09 : 0.15, a: 0.015, hold: last ? 0.5 : 0.06, d: last ? 0.9 : 0.15 });
     }),
+  /** A tram's bell: two quick strokes. */
+  tramBell: (c, o, t) => {
+    for (const dt of [0, 0.16]) for (const [k, g] of [[1, 0.13], [2.7, 0.05], [5.1, 0.02]]) tone(c, o, t + dt, { f: 1180 * k, g, d: 0.5 / k });
+  },
   // -------------------------------------------------------------- building
   build: (c, o, t) => [0, 0.13, 0.27].forEach((dt, i) => knock(c, o, t + dt, 260 - i * 22, 0.32)),
   road: (c, o, t) => {

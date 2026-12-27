@@ -13,6 +13,7 @@ import { DIR, HALL, HOME_LEVELS, KINDS, Land, PLACE_SIZES, TH, TW, cell, cellX, 
 import type { Fly } from '../sim/townTraffic';
 import { GRASS, OX, OZ, WATER_Y, flyLine, flySheet, landSheet, roadSheet, wx, wz } from './ground';
 import * as M from './models';
+import { TransitStage } from './TransitStage';
 
 /** What the mouse is about to do. */
 export interface Mark {
@@ -67,6 +68,7 @@ export class TownStage {
   /** When a home was first seen / last grew here (for popping up), and which way it faces. */
   private readonly seen = new Map<number, { level: number; at: number; a: number }>();
   private readonly green: Array<{ c: number; x: number; z: number; s: number; look: number }> = [];
+  readonly transit: TransitStage;
   private laid = -1;
   private stood = '';
   private readonly geometry: THREE.BufferGeometry[] = [];
@@ -126,6 +128,7 @@ export class TownStage {
     this.grid.visible = false;
     root.add(this.grid);
 
+    this.transit = new TransitStage(town, root);
     model(M.hall(), root).position.set(HALL[0] + OX, 0, HALL[1] + OZ);
     this.plant();
   }
@@ -223,11 +226,11 @@ export class TownStage {
     const t = this.town;
     for (const s of [...this.trees, this.bushes]) s.clear();
     for (const g of this.green) {
-      if (g.c >= 0 && (t.arms[g.c] || t.isEnd(g.c) || t.land[g.c] !== Land.Grass)) continue;
+      if (g.c >= 0 && (t.arms[g.c] || t.isEnd(g.c) || t.transit.taken(g.c) || t.land[g.c] !== Land.Grass)) continue;
       // (Not over a road or a wall next to it.)
       if (g.c >= 0 && [0, 1, 2, 3, 4, 5, 6, 7].some((d) => {
         const n = t.to(g.c, d);
-        return n >= 0 && (t.arms[n] || t.isEnd(n)) && Math.max(Math.abs(wx(n) - g.x), Math.abs(wz(n) - g.z)) < 0.74;
+        return n >= 0 && (t.arms[n] || t.isEnd(n) || t.transit.taken(n)) && Math.max(Math.abs(wx(n) - g.x), Math.abs(wz(n) - g.z)) < 0.74;
       })) continue;
       (this.trees[g.look] ?? this.bushes).put(g.x, 0, g.z, g.s * 9, g.look === 3 ? g.s * 1.3 : g.s);
     }
@@ -264,7 +267,7 @@ export class TownStage {
   frame(dt: number): void {
     const t = this.town, step = Math.min(dt, 0.1), first = this.laid < 0;
     this.time += step;
-    const stood = `${t.homes.length} ${t.places.map((p) => p.size).join()} ${t.gates.length}`;
+    const stood = `${t.homes.length} ${t.places.map((p) => p.size).join()} ${t.gates.length} ${t.transit.version}`;
     if (this.laid !== t.roads || this.stood !== stood) {
       if (this.laid !== t.roads) this.layRoads();
       this.laid = t.roads;
@@ -277,6 +280,7 @@ export class TownStage {
     if (first) for (const s of this.places.values()) s.at = -9;
     this.putCars();
     this.putLamps();
+    this.transit.frame(step, clamp((performance.now() - t.steppedAt) / t.stepGap), (kind) => ROOF[kind]);
   }
 
   private putHomes(step: number, first: boolean): void {
@@ -303,6 +307,7 @@ export class TownStage {
     const t = this.town, u = clamp((performance.now() - t.steppedAt) / t.stepGap);
     for (const s of [this.paint, this.rest, this.vans]) s.clear();
     for (const c of t.traffic.cars) {
+      if (c.bus) continue;
       // (Into a parking place it glides, too.)
       const x = mix(c.was[0], c.pos[0], u) + OX, y = mix(c.was[1], c.pos[1], u) + FOOT, z = mix(c.was[2], c.pos[2], u) + OZ, a = turn(c.was[3], c.pos[3], u);
       if (c.gate) this.vans.put(x, y, z, a);
@@ -340,6 +345,7 @@ export class TownStage {
   }
 
   dispose(): void {
+    this.transit.dispose();
     for (const g of [...this.geometry, this.roads.geometry, this.flies.geometry, this.ghost.geometry, this.grid.geometry]) g.dispose();
     for (const s of [...this.homes.flat(), ...this.roofs, ...this.trees, this.bushes, this.paint, this.rest, this.vans, this.islands, this.posts, this.rails, this.pillars]) s.dispose();
     for (const m of [this.lamps, this.marks.ok, this.marks.bad]) m.dispose();

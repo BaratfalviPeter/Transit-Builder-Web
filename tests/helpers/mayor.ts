@@ -1,5 +1,6 @@
 /** An automatic mayor for the city's inside: joins whatever has no road yet by the shortest way, as a hurried player would. */
-import { DIR, Land, TH, TW, TownSim, cellX, cellZ, type Good } from '../../src/sim/town';
+import { DIR, Land, TH, TW, TownSim, cell, cellX, cellZ, type Good } from '../../src/sim/town';
+import { MAX_LINES, RIDES, type Line, type Plan, type Ride } from '../../src/sim/transit';
 
 /** The cheapest way from `from` to the streets; bridges only if there are some. */
 export function plan(t: TownSim, from: number, goal: (c: number) => boolean): number[] | null {
@@ -48,11 +49,16 @@ export function build(t: TownSim, way: number[]): boolean {
 export class Mayor {
   bought: Partial<Record<Good, number>> = {};
   spent = 0;
+  /** Money for lines (kept up by whoever runs the mayor); 0: it builds none. */
+  purse = 0;
   constructor(readonly t: TownSim, readonly clever = true) {}
-  private buy(g: Good): void {
+  /** False: the shop has none left this quarter. */
+  private buy(g: Good): boolean {
+    if (!this.t.inShop(g)) return false;
     this.spent += this.t.price(g);
     this.t.buy(g);
     this.bought[g] = (this.bought[g] ?? 0) + 1;
+    return true;
   }
   /** Once a few days. */
   work(): void {
@@ -72,9 +78,10 @@ export class Mayor {
         way = plan(t, at, (c) => t.isRoad(c) && hub[c] < Infinity);
       }
       if (!way) continue;
-      while (t.stock.road < way.length + 6) this.buy('road');
+      while (t.stock.road < way.length + 6) if (!this.buy('road')) break;
       build(t, way);
     }
+    this.lines();
     if (!this.clever) return;
     const jam = t.traffic.worst();
     if (!jam || jam.secs < 25) return;
@@ -87,6 +94,65 @@ export class Mayor {
       if (t.stock.light < 1 && !t.lights.has(c)) this.buy('light');
       if (!t.lights.has(c) && t.light(c)) return;
     }
+  }
+  private pay(n: number): void {
+    this.spent += n;
+    this.purse -= n;
+  }
+  /** Buses, trams, the underground: a new line where most people would ride, more vehicles where they are full. */
+  private lines(): void {
+    const t = this.t, T = t.transit;
+    for (const l of T.lines) if (l.cars < T.maxCars(l) && this.purse > T.carPrice(l.kind) * 1.5 && (l.use > 0.6 || (T.headway(l) > (l.kind === 'metro' ? 30 : 24) && (l.kind !== 'bus' || l.cars < 3)))) {
+      this.pay(T.carPrice(l.kind));
+      T.setCars(l, l.cars + 1);
+      return;
+    }
+    if (T.lines.length >= MAX_LINES) return;
+    for (const kind of ['metro', 'tram', 'bus'] as const) {
+      if (T.lock(kind) || T.lines.filter((l) => l.kind === kind).length >= { bus: 3, tram: 3, metro: 2 }[kind]) continue;
+      const p = this.bestLine(kind);
+      if (!p || p.price * 1.3 > this.purse) continue;
+      this.pay(p.price);
+      T.open(p);
+      return;
+    }
+  }
+  private n = 1;
+  private random(): number {
+    this.n = (this.n * 48271) % 2147483647;
+    return this.n / 2147483647;
+  }
+  /** Of some hundred tries the line that would carry most people for its length. */
+  bestLine(kind: Ride, tries = 260): Plan | null {
+    const t = this.t, T = t.transit, spots: number[] = [], far = (a: number, b: number) => Math.hypot(cellX(a) - cellX(b), cellZ(a) - cellZ(b));
+    for (let x = 1; x < TW - 1; x++) for (let z = 1; z < TH - 1; z++) if (!T.stopProblem(kind, cell(x, z))) spots.push(cell(x, z));
+    if (spots.length < 2) return null;
+    const walk = 3.6, homes = t.homes, had = (l: Line, c: number) => l.stops.some((s) => far(s, c) < walk);
+    const worth = (stops: readonly number[]) => {
+      const kinds = t.places.filter((p) => stops.some((s) => far(s, p.at) < walk));
+      let n = 0;
+      for (const h of homes) if (stops.some((s) => far(s, h.at) < walk) && kinds.some((p) => p.kind === h.kind && far(p.at, h.at) > 6) && !T.lines.some((l) => had(l, h.at) && t.places.some((p) => p.kind === h.kind && had(l, p.at)))) n += h.level;
+      return n;
+    };
+    const long = { bus: 5, tram: 6.5, metro: 9 }[kind], list: Array<{ stops: number[]; score: number }> = [];
+    for (let i = 0; i < tries; i++) {
+      const p = t.places[Math.floor(this.random() * t.places.length)], first = spots.filter((c) => far(c, p.at) < 2.6);
+      if (!first.length) continue;
+      const stops = [first[Math.floor(this.random() * first.length)]], turn = this.random() * 6.28;
+      for (let k = 0; k < 4; k++) {
+        const a = turn + (this.random() - 0.5) * 1.5, end = stops[stops.length - 1], x = cellX(end) + Math.cos(a) * long, z = cellZ(end) + Math.sin(a) * long;
+        const c = spots.reduce((b, s) => (Math.hypot(cellX(s) - x, cellZ(s) - z) < Math.hypot(cellX(b) - x, cellZ(b) - z) ? s : b), spots[0]);
+        if (Math.hypot(cellX(c) - x, cellZ(c) - z) > 1.6 || far(c, end) < RIDES[kind].apart) break;
+        stops.push(c);
+      }
+      if (stops.length > 1) list.push({ stops, score: worth(stops) / (3 + stops.length) });
+    }
+    for (const { stops, score } of list.sort((a, b) => b.score - a.score).slice(0, 25)) {
+      if (score * (3 + stops.length) < 8) return null;
+      const p = T.plan(kind, stops);
+      if (typeof p !== 'string') return p;
+    }
+    return null;
   }
   /** A second way: joins two streets near each other whose way round is long, past the jam. */
   private loop(jam: number): boolean {
@@ -102,7 +168,7 @@ export class Mayor {
       if (fresh > 0 && fresh < 11 && win > (best?.win ?? 0)) best = { way, win };
     }
     if (!best) return false;
-    while (t.stock.road < best.way.length) this.buy('road');
+    while (t.stock.road < best.way.length) if (!this.buy('road')) return false;
     return build(t, best.way);
   }
 }

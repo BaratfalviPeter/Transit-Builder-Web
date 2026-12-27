@@ -7,11 +7,11 @@ import { chromium } from 'playwright';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { createServer, preview } from 'vite';
 
-/** The saved game (the city just big enough to be entered), with a refinery put in near the middle of the map (it has none), and where that is. */
+/** The saved game (the city just big enough for buses inside), with a refinery put in near the middle of the map (it has none), and where that is. */
 async function savedGame() {
   const data = JSON.parse(gunzipSync(readFileSync(new URL('../tests/fixtures/save-v1.json.gz', import.meta.url))).toString());
   const houses = data.city.buildings;
-  for (let k = 0; houses.reduce((a, b) => a + b.level, 0) < 51; k++) if (houses[k % houses.length].level < 5) houses[k % houses.length].level++;
+  for (let k = 0; houses.reduce((a, b) => a + b.level, 0) < 90; k++) if (houses[k % houses.length].level < 5) houses[k % houses.length].level++;
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   const S = await vite.ssrLoadModule('/src/sim/index.ts');
   const terrain = new S.TerrainStore({ seed: 1 });
@@ -101,6 +101,9 @@ async function town(page) {
   if (!check(await enter.waitFor({ timeout: 60_000 }).then(() => true, () => false), `${name}: megnyílik 2000 lakosnál`)) return;
   await enter.click();
   const view = page.locator('.fv');
+  // (Big enough for buses, too: said once.)
+  check(await page.getByText('Jöhet a busz!').waitFor({ timeout: 60_000 }).then(() => true, () => false), `${name}: a busz bejelentése`);
+  await page.getByText('Később').first().click();
   check(await view.getByText('Hogy megy a város?').waitFor({ timeout: 90_000 }).then(() => true, () => false), 'a város kártyája');
   const roads = async () => Number.parseInt(await view.locator('.fv-tool__cost').first().innerText(), 10), had = await roads();
   // Down from the end of the street below the town hall: always free there.
@@ -124,6 +127,21 @@ async function town(page) {
     left = await roads();
   }
   check(left < had, `út rajzolása egérrel (${had} → ${left})`);
+  // A line of buses along the street below the town hall.
+  await view.locator('.fv-tool', { hasText: 'Busz' }).click();
+  let line = false;
+  for (let i = 0; i < 4 && !line; i++) {
+    for (const x of [13, 18, 23]) {
+      await page.mouse.move(...at(x, 16), { steps: 3 });
+      await page.waitForTimeout(400);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.waitForTimeout(400);
+    }
+    await page.keyboard.press('Escape');
+    line = await view.locator('.twn-line').first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+  }
+  check(line, 'buszvonal rajzolása egérrel');
   await page.screenshot({ path: `${out}town.png` });
   await back(view, name);
 }

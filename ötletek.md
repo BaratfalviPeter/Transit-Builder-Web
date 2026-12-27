@@ -33,10 +33,15 @@ A felhasználó ötlete:
 - A fejlettebb városoknak már a többi megye áruja is kell: hosszú távú, nagy mennyiségű szállítás, **vonattal** (később hajó, repülő).
 - Hogy 10 megyénél ne kelljen ugrálni: **a város csak gombnyomásra nő**, ha megvannak a feltételek (elég beszállított anyag, a forgalom pl. 80%-a odaér). Utána át kell rendezni az utakat és az ellátást, de ha beállt, úgy marad.
 - **Bányamenedzser**: magától nyitja az új járatokat (pl. egyszer $20 000 + havi $2000).
+- A megyék **teljesen újak**: új épületek, új belsők, új áruk, nem a mostaniak újrahasználva. Akár 10-nél több is, egyenként, bármikor bővíthető (moduláris).
+- **Egy nagy térkép**: kizoomolva egyszerű térképkép ikonokkal, feliratokkal, a terep, épületek, utak vázlatával; bezoomolva a mostani méret, és a megyék között is lehet jobbra-balra menni. A látótávolságot köd takarja, mindig csak az aktuális pár megye töltődik be.
+- A feltételnek **tartósan** kell teljesülnie, nem egy pillanatra.
+- Fejlesztés után **ünnep / szünet**: az emberek pihennek, senki nem megy sehova, így könnyebb átépíteni az utakat.
 
 Javaslat hozzá (Claude, még nem döntött):
-- Csak a megnyitott megye fusson részletesen, a beállt megyék havi számokkal (termel / fogyaszt / szállít): így a gép is bírja, és nem romlik el semmi, amíg nem nézed.
-- Kevés, de különböző megye (2 próbának, aztán 4–6), hogy ne ugyanazt kelljen tízszer felépíteni.
+- A köd a rajzolást oldja meg, a számolást nem: csak a közeli megye fusson részletesen, a beállt megyék havi számokkal (termel / fogyaszt / szállít): így a gép is bírja, és nem romlik el semmi, amíg nem nézed.
+- Előbb egyetlen második megye próbának; ott dől el a közös alap (egy megye = egy önálló csomag), utána jöhet a többi egyenként.
+- A város lépcsői a meglévő nyitásokhoz igazodhatnak: 2000 → 3500 (busz) → 5500 (villamos) → 8000 (metró) → 10 000 lakos.
 - Sorrend: 1) város gombnyomásra + bányamenedzser a mostani térképen, 2) külső tesztelők, 3) második megye és a vasút köztük, 4) a többi.
 
 ## Fuvar határidővel (a felhasználó: „nagyon jó ötlet, visszatérünk rá, ez még kelleni fog”; még nincs elkezdve)

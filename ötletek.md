@@ -138,6 +138,8 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 - **Utasok, lépésről lépésre (a felhasználó íve):** 1) csak utak; 2) nő a város, sok az autó, az utak nem bírják; 3) busz: kevesebb autó, de a dugóban ő is áll; 4) villamos: saját pálya, csak a kereszteződésben vár; 5) metró: nincs késés, sokat visz, nagyon drága.
   - Javaslat: mindenki a leggyorsabbat választja (gyalog / autó / tömegközlekedés, a sétát és a várakozást is beleszámolva); a vonal akkor jó, ha közel a megálló, sűrűn jár, és nincs tele. A metró korlátja a férőhely és az ár, a busz és a villamos hordja rá az utasokat.
   - Javasolt nyitás: 2000 utak (kész), kb. 4500 busz, 7000 villamos, 10 000 metró (a bottal hangolandó). A mostani utak 5000–6000 lakos körül telnek meg, a busznak akkorra kell jönnie.
+  - LÁTVÁNYTERV (2026-12-27, jóváhagyásra vár): `docs/tervek/varos/k1-busz.jpg` … `k5-dontes.jpg`, a kész belső város stílusában. Busz a mostani utcákon (beáll a dugóba), villamos füves, kettős sínen az út mellett (a kereszteződésben ő kap zöldet), metrónézet (a város elhalványul, a vonalak és szerelvények világosak), vonal húzása megállótól megállóig + járműszám.
+  - PÉNZ ÉS KIHÍVÁS (javaslat, jóváhagyásra vár): az út véges marad (a boltban negyedévenként csak 1–2 csomag), a pénz a tömegközlekedésre megy: jármű, sín, alagút és havi fenntartás, amit a jegyek csak részben hoznak vissza. A végső cél kb. 12 000 lakos, az 5000 félidő (előbb megnézni, hogy kint az áru és az áram bírja-e).
 
 > A felhasználó jóváhagyta irányként („ez mehet a tervekbe”). Kint Transport
 > Tycoon, bent egy kicsi, letisztult Cities: Skylines / Mini Motorways.

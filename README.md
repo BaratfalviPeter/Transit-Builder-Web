@@ -200,7 +200,7 @@ böngésző nélkül is a tesztekben.
 src/
   sim/       a játék szabályai: térkép, utak, sínek, járatok, termelés, város, pénz, mentés
              (a use*.ts fájlok kötik a React-hez)
-  render/    3D megjelenítés: terep, utak, épület- és járműmodellek, kamera
+  render/    3D megjelenítés: táj (`land/`: talaj, víz, növények), utak, épület- és járműmodellek, kamera
   ui/        felület: eszköztár, panelek, bemutató, statisztika
   audio/     hangok és zene, mind kódból készül
   factory/   a gyár belseje: 3D-s csarnok, gépek, építés

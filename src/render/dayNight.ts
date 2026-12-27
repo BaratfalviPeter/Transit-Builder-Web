@@ -64,7 +64,9 @@ const DUSK = new THREE.Color('#ffa968');
 const MOON = new THREE.Color('#a9bcff');
 const NIGHT_AMB = new THREE.Color('#40507e');
 const NIGHT_SKY = new THREE.Color('#1a2440');
+const DUSK_TOP = new THREE.Color('#6f7299');
 const DUSK_SKY = new THREE.Color('#e7b38d');
+const DUSK_LOW = new THREE.Color('#b97a68');
 const NIGHT_GROUND = new THREE.Color('#2a3326');
 
 export interface Sky {
@@ -80,7 +82,10 @@ export interface Sky {
   hemiSky: THREE.Color;
   hemiGround: THREE.Color;
   hemiIntensity: number;
+  /** The sky from the top of the picture down. */
+  skyTop: THREE.Color;
   background: THREE.Color;
+  skyLow: THREE.Color;
   night: number;
 }
 
@@ -101,7 +106,9 @@ export function skyAt(t: number, v: VisualSettings, out?: Sky): Sky {
       ambientColor: new THREE.Color(),
       hemiSky: new THREE.Color(),
       hemiGround: new THREE.Color(),
+      skyTop: new THREE.Color(),
       background: new THREE.Color(),
+      skyLow: new THREE.Color(),
     } as Sky);
 
   const step = Math.round(t * STEPS) / STEPS;
@@ -128,7 +135,9 @@ export function skyAt(t: number, v: VisualSettings, out?: Sky): Sky {
   o.hemiSky.set(v.hemiSky).lerp(NIGHT_SKY, night);
   o.hemiGround.set(v.hemiGround).lerp(NIGHT_GROUND, night);
   o.hemiIntensity = v.hemiIntensity * (0.6 + 0.4 * day);
+  o.skyTop.set(v.skyTop).lerp(DUSK_TOP, golden * 0.7).lerp(NIGHT_SKY, night);
   o.background.set(v.background).lerp(DUSK_SKY, golden * 0.7).lerp(NIGHT_SKY, night);
+  o.skyLow.set(v.skyLow).lerp(DUSK_LOW, golden * 0.7).lerp(NIGHT_SKY, night);
   o.night = night;
   return o;
 }

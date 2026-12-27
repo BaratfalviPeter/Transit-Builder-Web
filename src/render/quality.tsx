@@ -24,14 +24,16 @@ export interface Quality {
   /** Device-pixel-ratio range for the Canvas. */
   dpr: [number, number];
   shadowMap: number;
+  /** How far the detailed trees, the grass and the flowers are drawn (1 = normal). */
+  detail: number;
 }
 
 const native = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
 
 export const QUALITY: Record<QualityPreset, Quality> = {
-  eco: { preset: 'eco', fps: 30, dpr: [1, 1], shadowMap: 2048 },
-  balanced: { preset: 'balanced', fps: 60, dpr: [1, Math.min(native, 1.5)], shadowMap: 2048 },
-  max: { preset: 'max', fps: 0, dpr: [1, native], shadowMap: 4096 },
+  eco: { preset: 'eco', fps: 30, dpr: [1, 1], shadowMap: 2048, detail: 0.6 },
+  balanced: { preset: 'balanced', fps: 60, dpr: [1, Math.min(native, 1.5)], shadowMap: 2048, detail: 1 },
+  max: { preset: 'max', fps: 0, dpr: [1, native], shadowMap: 4096, detail: 1.4 },
 };
 
 export const QUALITY_LABEL: Record<QualityPreset, string> = {

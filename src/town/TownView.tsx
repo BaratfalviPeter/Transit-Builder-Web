@@ -323,6 +323,9 @@ function Inside({ town }: { town: TownSim }) {
       mark = { ...tileOf(problem, from < 0 ? [hover] : [from, hover]), ...(from >= 0 && !problem ? { fly: { a: from, b: hover } } : {}) };
     }
   }
+  // Over a home or a place, with nothing being built: who goes where, and which way.
+  const ways = hover >= 0 && (tool === null || (tool === 'road' && !pen.on)) ? town.waysOver(hover) : null;
+  if (ways) mark = { tone: 'way', color: KINDS[ways.kind].color, cells: ways.ways.length ? [...new Set(ways.ways.flat())] : [hover] };
   const draft = (stopPen ?? linePen)?.draft() ?? null, draftKey = JSON.stringify(draft);
   useEffect(() => stage.transit.setDraft(JSON.parse(draftKey) as Draft | null), [stage, draftKey]);
   useEffect(() => {
@@ -441,7 +444,7 @@ function Inside({ town }: { town: TownSim }) {
   const reach = stopPen && stopPen.over >= 0 && !stopPen.problem() ? town.transit.around(stopPen.over) : null;
   const have = ride ? town.transit.stopsOf(ride).size : 0;
   const stopHint = ride && stops ? stopPen?.there ? `🚏 Megálló kész (${have})${have > 1 ? ' · jöhet a 2. Vonal (E)' : ' · tegyél le még egyet'}` : `${stopPen?.over !== undefined && stopPen.over >= 0 && stopPen.problem() ? stopPen.problem() : STOP_HINT[ride]} · ${money(RIDES[ride].stop)}${reach ? ` · sétatávon 🏠 ${reach.homes} ház, 🏢 ${reach.places} hely` : ''}` : null;
-  const hint = why ? why.text : stopHint ? stopHint : tool ? (tool === 'fly' && from >= 0 ? 'Kattints a másik végére · Esc: mégse' : ride && linePen?.next ? (typeof linePen.next === 'string' ? linePen.next : `${linePen.line ? 'Tovább eddig' : `Új ${RIDES[ride].label.toLowerCase()}vonal, benne egy jármű`}: ${money(linePen.next.price)} · kattints · Esc: kész`) : HINT[tool]) : 'Húzás: mozgás · jobb gomb: forgatás · görgő: zoom · 1: útépítés';
+  const hint = why ? why.text : ways ? waysText(ways) : stopHint ? stopHint : tool ? (tool === 'fly' && from >= 0 ? 'Kattints a másik végére · Esc: mégse' : ride && linePen?.next ? (typeof linePen.next === 'string' ? linePen.next : `${linePen.line ? 'Tovább eddig' : `Új ${RIDES[ride].label.toLowerCase()}vonal, benne egy jármű`}: ${money(linePen.next.price)} · kattints · Esc: kész`) : HINT[tool]) : 'Húzás: mozgás · jobb gomb: forgatás · görgő: zoom · 1: útépítés';
 
   return (
     <div className={`ui fv mnv twn${ride === 'metro' ? ' is-below' : ride ? ' is-lines' : ''}${leaving ? ' is-leaving' : ''}`} onContextMenu={(e) => e.preventDefault()}>
@@ -555,6 +558,13 @@ function Inside({ town }: { town: TownSim }) {
   );
 }
 
+/** Who goes where, for the hint line. */
+function waysText({ kind, home, ways, cut }: NonNullable<ReturnType<TownSim['waysOver']>>): string {
+  const k = KINDS[kind], to = `${k.icon} ${k.label.toLowerCase()}`;
+  if (home) return ways.length ? `Innen ide járnak: ${to} · út: ${ways[0].length - 1} mező · minél rövidebb, annál többször fordulnak` : `Innen ide járnának: ${to}, de nem vezet oda út`;
+  return `${to}: ${ways.length} ${k.roof} tetejű házból járnak ide, mindig a legközelebbi szabad autó indul${cut ? ` · ${cut} ház nem éri el` : ''}`;
+}
+
 // ---------------------------------------------------------------- labels
 
 /** Over a place: its waiting people as dots, and how near it is to shutting. */
@@ -657,6 +667,7 @@ function Report({ town, r }: { town: TownSim; r: TownReport }) {
               </span>
             ))}
           </div>
+          <p className="twn-how">Vidd az egeret egy házra vagy helyre: megmutatja, ki hova jár, és merre.</p>
           <div className="fv-sum" title="A kapuknál várakozó áru; furgonok viszik a piacokra">
             <span>📦 {Math.floor(town.goods)} áru a kapuknál · {vans} furgon</span>
           </div>
@@ -670,7 +681,7 @@ function Report({ town, r }: { town: TownSim; r: TownReport }) {
 function Advice({ r, town }: { r: TownReport; town: TownSim }) {
   const bad = (text: ReactNode) => <p className="fv-tip is-bad">{text}</p>;
   if (r.state === 'cut') return bad(`⛔ ${r.cut} ház nincs bekötve (!): amíg ilyen sok van, nem nő a város. Húzz hozzájuk utat.`);
-  if (r.state === 'jam') return bad('⛔ Bedugult a város, ezért alig nő. Kell egy második út, híd, lámpa vagy körforgalom, ahol a sor áll.');
+  if (r.state === 'jam') return bad('⛔ Bedugult a város, ezért alig nő. Vidd külön utakra a színeket, hogy ne egy kereszteződésen menjen át mindenki, és tegyél buszt vagy villamost a leghosszabb útra.');
   if (r.noVans) return bad('⚠️ A furgonok nem érnek el a piachoz: kösd össze a kapuval.');
   if (r.hot) return bad(`⚠️ ${KINDS[r.hot.kind].label}: túl sokan várnak. Ha megtelik a piros kör, egy időre bezár.`);
   if (r.shut) return bad(`🔒 ${r.shut} hely zárva: sokan vártak hiába. Magától kinyit, addig tedd jobbá az utat.`);

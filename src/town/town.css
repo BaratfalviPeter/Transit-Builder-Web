@@ -323,3 +323,9 @@
 .fv-pin.twn-stop.is-idle {
   opacity: 0.8;
 }
+
+.twn-how {
+  margin: 6px 0 0;
+  font-size: 12px;
+  opacity: 0.7;
+}

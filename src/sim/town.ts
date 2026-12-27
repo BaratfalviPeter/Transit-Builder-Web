@@ -934,6 +934,23 @@ export class TownSim {
     this.quarter = q;
   }
 
+  /**
+   * Who goes where over this cell: from a home the way to the nearest place of its colour; to a place the ways of
+   * all homes that go there. Null: neither stands here.
+   */
+  waysOver(c: number): { kind: PlaceKind; home: boolean; ways: number[][]; cut: number } | null {
+    const home = this.homeAt(c), place = home ? null : this.placeAt(c);
+    if (home) {
+      const near = this.places.filter((p) => p.kind === home.kind).map((p) => ({ p, d: this.traffic.field(p.at).dist[home.at] })).sort((a, b) => a.d - b.d)[0];
+      const way = near && this.traffic.cells(home.at, near.p.at);
+      return { kind: home.kind, home: true, ways: way ? [way] : [], cut: way ? 0 : 1 };
+    }
+    if (!place) return null;
+    const ways = this.homes.filter((h) => h.kind === place.kind).map((h) => this.traffic.cells(h.at, place.at));
+    const there = ways.filter((w): w is number[] => w !== null);
+    return { kind: place.kind, home: false, ways: there, cut: ways.length - there.length };
+  }
+
   /** What the visits earned since the last time. */
   takePay(): number {
     const n = this.owed;
@@ -967,7 +984,7 @@ export class TownSim {
       for (const g of this.gates) g.vans += fleet - this.fleet;
       this.fleet = fleet;
     }
-    const grown = 1 + Math.max(0, this.people - TOWN_OPENS) / 7500;
+    const grown = 1 + Math.max(0, this.people - TOWN_OPENS) / 12_000;
     let need = 0;
     for (const p of this.places) {
       const rate = PINS_A_DAY * (0.35 + 0.65 * p.size) * grown;
@@ -995,7 +1012,8 @@ export class TownSim {
       // (Waiting for goods is not the roads' fault: nobody closes for that.)
       // (Who can't get there by car thinks again.)
       else if (Math.floor(this.day / 3) !== Math.floor((this.day - dt) / 3) && p.pins > p.coming + p.riding) for (let n = p.pins - p.coming - p.riding; n > 0; n--) this.ride(p);
-      if (p.pins - p.riding > patience(p.size) && (p.kind !== 'market' || p.stock > 0)) p.heat += dt / HEAT_UP;
+      // (Who is on the way isn't waiting in vain, unless the car stands in a jam.)
+      if (p.pins - p.riding - (p.coming - this.traffic.late(p)) > patience(p.size) && (p.kind !== 'market' || p.stock > 0)) p.heat += dt / HEAT_UP;
       else p.heat = Math.max(0, p.heat - dt / COOL_DOWN);
       if (p.heat >= 1) {
         p.shut = this.day + SHUT;

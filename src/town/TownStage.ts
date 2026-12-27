@@ -17,7 +17,9 @@ import { TransitStage } from './TransitStage';
 
 /** What the mouse is about to do. */
 export interface Mark {
-  tone: 'ok' | 'bad';
+  /** way: who goes where, in `color`. */
+  tone: 'ok' | 'bad' | 'way';
+  color?: string;
   cells: number[];
   /** A fast road about to be built. */
   fly?: { a: number; b: number };
@@ -28,7 +30,8 @@ const SHEET = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.
 const FLAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
 const WATER = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05 });
 const tone = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
-const MARK = { ok: tone('#3aa98a', 0.42), bad: tone('#e2543d', 0.45) };
+const MARK = { ok: tone('#3aa98a', 0.42), bad: tone('#e2543d', 0.45), way: tone('#3aa98a', 0.6) };
+const MARKS = 600;
 const GHOST = new THREE.MeshBasicMaterial({ color: '#ffd58d', transparent: true, opacity: 0.65, side: THREE.DoubleSide });
 const LAMP = { go: '#4fd07f', stop: '#f2543f', off: '#6b6f73' };
 const TREES = 260, FOOT = 0.024;
@@ -114,13 +117,13 @@ export class TownStage {
     root.add(this.lamps);
 
     const tiles = (t: Mark['tone']) => {
-      const m = new THREE.InstancedMesh(M.TILE_GEO, MARK[t], 40);
+      const m = new THREE.InstancedMesh(M.TILE_GEO, MARK[t], MARKS);
       m.frustumCulled = false;
       m.count = 0;
       root.add(m);
       return m;
     };
-    this.marks = { ok: tiles('ok'), bad: tiles('bad') };
+    this.marks = { ok: tiles('ok'), bad: tiles('bad'), way: tiles('way') };
     const line: number[] = [], y = 0.01;
     for (let x = 0; x <= TW; x++) line.push(OX - 0.5 + x, y, OZ - 0.5, OX - 0.5 + x, y, OZ - 0.5 + TH);
     for (let z = 0; z <= TH; z++) line.push(OX - 0.5, y, OZ - 0.5 + z, OX - 0.5 + TW, y, OZ - 0.5 + z);
@@ -162,10 +165,11 @@ export class TownStage {
 
   setMark(mark: Mark | null): void {
     const m4 = new THREE.Matrix4();
-    for (const t of ['ok', 'bad'] as const) {
+    if (mark?.color) MARK.way.color.set(mark.color);
+    for (const t of ['ok', 'bad', 'way'] as const) {
       const cells = mark?.tone === t ? mark.cells : [], m = this.marks[t];
-      cells.slice(0, 40).forEach((c, i) => m.setMatrixAt(i, m4.makeTranslation(wx(c), 0.045, wz(c))));
-      m.count = Math.min(40, cells.length);
+      cells.slice(0, MARKS).forEach((c, i) => m.setMatrixAt(i, m4.makeTranslation(wx(c), 0.045, wz(c))));
+      m.count = Math.min(MARKS, cells.length);
       m.instanceMatrix.needsUpdate = true;
     }
     this.ghost.visible = !!mark?.fly;
@@ -348,7 +352,7 @@ export class TownStage {
     this.transit.dispose();
     for (const g of [...this.geometry, this.roads.geometry, this.flies.geometry, this.ghost.geometry, this.grid.geometry]) g.dispose();
     for (const s of [...this.homes.flat(), ...this.roofs, ...this.trees, this.bushes, this.paint, this.rest, this.vans, this.islands, this.posts, this.rails, this.pillars]) s.dispose();
-    for (const m of [this.lamps, this.marks.ok, this.marks.bad]) m.dispose();
+    for (const m of [this.lamps, this.marks.ok, this.marks.bad, this.marks.way]) m.dispose();
   }
 }
 

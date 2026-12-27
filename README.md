@@ -115,6 +115,7 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 - **Az épületek maguktól jelennek meg.** Minden háznak színe van, és a lakói a hozzá illő helyre járnak: piros tető → piac, kék → irodaház, sárga → üzem, zöld → iskola, lila → mozi. Kösd össze őket!
 - **Az út fogy:** negyedévente kapsz újat, és mellé választhatsz egy ajándékot (híd, lámpa, körforgalom, gyorsút vagy még több út). A boltban pénzért is vehetsz, de útból negyedévente csak két csomagot. Amit elbontasz, az visszakerül a készletbe.
 - **Egyre több az autó.** Ha valahová túl sokan várnak hiába, megtelik a piros kör, és egy időre bezár. Segít a második út, a lámpa, a körforgalom és a házak fölött futó gyorsút.
+- **Ki hova megy?** Minden ház a tetője színének megfelelő helyre jár, és amelyik helyen várnak, oda mindig a legközelebbi szabad autó indul. Vidd az egeret egy házra vagy helyre: kirajzolja az útjukat. Jó szabály: a színek minél kevesebb közös úton menjenek.
 - **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
 
   | | Mikortól | Férőhely | Jellemzője |

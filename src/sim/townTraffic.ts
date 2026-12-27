@@ -863,6 +863,10 @@ export class Traffic {
     for (const [at, secs] of this.jams) if (secs > (best?.secs ?? 18)) best = { at, secs };
     return best;
   }
+  /** Cars on their way to a place that stand in a jam. */
+  late(p: Place): number {
+    return this.cars.reduce((n, c) => n + (c.to === p && c.home && c.slot < 0 && c.stood > LATE ? 1 : 0), 0);
+  }
   /** Seconds stood on a cell lately. */
   jamAt(c: number): number {
     return this.jams.get(c) ?? 0;
@@ -870,6 +874,8 @@ export class Traffic {
 }
 
 const DIAGONAL = [false, true, false, true, false, true, false, true, false];
+/** Days a car stands before those waiting for it lose patience. */
+const LATE = 5;
 /** Cars a car park holds. */
 export const SLOTS = 6;
 /** Where a slot of a place's car park is: x, z, angle. */

@@ -23,9 +23,16 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   KÉSZ (kipróbálásra vár): 4 fejezet lakatokkal, egyszerre egy feladat, jutalom és „Gratulálunk!” ablak, „Mindent nyiss meg”. A részletek a README-ben és a `CLAUDE.md`-ben.
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.
 - **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
-  A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. Javaslat, még nem döntött: **városi nagyberuházások**
-  (kórház, park, stadion, egyetem: drága, de gyorsítja a növekedést a 10 000 lakos felé).
+  A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - Javaslat, még nem döntött: mentés letöltése fájlba.
+
+## Városi nagyberuházások (az MVP után; a felhasználó kérte, hogy írjuk fel)
+
+Hogy a nagy hálózat pénzének legyen célja: kórház, park, stadion, egyetem.
+
+- Egyenként nagyon drága (több százezer $), a játékos teszi le a város belsejében, és helyet foglal.
+- Mindegyik ad valamit: gyorsabb növekedés a 10 000 lakos felé, és új úti cél (több forgalom!).
+- Lehetne lépésekben épülő: a térképről deszkát, árut is kér hozzá, így a szállításnak is van dolga.
 
 ## Makro és mikro nézet
 

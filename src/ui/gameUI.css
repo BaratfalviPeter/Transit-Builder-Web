@@ -564,6 +564,10 @@
   cursor: pointer;
 }
 
+.ui-over__box button.is-quiet {
+  background: rgba(255, 255, 255, 0.12);
+}
+
 .ui-bar__goal {
   font-variant-numeric: tabular-nums;
 }

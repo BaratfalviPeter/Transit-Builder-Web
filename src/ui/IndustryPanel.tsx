@@ -5,8 +5,12 @@
  * how the output is split between them (shares).
  */
 
+import { useSyncExternalStore } from 'react';
 import {
   CellType,
+  TOWN_OPENS,
+  useCity,
+  useCitySnapshot,
   MAX_RAIL_TRACKS,
   MAX_TRUCK_BAYS,
   OIL_BAY_PRICE,
@@ -75,6 +79,7 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
   const depot = (map.stations ?? []).find((s) => isDepot(s) && s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
   if (depot) return <DepotPanel st={depot} />;
   const type = map.cells[anchor[0]][anchor[1]];
+  if (type === CellType.CityCenter) return <CityPanel anchor={anchor} />;
   const fixed = FIXED_PRODUCTION[type];
   const makes = fixed?.makes ?? fixed?.turns?.to;
   const takes = ACCEPTS[type] ?? [];
@@ -231,6 +236,38 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
           mennyit kapjon.
         </div>
       )}
+    </div>
+  );
+}
+
+/** The city's: how it does, and the way inside (from TOWN_OPENS inhabitants). */
+function CityPanel({ anchor }: { anchor: readonly [number, number] }) {
+  const interiors = useInteriorStore();
+  const { town } = useCity();
+  const city = useCitySnapshot();
+  useSyncExternalStore(town.subscribe, town.getVersion);
+  const r = town.founded ? town.report() : null;
+  const opens = `${TOWN_OPENS.toLocaleString('hu-HU')} lakosnál nyílik meg`;
+  return (
+    <div className="ind">
+      <div className="ind__title">🏙️ Város</div>
+      <div className="ind__row">
+        <span>👥 {city.population.toLocaleString('hu-HU')} lakos</span>
+        <span className="ind__dim">{r ? `${r.homes} ház, ${r.places} úti cél` : opens}</span>
+      </div>
+      <button type="button" className="ind__enter" disabled={!r} onClick={() => interiors.open(anchor)}>
+        <b>{r ? '🏙️ Belépés a városba' : '🔒 A város belseje'}</b>
+        <span>
+          {!r
+            ? `${opens}: onnantól te építed az utcáit`
+            : r.state === 'cut'
+              ? `${r.cut} ház nincs bekötve: addig nem nő a város`
+              : r.state === 'jam'
+                ? 'bedugultak az utcák: addig nem nő a város'
+                : `az emberek ${Math.round(r.flow * 100)}%-a odaér, ahova menne`}
+        </span>
+      </button>
+      {town.gifts.length > 0 && <div className="panel__hint">🎁 Negyedévi ajándék vár bent: válassz belőle.</div>}
     </div>
   );
 }

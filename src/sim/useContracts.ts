@@ -113,7 +113,7 @@ export function EventDriver(): null {
             : { icon: INDUSTRY_ICON[type] ?? '🏭', text: `${name}: visszaesett a(z) ${level}. szintre`, tone: 'warn', at },
         );
       }
-      alertCenter.update(Math.floor(now / DAY_MS), findProblems({ map, transport, production, city: city.getSnapshot(), history: game.getSnapshot().history }));
+      alertCenter.update(Math.floor(now / DAY_MS), findProblems({ map, transport, production, city: city.getSnapshot(), town: city.town, history: game.getSnapshot().history }));
     });
   }, [board, game, terrain, transport, production, city]);
   return null;

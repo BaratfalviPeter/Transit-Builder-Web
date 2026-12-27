@@ -15,8 +15,13 @@
  * while typing in a field and while the dev model editor is on.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  TOWN_OPENS,
+  cityBounds,
+  useCity,
+  useInteriorStore,
+  useTerrainStore,
   BANKRUPT_MONTHS,
   GOAL_POPULATION,
   isInterchangeTool, TOOLS,
@@ -280,6 +285,7 @@ export function GameUI() {
       {snap.bankrupt && <Bankrupt />}
       {stats && <StatsWindow onClose={() => setStats(false)} />}
       {goalWin && <GoalReached onClose={() => setGoalWin(false)} />}
+      {!goalWin && !tut.introOpen && !snap.bankrupt && <TownOpened />}
       {tut.introOpen && !snap.bankrupt && <Intro onClose={tut.closeIntro} />}
       {tut.listOn && !tut.introOpen && <Checklist done={tut.done} onDone={tut.markDone} onClose={tut.closeList} />}
       <Toasts onShow={showMap} />
@@ -569,6 +575,44 @@ function Bankrupt() {
 }
 
 /** The goal reached: the beta test's end (it goes on after). */
+/** Once: the city's inside has opened. */
+function TownOpened() {
+  const { town } = useCity();
+  const interiors = useInteriorStore();
+  const map = useTerrainStore().getMap();
+  useSyncExternalStore(town.subscribe, town.getVersion);
+  const box = cityBounds(map);
+  if (!town.founded || town.welcomed || !box) return null;
+  return (
+    <div className="ui-over">
+      <div className="ui-over__box ui-over__box--goal">
+        <div className="ui-over__title">🏙️ Megnyílt a város!</div>
+        <p>
+          Elérted a <b>{TOWN_OPENS.toLocaleString('hu-HU')} lakost</b>: innentől bent te építed az utcákat.
+        </p>
+        <div className="ui-over__figs">
+          <span>🏠 A házak és az úti célok maguktól jelennek meg</span>
+          <span>🛣️ Az utat te húzod közéjük, a tető színe mutatja, ki hova jár</span>
+          <span>🚗 Ha dugóban állnak, nem nő tovább a város</span>
+        </div>
+        <p className="ui-over__note">Később a Kijelölés (V) eszközzel a városra kattintva jutsz be.</p>
+        <button
+          type="button"
+          onClick={() => {
+            town.welcome();
+            interiors.open([box.x0, box.z0]);
+          }}
+        >
+          Belépek a városba
+        </button>{' '}
+        <button type="button" className="is-quiet" onClick={() => town.welcome()}>
+          Később
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function GoalReached({ onClose }: { onClose: () => void }) {
   const snap = useGameSnapshot();
   const { lines } = useTransportSnapshot();

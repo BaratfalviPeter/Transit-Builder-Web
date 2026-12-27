@@ -1,0 +1,186 @@
+/* TownView: the inside of the city (built on factory.css and mine.css). */
+.twn {
+  background: linear-gradient(#f3d9b8, #f6e9cf 45%, #dcd9b4);
+}
+.twn .fv-vignette {
+  background: radial-gradient(ellipse at 50% 46%, transparent 62%, rgba(120, 78, 40, 0.2));
+}
+
+/* ---- over a place: who is waiting there */
+.fv-pin.twn-wait {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px 4px 4px;
+  border-radius: 999px;
+  background: rgba(255, 252, 244, 0.95);
+  color: #3a3f47;
+  text-shadow: none;
+}
+.twn-wait__ring {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: conic-gradient(#e8503c var(--heat), var(--kind) 0);
+}
+.twn-wait__ring span {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background: #fffcf4;
+  font-size: 13px;
+}
+.twn-wait__dots {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 7px);
+  gap: 3px;
+}
+.twn-wait__dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--kind);
+}
+.twn-wait__dots i.is-over {
+  background: #e8503c;
+}
+.fv-pin.twn-wait.is-hot {
+  animation: twn-shake 0.9s infinite;
+}
+.fv-pin.twn-wait.is-shut {
+  background: rgba(58, 63, 71, 0.92);
+  color: #fff;
+}
+@keyframes twn-shake {
+  0%, 70%, 100% { margin-left: 0; }
+  76% { margin-left: -3px; }
+  84% { margin-left: 3px; }
+  92% { margin-left: -2px; }
+}
+.fv-pin.twn-loose {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: #fffcf4;
+  color: #d9503f;
+  font-size: 13px;
+  font-weight: 800;
+  text-shadow: none;
+}
+
+/* ---- the quarter's gift */
+.twn-gift {
+  position: absolute;
+  top: 74px;
+  left: 14px;
+  width: 270px;
+  padding: 12px 14px;
+  background: rgba(17, 19, 26, 0.9);
+  animation: twn-in 0.35s ease-out;
+}
+@keyframes twn-in {
+  from { opacity: 0; transform: translateY(-10px); }
+}
+.twn-gift > b {
+  font-size: 14px;
+}
+.twn-gift > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 9px;
+}
+.twn-gift button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 9px 4px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-bg-2);
+  cursor: pointer;
+}
+.twn-gift button:hover {
+  background: var(--ui-accent-bg);
+  border-color: var(--ui-accent);
+}
+.twn-gift button span {
+  font-size: 24px;
+}
+
+/* ---- the shop, and what is in stock */
+.twn-buy {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+}
+.twn-buy small {
+  display: block;
+  color: var(--ui-dim);
+  font-weight: 400;
+}
+.twn-buy button {
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: #3f8f6b;
+  font-weight: 700 !important;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.twn-buy button:hover {
+  background: #4aa57c;
+}
+.twn-buy button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.twn .fv-tool__cost.is-out {
+  color: #ffab8a;
+}
+.twn-sep {
+  width: 1px;
+  margin: 4px 3px;
+  background: var(--ui-line);
+}
+.twn-kinds {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+}
+.twn-kinds span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+}
+.twn-kinds i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+@media (max-height: 640px) {
+  .twn-gift {
+    top: 60px;
+    padding: 8px 12px;
+  }
+  .twn-gift button {
+    padding: 5px 4px;
+  }
+}
+
+.twn .mnv-news {
+  border: 0;
+  pointer-events: auto;
+  cursor: pointer;
+}

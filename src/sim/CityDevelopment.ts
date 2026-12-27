@@ -19,12 +19,15 @@
  *   - growth: up to UNSUPPLIED_LEVELS the town grows on its own (GROWTH_BASE a
  *     day); beyond that only as fast as it is supplied (GROWTH_SUPPLIED × the
  *     mean satisfaction) — an unsupplied city stops growing, and so does one
- *     short of power (below POWER_MIN of POWER_PER_POP per inhabitant).
+ *     short of power (below POWER_MIN of POWER_PER_POP per inhabitant);
+ *   - from TOWN_OPENS inhabitants its inside opens (town.ts): then it grows only
+ *     while its people get around there.
  */
 
 import type { Item } from './interior';
 import { winterOf } from './plant';
 import { CellType, type TerrainMap } from './terrain';
+import { TOWN_OPENS, TownSim, type Side4, type TownSave } from './town';
 
 /** Maximum development level a building can reach. */
 export const MAX_LEVEL = 5;
@@ -79,8 +82,8 @@ export interface CitySnapshot {
   delivered: Partial<Record<Item, number>>;
   /** Supply (0…1) per item — last months' delivered / demand, smoothed; null before the first month ends. */
   satisfaction: Partial<Record<Item, number>> | null;
-  /** Growing right now: 'free' (small town), 'supplied', 'stalled' (needs supply) or 'nopower'. */
-  growth: 'free' | 'supplied' | 'stalled' | 'nopower';
+  /** Growing right now: 'free' (small town), 'supplied', 'stalled' (needs supply), 'nopower' or 'traffic' (its streets are jammed or missing). */
+  growth: 'free' | 'supplied' | 'stalled' | 'nopower' | 'traffic';
   /** Power: the plants' output now / what the city needs now (MW). */
   power: { supply: number; demand: number };
   /** Power supply (0…1) of the last months, smoothed; null before the first month ends. */
@@ -98,6 +101,8 @@ export interface CitySave {
   powerSat?: number | null;
   powerSum?: number;
   powerDays?: number;
+  /** Its inside, once it has opened. */
+  town?: TownSave;
 }
 
 type Listener = () => void;
@@ -113,6 +118,10 @@ const monthOf = (ms: number) => {
 };
 
 export class CityDevelopment {
+  /** Its inside. */
+  readonly town = new TownSim();
+  /** Sides with stops; null: nobody runs the inside (it never opens). */
+  private sides: readonly Side4[] | null = null;
   /** All CityCenter cell coordinates eligible for growth. */
   private cityCells: ReadonlyArray<readonly [number, number]> = [];
   private readonly byCell = new Map<string, Building>();
@@ -161,6 +170,7 @@ export class CityDevelopment {
     this.powerSum = 0;
     this.powerDays = 0;
     this.powerSat = null;
+    this.town.reset();
     this.emit();
   }
 
@@ -176,6 +186,7 @@ export class CityDevelopment {
       powerSat: this.powerSat,
       powerSum: this.powerSum,
       powerDays: this.powerDays,
+      town: this.town.exportState(),
     };
   }
 
@@ -192,6 +203,7 @@ export class CityDevelopment {
     this.powerSat = s.powerSat ?? null;
     this.powerSum = s.powerSum ?? 0;
     this.powerDays = s.powerDays ?? 0;
+    this.town.importState(s.town);
     this.emit();
   }
 
@@ -222,6 +234,12 @@ export class CityDevelopment {
     this.emit();
   }
 
+  /** The sides with stops: their goods come in by a gate inside. (Whoever calls this runs `town.tick` too.) */
+  setSides(sides: readonly Side4[]): void {
+    this.sides = sides;
+    if (this.town.founded) this.town.setGates(sides);
+  }
+
   /** What the city needs now (MW). */
   powerDemand(): number {
     return this.size * POP_PER_LEVEL * POWER_PER_POP * this.winter;
@@ -245,8 +263,8 @@ export class CityDevelopment {
       this.endMonth();
       this.month = m;
     }
+    let changed = this.tendTown(m);
     this.growthCarry += days * this.growthPerDay();
-    let changed = false;
     while (this.growthCarry >= 1) {
       this.growthCarry -= 1;
       if (this.grow(rng)) changed = true;
@@ -281,10 +299,20 @@ export class CityDevelopment {
     return s / GROWTH_ITEMS.length;
   }
 
+  /** Open the inside when its time has come; tell it about the city outside. True: something changed. */
+  private tendTown(month: number): boolean {
+    const people = this.size * POP_PER_LEVEL, was = this.snapshot.growth;
+    if (!this.town.founded && this.sides && people >= TOWN_OPENS) this.town.found(this.seed ?? 1, this.sides);
+    this.town.setOutside(people, Math.max(0.25, this.satisfaction?.goods ?? 0.6));
+    this.town.month(month);
+    return this.growthMode() !== was;
+  }
+
   private growthMode(): CitySnapshot['growth'] {
     if (this.size < UNSUPPLIED_LEVELS) return 'free';
     if (this.powerSat !== null && this.powerSat < POWER_MIN) return 'nopower';
-    return this.meanSatisfaction() >= SUPPLY_MIN ? 'supplied' : 'stalled';
+    if (this.meanSatisfaction() < SUPPLY_MIN) return 'stalled';
+    return this.town.growth() > 0.25 ? 'supplied' : 'traffic';
   }
 
   private growthPerDay(): number {
@@ -293,7 +321,7 @@ export class CityDevelopment {
     if (mode !== 'supplied') return 0;
     // Fuel isn't needed to grow, but a city that gets it grows faster.
     const fuel = this.satisfaction?.fuel ?? 0;
-    return GROWTH_SUPPLIED * this.meanSatisfaction() * (1 + FUEL_BONUS * fuel);
+    return GROWTH_SUPPLIED * this.meanSatisfaction() * (1 + FUEL_BONUS * fuel) * this.town.growth();
   }
 
   /** Month over: what was delivered against what was wanted. */

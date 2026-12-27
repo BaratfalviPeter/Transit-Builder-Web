@@ -7,9 +7,11 @@ import { chromium } from 'playwright';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { createServer, preview } from 'vite';
 
-/** The saved game, with a refinery put in near the middle of the map (it has none), and where that is. */
+/** The saved game (the city just big enough to be entered), with a refinery put in near the middle of the map (it has none), and where that is. */
 async function savedGame() {
   const data = JSON.parse(gunzipSync(readFileSync(new URL('../tests/fixtures/save-v1.json.gz', import.meta.url))).toString());
+  const houses = data.city.buildings;
+  for (let k = 0; houses.reduce((a, b) => a + b.level, 0) < 51; k++) if (houses[k % houses.length].level < 5) houses[k % houses.length].level++;
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   const S = await vite.ssrLoadModule('/src/sim/index.ts');
   const terrain = new S.TerrainStore({ seed: 1 });
@@ -93,6 +95,34 @@ async function plant(page) {
   await page.screenshot({ path: `${out}plant.png` });
   await back(view, 'az erőmű belseje');
 }
+/** The city opens by itself at 2000 people; a road is drawn in it. */
+async function town(page) {
+  const name = 'a város belseje', enter = page.getByText('Belépek a városba');
+  if (!check(await enter.waitFor({ timeout: 60_000 }).then(() => true, () => false), `${name}: megnyílik 2000 lakosnál`)) return;
+  await enter.click();
+  const view = page.locator('.fv');
+  check(await view.getByText('Hogy megy a város?').waitFor({ timeout: 90_000 }).then(() => true, () => false), 'a város kártyája');
+  const roads = async () => Number.parseInt(await view.locator('.fv-tool__cost').first().innerText(), 10), had = await roads();
+  // Down from the end of the street below the town hall: always free there.
+  const camera = new PerspectiveCamera(26, 1280 / 760, 1, 260), far = 42, turn = 0.12, tilt = 0.98;
+  camera.position.set(-5 + Math.sin(turn) * Math.cos(tilt) * far, Math.sin(tilt) * far, 0.5 + Math.cos(turn) * Math.cos(tilt) * far);
+  camera.lookAt(-5, 0, 0.5);
+  camera.updateMatrixWorld();
+  const at = (x, z) => {
+    const p = new Vector3(x - 23.5, 0, z - 14.5).project(camera);
+    return [((p.x + 1) / 2) * 1280, ((1 - p.y) / 2) * 760];
+  };
+  await page.waitForTimeout(5000);
+  await page.mouse.move(...at(21, 19));
+  await page.mouse.down();
+  for (const z of [20, 21, 22]) await page.mouse.move(...at(21, z), { steps: 3 });
+  await page.mouse.up();
+  await page.waitForTimeout(8000);
+  const left = await roads();
+  check(left < had, `út rajzolása egérrel (${had} → ${left})`);
+  await page.screenshot({ path: `${out}town.png` });
+  await back(view, name);
+}
 /** (Its place on the screen: the camera still stands as at the start.) */
 async function refinery(page) {
   const name = 'a finomító belseje', enter = page.getByText('Belépés a finomítóba');
@@ -143,6 +173,7 @@ async function play(name, stored) {
   await page.locator('canvas').first().waitFor({ timeout: 60_000 });
   await page.getByText('Kihagyás').first().click({ timeout: 30_000 });
   await page.waitForTimeout(1500);
+  if (stored) await town(page);
   const clock = () => page.evaluate(() => document.querySelector('.ui')?.textContent?.match(/19\d\d\. \d\d\. \d\d\./)?.[0]);
   await page.keyboard.press('t'); // fast
   const before = await clock();

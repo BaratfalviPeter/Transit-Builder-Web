@@ -116,6 +116,10 @@
 .ind__enter:hover {
   filter: brightness(1.12);
 }
+.ind__enter:disabled {
+  filter: saturate(0.3) brightness(0.8);
+  cursor: default;
+}
 .ind__enter span {
   font-size: 12px;
   opacity: 0.88;

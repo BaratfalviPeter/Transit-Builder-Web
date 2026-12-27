@@ -1,0 +1,1092 @@
+/**
+ * town — the inside of the city (opens at TOWN_OPENS inhabitants): homes and
+ * the places people go to turn up by themselves, scattered; every road between
+ * them is the player's. Pure TypeScript.
+ *
+ *   - A home's colour tells where its people go: red to the market, blue to the
+ *     offices … (KINDS). Every place collects waiting people (`pins`); a free
+ *     car of a home of its colour drives there, and home again.
+ *   - Too many waiting: the place heats up (`heat`) and in the end shuts for a
+ *     while. No sudden game over — but a town whose people don't get around
+ *     stops growing (`flow`, see CityDevelopment.ts).
+ *   - Roads run from cell to cell in 8 directions, only where they were drawn.
+ *     There is a stock of them (`stock`); taking one up gives it back. Every
+ *     quarter brings some more, and a choice of two gifts; anything can be bought.
+ *   - What the lorries bring to the city's stops waits at the gates; vans take
+ *     it to the markets. An empty market has no customers.
+ *
+ * How the cars move: townTraffic.ts.
+ */
+
+import { Traffic, flyHeight, type Fly } from './townTraffic';
+
+export const TOWN_OPENS = 2000;
+/** Cells of the land. */
+export const TW = 48, TH = 30;
+/** The 8 directions, clockwise from east (z grows southwards); `d ^ 4` is the opposite. */
+export const DIR: ReadonlyArray<readonly [number, number]> = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+export const cell = (x: number, z: number) => x + z * TW;
+export const cellX = (i: number) => i % TW;
+export const cellZ = (i: number) => Math.floor(i / TW);
+export const inTown = (x: number, z: number) => x >= 0 && z >= 0 && x < TW && z < TH;
+
+export type PlaceKind = 'market' | 'office' | 'works' | 'school' | 'cinema';
+export const KINDS: Readonly<Record<PlaceKind, { label: string; icon: string; color: string; roof: string; from: number }>> = {
+  market: { label: 'Piac', icon: '🧺', color: '#d9503f', roof: 'piros', from: 0 },
+  office: { label: 'Irodaház', icon: '💼', color: '#3f7fc4', roof: 'kék', from: 0 },
+  works: { label: 'Üzem', icon: '🔧', color: '#e6a528', roof: 'sárga', from: 2800 },
+  school: { label: 'Iskola', icon: '🎒', color: '#4b9b5c', roof: 'zöld', from: 4200 },
+  cinema: { label: 'Mozi', icon: '🎬', color: '#8b62b5', roof: 'lila', from: 6500 },
+};
+export const PLACE_KINDS = Object.keys(KINDS) as PlaceKind[];
+
+/** What roads are made of; `n`: how many a gift or a purchase brings. */
+export type Good = 'road' | 'bridge' | 'light' | 'round' | 'fly';
+export const GOODS: Readonly<Record<Good, { label: string; icon: string; n: number; price: number; hint: string }>> = {
+  road: { label: 'Út', icon: '🛣️', n: 10, price: 1500, hint: 'Húzd egyik mezőről a másikra' },
+  bridge: { label: 'Híd', icon: '🌉', n: 1, price: 6000, hint: 'Húzd át az utat a folyón' },
+  light: { label: 'Lámpa', icon: '🚦', n: 2, price: 2500, hint: 'Kereszteződésbe: felváltva engedi az irányokat, zöldnél nem kell lassítani' },
+  round: { label: 'Körforgalom', icon: '🔄', n: 1, price: 5000, hint: 'Kereszteződésbe: folyamatosan halad rajta a sor (3×3 mező kell)' },
+  fly: { label: 'Gyorsút', icon: '🏎️', n: 1, price: 14000, hint: 'Két útmező közt a házak fölött, több mint kétszer olyan gyors' },
+};
+export const GOOD_KINDS = Object.keys(GOODS) as Good[];
+/** Each purchase makes the next of its kind dearer. */
+const DEARER = 1.15;
+/** What the town starts with, and what every quarter brings besides the gift. */
+const START_STOCK: Record<Good, number> = { road: 18, bridge: 1, light: 1, round: 0, fly: 0 };
+const QUARTER_ROADS = 6;
+/** At most this many gifts wait to be chosen. */
+const MAX_GIFTS = 3;
+/** A gift of roads is bigger than a pack bought. */
+const GIFT_ROADS = 12;
+
+/** People per home (level), homes (levels) per place (size). */
+const PEOPLE_PER_HOME = 125, HOMES_PER_PLACE = 6;
+export const HOME_LEVELS = 4, PLACE_SIZES = 3;
+/** Days between two things turning up, at least. */
+const SPAWN_GAP = 5;
+/** People a place of size 1 draws, per day; more in a bigger town. */
+const PINS_A_DAY = 0.28;
+/** Days a new place waits before its first visitor. */
+const QUIET = 20;
+/** Waiting people a place bears; days it takes to shut then / to calm; days shut. */
+export const patience = (size: number) => 5 + 2 * size;
+const HEAT_UP = 45, COOL_DOWN = 25, SHUT = 45;
+/** What the town pays for a visit ($). */
+export const TRIP_PAY = 25;
+/** Cars of a home. */
+export const carsOf = (level: number) => level + 2;
+/** Goods: a market's shelves, a van's load; vans of a gate at first. */
+export const SHELF = 20, VAN_LOAD = 8, VANS = 2;
+/** The town grows only if the people get around (flow) and most homes have a road. */
+export const FLOW_MIN = 0.5;
+/** Days over which the flow is averaged. */
+const FLOW_DAYS = 45;
+
+/** 0 grass, 1 water, 2 the town hall's square, 3 round a roundabout. */
+export const enum Land { Grass, Water, Square, Island }
+
+export interface Home {
+  id: number;
+  at: number;
+  kind: PlaceKind;
+  level: number;
+  /** Cars standing at home. */
+  cars: number;
+  look: number;
+  /** Day it turned up. */
+  born: number;
+}
+export interface Place {
+  id: number;
+  kind: PlaceKind;
+  size: number;
+  /** Corner (least x, z) of its cells, turned by rot × 90°. */
+  x: number;
+  z: number;
+  rot: 0 | 1 | 2 | 3;
+  /** Its car park's cell a road can join. */
+  at: number;
+  pins: number;
+  /** Cars on their way here. */
+  coming: number;
+  heat: number;
+  /** Day it opens again, if it is shut. */
+  shut: number | null;
+  /** Market: goods on the shelves / on their way. */
+  stock: number;
+  due: number;
+  born: number;
+  /** Next visitor, 0–1. */
+  next: number;
+  /** Cars standing in the car park (slot numbers). */
+  parked: number[];
+}
+export type Side4 = 'N' | 'S' | 'W' | 'E';
+export interface Gate {
+  side: Side4;
+  at: number;
+  vans: number;
+}
+export interface Round {
+  /** The middle; the ring is its 4 neighbours. */
+  at: number;
+}
+
+export interface TownSave {
+  seed: number;
+  rng: number;
+  arms: Array<[number, number]>;
+  homes: Array<Omit<Home, 'cars'>>;
+  places: Array<Omit<Place, 'coming' | 'due' | 'parked'>>;
+  gates: Side4[];
+  rounds: number[];
+  lights: number[];
+  flies: Array<Omit<Fly, 'len'>>;
+  stock: Record<Good, number>;
+  bought: Record<Good, number>;
+  gifts: Good[][];
+  day: number;
+  quarter: number | null;
+  spawned: number;
+  goods: number;
+  flow: { made: number; served: number };
+  trips: number;
+  welcomed: boolean;
+}
+
+export interface TownReport {
+  homes: number;
+  /** Homes no road joins to a place of their colour. */
+  cut: number;
+  places: number;
+  /** Places no home of their colour gets to. */
+  cutPlaces: number;
+  shut: number;
+  hot: Place | null;
+  /** Markets with empty shelves; can vans reach them at all? */
+  bare: number;
+  noVans: boolean;
+  /** 0–1: how many of those who want to get there do. */
+  flow: number;
+  state: 'cut' | 'jam' | 'busy' | 'good';
+  /** The worst jam: where, seconds stood there lately. */
+  jam: { at: number; secs: number } | null;
+  /** Homes and places without a way (their cells). */
+  loose: number[];
+  /** Buildings still to turn up (the town outside has grown ahead). */
+  behind: number;
+}
+
+/** Cells of a place (3 × 2 turned): the building's four, then the car park's two. */
+export function placeCells(x: number, z: number, rot: number): number[] {
+  const out: number[] = [];
+  const put = (u: number, v: number) => out.push(rot % 2 ? cell(x + (rot === 1 ? 1 - v : v), z + (rot === 1 ? u : 2 - u)) : cell(x + (rot === 0 ? u : 2 - u), z + (rot === 0 ? v : 1 - v)));
+  for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [2, 1]]) put(u, v);
+  return out;
+}
+
+const GATE_AT: Record<Side4, readonly [number, number]> = { W: [0, 16], E: [TW - 1, 16], N: [21, 0], S: [21, TH - 1] };
+/** The middle of the old town (the town hall). */
+export const HALL: readonly [number, number] = [18, 13];
+
+type Listener = () => void;
+
+export class TownSim {
+  founded = false;
+  /** The player has seen that it opened. */
+  welcomed = false;
+  land = new Uint8Array(TW * TH);
+  /** Arms going out of a cell, a bit for each direction. */
+  arms = new Uint8Array(TW * TH);
+  /** What stands on a cell: a home's or place's id + 1 (homes positive, places negative). */
+  private built = new Int32Array(TW * TH);
+  homes: Home[] = [];
+  places: Place[] = [];
+  gates: Gate[] = [];
+  rounds: Round[] = [];
+  lights = new Set<number>();
+  flies: Fly[] = [];
+  stock: Record<Good, number> = { ...START_STOCK };
+  bought: Record<Good, number> = { road: 0, bridge: 0, light: 0, round: 0, fly: 0 };
+  /** Gifts to choose from, oldest first. */
+  gifts: Good[][] = [];
+  /** Road pieces there are altogether: laid + in stock. */
+  private pieces = 0;
+  day = 0;
+  /** Goods waiting at the gates. */
+  goods = VAN_LOAD * 2;
+  /** Visits so far. */
+  trips = 0;
+  readonly traffic: Traffic;
+  /** When (ms) the last step in time was made, and how long after the one before: the picture runs between the two. */
+  steppedAt = 0;
+  stepGap = 100;
+  /** Bumps when a road changes. */
+  roads = 0;
+  private seed = 1;
+  private rng = 1;
+  private quarter: number | null = null;
+  private people = 0;
+  private lastSpawn = 0;
+  private made = 0;
+  private served = 0;
+  private owed = 0;
+  private supply = 0.6;
+  private byId = new Map<number, Home | Place>();
+  private nextId = 1;
+  private version = 0;
+  private told = 0;
+  private rep: TownReport | null = null;
+  private repAt = -1;
+  private readonly listeners = new Set<Listener>();
+  /** The last thing that happened, for the screen: what turned up, shut, opened. */
+  news: { id: number; icon: string; text: string; at?: number }[] = [];
+  private newsId = 1;
+
+  constructor() {
+    this.traffic = new Traffic(this);
+  }
+
+  // ------------------------------------------------------------------ store
+
+  subscribe = (l: Listener): (() => void) => {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  };
+  getVersion = (): number => this.version;
+  private publish(): void {
+    this.version++;
+    this.repAt = -1;
+    for (const l of this.listeners) l();
+  }
+  private random(): number {
+    this.rng = (this.rng * 48271) % 2147483647;
+    return this.rng / 2147483647;
+  }
+  private tell(icon: string, text: string, at?: number): void {
+    this.news = [...this.news, { id: this.newsId++, icon, text, at }].slice(-4);
+  }
+
+  // ------------------------------------------------------------------ a new town
+
+  /** Nothing yet (a new map). */
+  reset(): void {
+    this.founded = this.welcomed = false;
+    this.clear(1);
+    this.publish();
+  }
+
+  /** The player has been told that it opened. */
+  welcome(): void {
+    if (this.welcomed) return;
+    this.welcomed = true;
+    this.publish();
+  }
+
+  private clear(seed: number): void {
+    this.seed = seed;
+    this.rng = ((seed * 7919) % 2147483646) + 1;
+    this.land.fill(0);
+    this.arms.fill(0);
+    this.built.fill(0);
+    this.homes = [];
+    this.places = [];
+    this.gates = [];
+    this.fleet = VANS;
+    this.rounds = [];
+    this.lights.clear();
+    this.flies = [];
+    this.stock = { ...START_STOCK };
+    this.bought = { road: 0, bridge: 0, light: 0, round: 0, fly: 0 };
+    this.gifts = [];
+    this.pieces = START_STOCK.road;
+    this.day = this.lastSpawn = 0;
+    this.goods = VAN_LOAD * 2;
+    this.trips = this.made = this.served = this.owed = 0;
+    this.quarter = null;
+    this.byId.clear();
+    this.nextId = 1;
+    this.news = [];
+    this.traffic.clear();
+    this.roads++;
+    this.layLand();
+  }
+
+  /** The river and the square: always the same for a seed. */
+  private layLand(): void {
+    const a = (this.seed % 97) / 97, b = (this.seed % 61) / 61;
+    for (let z = 0; z < TH; z++) {
+      const mid = 30 + a * 3 + Math.sin(z * 0.21 + b * 6) * (1.6 + a) + Math.sin(z * 0.5 + a * 9) * 0.6;
+      for (let x = Math.round(mid - 1); x <= Math.round(mid + 1); x++) this.land[cell(x, z)] = Land.Water;
+    }
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) this.land[cell(HALL[0] + x, HALL[1] + z)] = Land.Square;
+  }
+
+  /** The old town, its streets ready, and a road from the first gate. */
+  found(seed: number, sides: readonly Side4[]): void {
+    this.clear(Math.abs(Math.round(seed)) || 1);
+    this.founded = true;
+    const [hx, hz] = HALL;
+    const street = (x0: number, z0: number, x1: number, z1: number) => {
+      const dx = Math.sign(x1 - x0), dz = Math.sign(z1 - z0);
+      for (let x = x0, z = z0; x !== x1 || z !== z1; x += dx, z += dz) this.join(cell(x, z), cell(x + dx, z + dz));
+    };
+    street(hx - 6, hz + 3, hx + 6, hz + 3);
+    street(hx + 3, hz - 4, hx + 3, hz + 6);
+    street(hx - 3, hz - 3, hx - 3, hz + 3);
+    street(hx - 3, hz - 3, hx + 3, hz - 3);
+    const home = (x: number, z: number, kind: PlaceKind, tx: number, tz: number, level = 1) => {
+      this.addHome(cell(hx + x, hz + z), kind, level);
+      this.join(cell(hx + x, hz + z), cell(hx + tx, hz + tz));
+    };
+    // (Six streets of a small town: the red ones by the market, the blue ones by the offices.)
+    home(-6, 4, 'market', -6, 3);
+    home(-5, 2, 'market', -5, 3, 2);
+    home(-3, 4, 'office', -3, 3);
+    home(-1, 4, 'office', -1, 3, 2);
+    home(1, 4, 'market', 1, 3);
+    home(5, 2, 'office', 5, 3);
+    home(-4, -2, 'office', -3, -2);
+    home(-4, 0, 'market', -3, 0, 2);
+    home(0, -4, 'market', 0, -3);
+    home(4, -1, 'office', 3, -1);
+    home(4, 1, 'market', 3, 1);
+    home(2, 6, 'office', 3, 6, 2);
+    const market = this.addPlace('market', hx + 3, hz - 7, 1);
+    this.join(market.at, cell(hx + 3, hz - 4));
+    const office = this.addPlace('office', hx + 5, hz + 5, 3);
+    this.join(office.at, cell(hx + 6, hz + 4));
+    street(hx + 6, hz + 4, hx + 6, hz + 3);
+    for (const p of this.places) p.born = -QUIET;
+    this.setGates(sides.length ? sides : ['W']);
+    if (this.gates[0]) this.approach(this.gates[0].at);
+    this.people = TOWN_OPENS;
+    this.pieces = this.laid + START_STOCK.road;
+    this.tell('🏙️', 'Megnyílt a város belseje!');
+    this.changed();
+  }
+
+  /** The road that led to the old town's first gate all along. */
+  private approach(from: number): void {
+    const cost = new Map<number, number>([[from, 0]]), back = new Map<number, number>(), open = [from];
+    let end = -1;
+    while (open.length) {
+      open.sort((a, b) => cost.get(b)! - cost.get(a)!);
+      const c = open.pop()!;
+      if (c !== from && this.arms[c]) {
+        end = c;
+        break;
+      }
+      for (const d of [0, 2, 4, 6]) {
+        const n = this.to(c, d);
+        if (n < 0 || this.built[n] || this.land[n] === Land.Square || this.gates.some((g) => g.at === n)) continue;
+        if ((this.land[n] === Land.Water || this.land[c] === Land.Water) && d % 4) continue;
+        const was = back.get(c), turn = was !== undefined && this.dirOf(was, c) !== d ? 2 : 0;
+        const v = cost.get(c)! + 1 + turn;
+        if (v >= (cost.get(n) ?? Infinity)) continue;
+        cost.set(n, v);
+        back.set(n, c);
+        open.push(n);
+      }
+    }
+    for (let c = end; c >= 0 && back.has(c); c = back.get(c)!) this.join(c, back.get(c)!);
+  }
+
+  // ------------------------------------------------------------------ cells
+
+  to(c: number, d: number): number {
+    const x = cellX(c) + DIR[d][0], z = cellZ(c) + DIR[d][1];
+    return inTown(x, z) ? cell(x, z) : -1;
+  }
+  /** Direction of a neighbour, or −1. */
+  dirOf(a: number, b: number): number {
+    const dx = cellX(b) - cellX(a), dz = cellZ(b) - cellZ(a);
+    return DIR.findIndex((d) => d[0] === dx && d[1] === dz);
+  }
+  homeAt(c: number): Home | null {
+    return this.built[c] > 0 ? (this.byId.get(this.built[c]) as Home) : null;
+  }
+  placeAt(c: number): Place | null {
+    return this.built[c] < 0 ? (this.byId.get(-this.built[c]) as Place) : null;
+  }
+  gateAt(c: number): Gate | null {
+    return this.gates.find((g) => g.at === c) ?? null;
+  }
+  /** A road cell (not a home, a car park or a gate). */
+  isRoad(c: number): boolean {
+    return this.arms[c] !== 0 && !this.built[c] && !this.gateAt(c);
+  }
+  /** Cars only start or end here. */
+  isEnd(c: number): boolean {
+    return this.built[c] !== 0 || this.gateAt(c) !== null;
+  }
+  ringOf(c: number): Round | null {
+    return this.rounds.find((r) => [0, 2, 4, 6].some((d) => this.to(r.at, d) === c)) ?? null;
+  }
+  /** Is the step a → b (neighbours) part of a roundabout? */
+  onRing(a: number, b: number): boolean {
+    return this.rounds.length > 0 && this.dirOf(a, b) % 2 === 1 && (this.arms[b] & (1 << (this.dirOf(a, b) ^ 4))) === 0;
+  }
+  /** Arms in or out of a cell. */
+  allArms(c: number): number {
+    let m = this.arms[c];
+    for (let d = 0; d < 8; d++) {
+      const n = this.to(c, d);
+      if (n >= 0 && this.arms[n] & (1 << (d ^ 4))) m |= 1 << d;
+    }
+    return m;
+  }
+  /** Road pieces lying on the land now (a roundabout is one of its own). */
+  private get laid(): number {
+    let n = 0;
+    for (let c = 0; c < this.arms.length; c++) if (this.isRoad(c) && !this.ringOf(c)) n++;
+    return n;
+  }
+
+  private join(a: number, b: number): void {
+    const d = this.dirOf(a, b);
+    this.arms[a] |= 1 << d;
+    this.arms[b] |= 1 << (d ^ 4);
+  }
+  private part(a: number, b: number): void {
+    const d = this.dirOf(a, b);
+    this.arms[a] &= ~(1 << d);
+    this.arms[b] &= ~(1 << (d ^ 4));
+  }
+  /** After any change of the roads: what lost its road goes back to the stock, the pieces are counted. */
+  private changed(): void {
+    for (let c = 0; c < this.arms.length; c++) if (this.arms[c] && this.land[c] === Land.Water && this.armCount(c) < 2) this.dropBridge(c);
+    for (const l of [...this.lights])
+      if (this.ways(l) < 3) {
+        this.lights.delete(l);
+        this.stock.light++;
+      }
+    const flies = this.flies.filter((f) => this.isRoad(f.a) && this.isRoad(f.b));
+    this.stock.fly += this.flies.length - flies.length;
+    if (flies.length < this.flies.length) this.flies = flies;
+    this.shaded = new Set(this.flies.flatMap((f) => [...this.under(f).keys()]));
+    this.stock.road = this.pieces - this.laid;
+    this.roads++;
+    this.traffic.roadsChanged();
+    this.publish();
+  }
+
+  private armCount(c: number): number {
+    let n = 0;
+    for (let m = this.allArms(c); m; m >>= 1) n += m & 1;
+    return n;
+  }
+  private dropBridge(c: number): void {
+    const all = new Set([c]);
+    for (const at of all)
+      for (let d = 0; d < 8; d++) {
+        const n = this.arms[at] & (1 << d) ? this.to(at, d) : -1;
+        if (n >= 0 && this.land[n] === Land.Water) all.add(n);
+      }
+    for (const at of all) this.wipe(at);
+    this.stock.bridge++;
+  }
+  /** Part a cell from everything. */
+  private wipe(c: number): void {
+    for (let d = 0; d < 8; d++) {
+      const n = this.to(c, d);
+      if (n >= 0) this.part(c, n);
+    }
+  }
+
+  // ------------------------------------------------------------------ building roads
+
+  /** Why no road can go from `a` to its neighbour `b`; null: it can (or is there). */
+  linkProblem(a: number, b: number): string | null {
+    const d = this.dirOf(a, b);
+    if (d < 0) return 'Ide nem ér el';
+    if (this.arms[a] & (1 << d)) return null;
+    for (const c of [a, b]) {
+      if (this.land[c] === Land.Square) return 'Itt a városháza áll';
+      if (this.land[c] === Land.Water) return 'A folyón egyenesen kell áthúzni az utat';
+      if (this.land[c] === Land.Island) return 'Ez a körforgalom helye';
+      const p = this.placeAt(c);
+      if (p && p.at !== c) return `${KINDS[p.kind].label}: a parkolójánál csatlakozz`;
+      const ring = this.ringOf(c);
+      if (ring && this.dirOf(ring.at, c) !== (c === a ? d : d ^ 4)) return 'A körforgalomhoz egyenesen csatlakozz';
+    }
+    if (this.isEnd(a) && this.isEnd(b)) return 'Kell köztük egy út';
+    if (d % 2) {
+      // Two slanting roads may not cross between the cells.
+      const p = cell(cellX(a) + DIR[d][0], cellZ(a)), q = cell(cellX(a), cellZ(a) + DIR[d][1]);
+      const e = this.dirOf(p, q);
+      if (this.arms[p] & (1 << e) || this.arms[q] & (1 << (e ^ 4))) return 'Itt már átmegy egy ferde út';
+    }
+    if (this.fresh(a) + this.fresh(b) > this.stock.road) return 'Elfogyott az út: bonts el egyet, vagy vegyél';
+    return null;
+  }
+  /** Would a road here take a new piece? */
+  private fresh(c: number): number {
+    return this.arms[c] || this.isEnd(c) ? 0 : 1;
+  }
+
+  /** A road from `a` to its neighbour `b`. */
+  link(a: number, b: number): boolean {
+    if (this.linkProblem(a, b)) return false;
+    if (this.arms[a] & (1 << this.dirOf(a, b))) return true;
+    // A home has one way out: the last one drawn.
+    for (const [h, o] of [[a, b], [b, a]])
+      if (this.homeAt(h)) for (let d = 0; d < 8; d++) if (this.arms[h] & (1 << d) && this.to(h, d) !== o) this.part(h, this.to(h, d));
+    this.join(a, b);
+    this.changed();
+    return true;
+  }
+  /** From the bank `a` over the water in direction `d`: the cells up to the other bank, or what is wrong. */
+  crossing(a: number, d: number): number[] | string {
+    const out: number[] = [];
+    let c = a;
+    for (;;) {
+      c = this.to(c, d);
+      if (c < 0) return 'Itt nincs túlpart';
+      out.push(c);
+      if (this.land[c] !== Land.Water) break;
+      if (this.arms[c]) return 'Itt már van egy híd';
+      if (d % 2) {
+        const p = this.to(this.to(c, d ^ 4), (d + 1) % 8), q = this.to(this.to(c, d ^ 4), (d + 7) % 8);
+        if (p >= 0 && q >= 0 && this.arms[p] & (1 << this.dirOf(p, q))) return 'Itt már van egy híd';
+      }
+      if (out.length > 7) return 'Itt túl széles a folyó: keresztben húzd át';
+    }
+    if (this.land[a] !== Land.Grass || this.isEnd(a)) return 'A híd útról induljon';
+    if (this.land[c] !== Land.Grass || this.isEnd(c) || this.ringOf(c) || this.ringOf(a)) return 'A túloldalon nincs hely a hídfőnek';
+    if (this.stock.bridge < 1) return 'Nincs több hidad: válassz ajándékba, vagy vegyél';
+    if (this.fresh(a) + this.fresh(c) + out.length - 1 > this.stock.road) return 'Elfogyott az út: a híd is útból épül';
+    return out;
+  }
+  /** Build the bridge; the cell it lands on, or null. */
+  bridge(a: number, d: number): number | null {
+    const way = this.crossing(a, d);
+    if (typeof way === 'string') return null;
+    const end = way[way.length - 1];
+    this.stock.bridge--;
+    let c = a;
+    for (const n of way) {
+      this.join(c, n);
+      c = n;
+    }
+    this.changed();
+    return end;
+  }
+
+  /** Take up what is on a cell (road, bridge, roundabout, a home's drive); the pieces go back to the stock. */
+  erase(c: number): boolean {
+    const round = this.rounds.find((r) => r.at === c) ?? this.ringOf(c);
+    if (round) {
+      for (const d of [0, 2, 4, 6]) this.wipe(this.to(round.at, d));
+      for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (this.land[round.at + x + z * TW] === Land.Island) this.land[round.at + x + z * TW] = Land.Grass;
+      this.rounds = this.rounds.filter((r) => r !== round);
+      this.stock.round++;
+    } else if (!this.arms[c] || this.gateAt(c)) return false;
+    else if (this.land[c] === Land.Water) this.dropBridge(c);
+    else this.wipe(c);
+    this.changed();
+    return true;
+  }
+
+  lightProblem(c: number): string | null {
+    if (this.lights.has(c)) return null;
+    if (!this.isRoad(c) || this.land[c] === Land.Water || this.ringOf(c)) return 'Lámpa csak kereszteződésbe kerülhet';
+    if (this.ways(c) < 3) return 'Itt nem találkozik három út';
+    if (this.stock.light < 1) return 'Nincs több lámpád: válassz ajándékba, vagy vegyél';
+    return null;
+  }
+  /** Streets meeting at a cell (a home's drive isn't one). */
+  ways(c: number): number {
+    let n = this.flies.some((f) => f.a === c || f.b === c) ? 1 : 0;
+    const m = this.allArms(c);
+    for (let d = 0; d < 8; d++) if (m & (1 << d) && !this.homeAt(this.to(c, d))) n++;
+    return n;
+  }
+  /** Put a light up, or take it down. */
+  light(c: number): boolean {
+    if (this.lights.delete(c)) this.stock.light++;
+    else {
+      if (this.lightProblem(c)) return false;
+      this.lights.add(c);
+      this.stock.light--;
+    }
+    this.changed();
+    return true;
+  }
+
+  roundProblem(c: number): string | null {
+    const x = cellX(c), z = cellZ(c);
+    if (x < 1 || z < 1 || x > TW - 2 || z > TH - 2) return 'Túl közel van a térkép széle';
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const n = cell(x + i, z + j);
+      if (this.land[n] !== Land.Grass || this.built[n] || this.gateAt(n) || this.ringOf(n)) return 'Nem fér el: 3×3 szabad mező kell';
+      if (i && j && this.arms[n]) return 'A sarkokban nem lehet út';
+      if (this.flies.some((f) => f.a === n || f.b === n)) return 'Gyorsút vége van itt';
+    }
+    if (this.stock.round < 1) return 'Nincs több körforgalmad: válassz ajándékba, vagy vegyél';
+    return null;
+  }
+  round(c: number): boolean {
+    if (this.roundProblem(c)) return false;
+    this.wipe(c);
+    if (this.lights.delete(c)) this.stock.light++;
+    const ring = [0, 6, 4, 2].map((d) => this.to(c, d)); // east, north, west, south: the way they drive
+    for (const n of ring) {
+      // Only the way straight out stays.
+      const out = this.dirOf(c, n);
+      for (let d = 0; d < 8; d++) if (d !== out && this.arms[n] & (1 << d)) this.part(n, this.to(n, d));
+      if (this.lights.delete(n)) this.stock.light++;
+    }
+    ring.forEach((n, i) => (this.arms[n] |= 1 << this.dirOf(n, ring[(i + 1) % 4])));
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i && j) || (!i && !j)) this.land[c + i + j * TW] = Land.Island;
+    this.rounds.push({ at: c });
+    this.stock.round--;
+    this.changed();
+    return true;
+  }
+
+  flyProblem(a: number, b?: number): string | null {
+    for (const c of b === undefined ? [a] : [a, b]) {
+      if (!this.isRoad(c) || this.land[c] === Land.Water || this.ringOf(c)) return 'A gyorsút útmezőről útmezőre vezet';
+      if (this.flies.some((f) => f.a === c || f.b === c)) return 'Itt már van egy gyorsút vége';
+    }
+    if (this.stock.fly < 1) return 'Nincs több gyorsutad: válassz ajándékba, vagy vegyél';
+    if (b === undefined) return null;
+    const far = Math.hypot(cellX(a) - cellX(b), cellZ(a) - cellZ(b));
+    if (far < 4) return 'Túl rövid: legalább 4 mező legyen';
+    if (far > 20) return 'Túl hosszú: legfeljebb 20 mező lehet';
+    if (this.ramp(a, b) < 0 || this.ramp(b, a) < 0) return 'Nincs hely a felhajtónak: túl sok út találkozik itt';
+    for (const [c, h] of this.under({ a, b, da: this.ramp(a, b), db: this.ramp(b, a) })) {
+      if (this.land[c] === Land.Square || this.placeAt(c)) return 'Egy magas épület van útban: kerüld ki';
+      if (this.homeAt(c) && h < 1.4) return 'Egy ház van útban a felhajtónál';
+      if (this.arms[c] && h < 0.35 && c !== a && c !== b) return 'A felhajtó egy útba ütközne';
+    }
+    return null;
+  }
+  /** Cells below a fast road, with how high it runs there at least. */
+  private under(f: Omit<Fly, 'len'>): Map<number, number> {
+    const out = new Map<number, number>(), end = (c: number, d: number) => [cellX(c) + DIR[d][0] / 2, cellZ(c) + DIR[d][1] / 2];
+    const [x0, z0] = end(f.a, f.da), [x1, z1] = end(f.b, f.db), len = Math.hypot(x1 - x0, z1 - z0) || 1, n = Math.ceil(len * 5);
+    for (let i = 0; i <= n; i++)
+      for (const e of [-0.4, 0, 0.4]) {
+        const x = Math.round(x0 + ((x1 - x0) * i) / n - ((z1 - z0) / len) * e), z = Math.round(z0 + ((z1 - z0) * i) / n + ((x1 - x0) / len) * e);
+        if (!inTown(x, z)) continue;
+        const c = cell(x, z);
+        out.set(c, Math.min(out.get(c) ?? 9, flyHeight(i / n, len)));
+      }
+    return out;
+  }
+  /** The free direction at `a` nearest to that of `b`, or −1. */
+  private ramp(a: number, b: number): number {
+    const t = Math.atan2(cellZ(b) - cellZ(a), cellX(b) - cellX(a)), m = this.allArms(a);
+    const near = Math.round(t / (Math.PI / 4)), side = t / (Math.PI / 4) >= near ? 1 : -1;
+    for (const k of [0, side, -side]) {
+      const d = (near + k + 16) % 8;
+      if (!(m & (1 << d))) return d;
+    }
+    return -1;
+  }
+  fly(a: number, b: number): boolean {
+    if (this.flyProblem(a, b)) return false;
+    this.flies = [...this.flies, { a, b, da: this.ramp(a, b), db: this.ramp(b, a), len: 0 }];
+    this.stock.fly--;
+    this.changed();
+    return true;
+  }
+
+  // ------------------------------------------------------------------ the stock
+
+  price(g: Good): number {
+    return Math.round((GOODS[g].price * DEARER ** this.bought[g]) / 100) * 100;
+  }
+  buy(g: Good): void {
+    this.bought[g]++;
+    this.give(g, GOODS[g].n);
+  }
+  /** Take one of the oldest gift's two. */
+  choose(g: Good): void {
+    if (!this.gifts[0]?.includes(g)) return;
+    this.gifts = this.gifts.slice(1);
+    this.give(g, g === 'road' ? GIFT_ROADS : GOODS[g].n);
+  }
+  private give(g: Good, n: number): void {
+    if (g === 'road') this.pieces += n;
+    this.stock[g] += n;
+    this.publish();
+  }
+  giftSize(g: Good): number {
+    return g === 'road' ? GIFT_ROADS : GOODS[g].n;
+  }
+  private quarterOver(): void {
+    this.pieces += QUARTER_ROADS;
+    this.stock.road += QUARTER_ROADS;
+    if (this.gifts.length >= MAX_GIFTS) return;
+    const rest = GOOD_KINDS.filter((g) => g !== 'fly' || this.people >= 3500);
+    const first = rest.splice(Math.floor(this.random() * rest.length), 1)[0];
+    this.gifts = [...this.gifts, [first, rest[Math.floor(this.random() * rest.length)]]];
+  }
+
+  // ------------------------------------------------------------------ what turns up
+
+  private addHome(at: number, kind: PlaceKind, level = 1): Home {
+    const h: Home = { id: this.nextId++, at, kind, level, cars: carsOf(level), look: Math.floor(this.random() * 1000), born: this.day };
+    this.homes.push(h);
+    this.byId.set(h.id, h);
+    this.built[at] = h.id;
+    return h;
+  }
+  private addPlace(kind: PlaceKind, x: number, z: number, rot: Place['rot']): Place {
+    const cells = placeCells(x, z, rot);
+    const p: Place = { id: this.nextId++, kind, size: 1, x, z, rot, at: cells[5], pins: 0, coming: 0, heat: 0, shut: null, stock: SHELF, due: 0, born: this.day, next: this.random(), parked: [] };
+    this.places.push(p);
+    this.byId.set(p.id, p);
+    for (const c of cells) this.built[c] = -p.id;
+    return p;
+  }
+
+  /** Nothing turns up below a fast road. */
+  private shaded = new Set<number>();
+  /** Cells from which a road can still be led into the town. */
+  private open(): Uint8Array {
+    const seen = new Uint8Array(TW * TH), todo = [cell(HALL[0], HALL[1] + 3)];
+    seen[todo[0]] = 1;
+    while (todo.length) {
+      const c = todo.pop()!;
+      for (const d of [0, 2, 4, 6]) {
+        const n = this.to(c, d);
+        if (n < 0 || seen[n] || this.built[n] || this.land[n] === Land.Square) continue;
+        seen[n] = 1;
+        todo.push(n);
+      }
+    }
+    return seen;
+  }
+  private free(c: number): boolean {
+    return c >= 0 && !this.built[c] && !this.arms[c] && this.land[c] === Land.Grass && !this.shaded.has(c) && !this.gateAt(c);
+  }
+  /** Room left round a building: some way out, and nobody walled in. */
+  private breathes(cells: readonly number[]): boolean {
+    const old = cells.map((c) => this.built[c]);
+    cells.forEach((c) => (this.built[c] = 999999));
+    const open = this.open();
+    cells.forEach((c, i) => (this.built[c] = old[i]));
+    const out = (c: number) => [0, 2, 4, 6].filter((d) => {
+      const n = this.to(c, d);
+      return n >= 0 && open[n] && this.land[n] === Land.Grass && !cells.includes(n);
+    }).length;
+    return this.homes.every((h) => this.arms[h.at] || out(h.at) > 0) && this.places.every((p) => this.arms[p.at] || out(p.at) > 0) && out(cells[cells.length - 1]) > (cells.length === 1 ? 1 : 0);
+  }
+  /** How far from the town hall things turn up now. */
+  private get reach(): number {
+    return 9 + this.people / 700;
+  }
+  private pickCell(): [number, number] {
+    const r = this.reach * Math.sqrt(this.random()), a = this.random() * Math.PI * 2;
+    return [Math.round(HALL[0] + 1 + Math.cos(a) * r * 1.35), Math.round(HALL[1] + 1 + Math.sin(a) * r)];
+  }
+  private tryHome(kind: PlaceKind): boolean {
+    let best: { at: number; score: number } | null = null;
+    for (let i = 0; i < 40; i++) {
+      const [x, z] = this.pickCell();
+      if (x < 1 || z < 1 || x > TW - 2 || z > TH - 2 || !this.free(cell(x, z))) continue;
+      const near = (of: PlaceKind | null) => this.homes.reduce((a, h) => (of && h.kind !== of ? a : Math.min(a, Math.max(Math.abs(cellX(h.at) - x), Math.abs(cellZ(h.at) - z)))), 99);
+      const place = this.places.reduce((a, p) => Math.min(a, Math.hypot(cellX(p.at) - x, cellZ(p.at) - z) + (p.kind === kind ? 0 : 2)), 99);
+      // Rather by its own kind, not on the doorstep of the place.
+      const own = near(kind), any = near(null);
+      const score = -Math.abs(own - 2) * 0.35 - (any < 2 && own >= 2 ? 1.2 : 0) - (place < 4 ? 3 : 0) + this.random() * 2.2;
+      if (!best || score > best.score) if (this.breathes([cell(x, z)])) best = { at: cell(x, z), score };
+    }
+    if (!best) return false;
+    this.addHome(best.at, kind);
+    return true;
+  }
+  private tryPlace(kind: PlaceKind): boolean {
+    let best: { x: number; z: number; rot: Place['rot']; score: number } | null = null;
+    for (let i = 0; i < 60; i++) {
+      const [x, z] = this.pickCell(), rot = Math.floor(this.random() * 4) as Place['rot'];
+      const [w, d] = rot % 2 ? [2, 3] : [3, 2];
+      if (x < 2 || z < 2 || x + w > TW - 2 || z + d > TH - 2) continue;
+      const cells = placeCells(x, z, rot);
+      if (!cells.every((c) => this.free(c))) continue;
+      // A strip of free land all round (roads may run there).
+      let clear = true;
+      for (let a = x - 1; a <= x + w; a++) for (let b = z - 1; b <= z + d; b++) if (this.built[cell(a, b)] || this.land[cell(a, b)] === Land.Square) clear = false;
+      if (!clear) continue;
+      const far = (list: readonly number[]) => list.reduce((a, c) => Math.min(a, Math.hypot(cellX(c) - x, cellZ(c) - z)), 99);
+      const other = far(this.places.map((p) => p.at)), own = far(this.homes.filter((h) => h.kind === kind).map((h) => h.at));
+      const score = Math.min(other, 9) * 0.4 + (own < 5 ? -2 : own > 14 && own < 99 ? -1.5 : 0) + this.random() * 1.5;
+      if (other > 5 && (!best || score > best.score) && this.breathes(cells)) best = { x, z, rot, score };
+    }
+    if (!best) return false;
+    const p = this.addPlace(kind, best.x, best.z, best.rot);
+    this.tell(KINDS[kind].icon, `Új épület: ${KINDS[kind].label.toLowerCase()} · a ${KINDS[kind].roof} tetejű házakból járnak ide`, p.at);
+    return true;
+  }
+
+  private levels = (kind?: PlaceKind) => this.homes.reduce((a, h) => a + (!kind || h.kind === kind ? h.level : 0), 0);
+  private sizes = (kind?: PlaceKind) => this.places.reduce((a, p) => a + (!kind || p.kind === kind ? p.size : 0), 0);
+  /** Homes still to come for the people there are. */
+  private get missing(): number {
+    return Math.max(0, Math.floor(this.people / PEOPLE_PER_HOME) - this.levels());
+  }
+
+  /** One thing turns up, or grows. */
+  private spawn(): void {
+    const kinds = PLACE_KINDS.filter((k) => KINDS[k].from <= this.people);
+    // A new kind of place first, together with its first homes.
+    const fresh = kinds.find((k) => !this.places.some((p) => p.kind === k));
+    if (fresh) {
+      if (this.tryPlace(fresh)) for (let i = 0; i < 2; i++) this.tryHome(fresh);
+      return;
+    }
+    if (this.missing <= 0) return;
+    // The kind with the most work for its homes; a new place when the homes have outgrown them.
+    const load = (k: PlaceKind) => this.levels(k) / Math.max(1, this.sizes(k) * HOMES_PER_PLACE);
+    if (this.levels() > this.sizes() * HOMES_PER_PLACE) {
+      const k = [...kinds].sort((a, b) => load(b) - load(a))[0];
+      const small = this.places.filter((p) => p.kind === k && p.size < PLACE_SIZES && this.day - p.born > 90);
+      if (small.length && this.random() < 0.45) {
+        const p = small[Math.floor(this.random() * small.length)];
+        p.size++;
+        this.tell(KINDS[k].icon, `Nagyobb lett: ${KINDS[k].label.toLowerCase()} · többen járnak ide`, p.at);
+      } else if (!this.tryPlace(k) && small.length) small[0].size++;
+    }
+    const k = [...kinds].sort((a, b) => load(a) - load(b) + (this.random() - 0.5) * 0.3)[0];
+    const old = this.homes.filter((h) => h.kind === k && h.level < HOME_LEVELS && this.arms[h.at] && this.day - h.born > 60);
+    // The more homes, the more of them are built up rather than out.
+    if (old.length && this.random() < Math.min(0.7, 0.12 + this.homes.length / 130)) this.raise(old[Math.floor(this.random() * old.length)]);
+    else if (!this.tryHome(k) && old.length) this.raise(old[0]);
+  }
+  private raise(h: Home): void {
+    h.level++;
+    h.cars++;
+    h.born = this.day;
+  }
+
+  // ------------------------------------------------------------------ time
+
+  /** From outside: how many people, how well the city is supplied with goods, on which sides it has stops. */
+  setOutside(people: number, supply: number): void {
+    this.people = people;
+    this.supply = supply;
+  }
+  setGates(sides: readonly Side4[]): void {
+    const have = this.gates.map((g) => g.side);
+    // (A gate stays, once it is there: its road would lead nowhere.)
+    const more = sides.filter((s) => !have.includes(s) && !this.arms[cell(...GATE_AT[s])] && !this.built[cell(...GATE_AT[s])]);
+    if (!more.length) return;
+    for (const side of more) this.gates.push({ side, at: cell(...GATE_AT[side]), vans: this.fleet });
+    this.changed();
+  }
+  /** A calendar month began (its index): every third brings a gift. */
+  month(m: number): void {
+    if (!this.founded) return;
+    const q = Math.floor(m / 3);
+    if (this.quarter !== null && q !== this.quarter) {
+      this.quarterOver();
+      this.publish();
+    }
+    this.quarter = q;
+  }
+
+  /** What the visits earned since the last time. */
+  takePay(): number {
+    const n = this.owed;
+    this.owed = 0;
+    return n;
+  }
+
+  /** `dt` game seconds (= days). */
+  tick(dt: number): void {
+    if (!this.founded || dt <= 0) return;
+    this.traffic.mark();
+    for (let left = dt; left > 1e-6; left -= 0.1) {
+      const s = Math.min(0.1, left);
+      this.day += s;
+      this.live(s);
+      this.traffic.step(s);
+    }
+    if (this.day - this.told > 0.25) {
+      this.told = this.day;
+      this.publish();
+    }
+  }
+
+  /** Vans of a gate: more as the town grows. */
+  fleet = VANS;
+  private live(dt: number): void {
+    const fleet = VANS + Math.max(0, Math.floor((this.people - TOWN_OPENS) / 1500));
+    if (fleet > this.fleet) {
+      for (const g of this.gates) g.vans += fleet - this.fleet;
+      this.fleet = fleet;
+    }
+    const grown = 1 + Math.max(0, this.people - TOWN_OPENS) / 4000;
+    let need = 0;
+    for (const p of this.places) {
+      const rate = PINS_A_DAY * (0.35 + 0.65 * p.size) * grown;
+      if (p.kind === 'market') need += rate;
+      if (p.shut !== null) {
+        this.made += rate * dt;
+        if (this.day >= p.shut) {
+          p.shut = null;
+          p.heat = 0;
+          this.tell('🔓', `Újra nyitva: ${KINDS[p.kind].label.toLowerCase()}`, p.at);
+        }
+        continue;
+      }
+      if (this.day - p.born < QUIET) continue;
+      // (Nobody goes to an empty market.)
+      if (p.kind !== 'market' || p.stock > 0) {
+        p.next += rate * dt;
+        if (p.next >= 1) {
+          p.next -= 1;
+          p.pins++;
+          this.made++;
+        }
+      }
+      // (Waiting for goods is not the roads' fault: nobody closes for that.)
+      if (p.pins > patience(p.size) && (p.kind !== 'market' || p.stock > 0)) p.heat += dt / HEAT_UP;
+      else p.heat = Math.max(0, p.heat - dt / COOL_DOWN);
+      if (p.heat >= 1) {
+        p.shut = this.day + SHUT;
+        p.pins = 0;
+        this.tell('🔒', `Bezárt: ${KINDS[p.kind].label.toLowerCase()} · túl sokan vártak hiába`, p.at);
+      }
+    }
+    const fade = Math.exp(-dt / FLOW_DAYS);
+    this.made *= fade;
+    this.served *= fade;
+    this.goods = Math.min(VAN_LOAD * 6, this.goods + need * 1.4 * this.supply * dt);
+    if (this.day - this.lastSpawn >= SPAWN_GAP) {
+      this.lastSpawn = this.day;
+      this.spawn();
+    }
+  }
+
+  /** (traffic) Somebody got there. */
+  visited(p: Place): void {
+    p.coming = Math.max(0, p.coming - 1);
+    if (p.shut !== null || p.pins <= 0) return;
+    p.pins--;
+    if (p.kind === 'market') p.stock = Math.max(0, p.stock - 1);
+    this.served++;
+    this.trips++;
+    this.owed += TRIP_PAY;
+  }
+
+  /** 0–1: the share of the people who get where they want to. */
+  get flow(): number {
+    return this.made < 1 ? 1 : Math.min(1, (this.served + 1.5) / this.made);
+  }
+  /** The town outside grows this much faster / slower; 0: it doesn't. */
+  growth(): number {
+    if (!this.founded) return 1;
+    const r = this.report();
+    if (r.state === 'cut') return 0;
+    // (Jammed it hardly grows, but never stands still: a poor city gets out of it too.)
+    if (r.state === 'jam') return 0.2;
+    return 0.5 + 0.75 * r.flow;
+  }
+
+  report(): TownReport {
+    if (this.rep && this.repAt === this.version) return this.rep;
+    let cut = 0, cutPlaces = 0, bare = 0;
+    const reached = new Set<number>(), loose: number[] = [];
+    for (const p of this.places) {
+      const f = this.traffic.field(p.at);
+      const mine = this.homes.filter((h) => h.kind === p.kind && f.dist[h.at] < Infinity);
+      if (!mine.length) {
+        cutPlaces++;
+        loose.push(p.at);
+      }
+      for (const h of mine) reached.add(h.id);
+      if (p.kind === 'market' && p.stock <= 0) bare++;
+    }
+    for (const h of this.homes) if (!reached.has(h.id)) {
+      cut++;
+      loose.push(h.at);
+    }
+    const markets = this.places.filter((p) => p.kind === 'market');
+    const noVans = markets.length > 0 && !markets.some((p) => this.gates.some((g) => this.traffic.field(p.at).dist[g.at] < Infinity));
+    const shut = this.places.filter((p) => p.shut !== null).length;
+    const hot = this.places.reduce<Place | null>((a, p) => (p.shut === null && p.heat > 0.15 && p.heat > (a?.heat ?? 0) ? p : a), null);
+    const flow = this.flow;
+    const state = cut > Math.max(4, this.homes.length * 0.3) ? 'cut' : flow < FLOW_MIN ? 'jam' : flow < 0.8 || hot ? 'busy' : 'good';
+    this.rep = { homes: this.homes.length, cut, places: this.places.length, cutPlaces, shut, hot, bare, noVans, flow, state, jam: this.traffic.worst(), loose, behind: this.missing };
+    this.repAt = this.version;
+    return this.rep;
+  }
+
+  // ------------------------------------------------------------------ saving
+
+  exportState(): TownSave | undefined {
+    if (!this.founded) return undefined;
+    const arms: Array<[number, number]> = [];
+    this.arms.forEach((m, i) => m && arms.push([i, m]));
+    return {
+      seed: this.seed,
+      rng: this.rng,
+      arms,
+      homes: this.homes.map(({ cars: _, ...h }) => h),
+      places: this.places.map(({ coming: _c, due: _d, parked: _p, ...p }) => p),
+      gates: this.gates.map((g) => g.side),
+      rounds: this.rounds.map((r) => r.at),
+      lights: [...this.lights],
+      flies: this.flies.map(({ len: _, ...f }) => f),
+      stock: { ...this.stock },
+      bought: { ...this.bought },
+      gifts: this.gifts.map((g) => [...g]),
+      day: this.day,
+      quarter: this.quarter,
+      spawned: this.lastSpawn,
+      goods: this.goods,
+      flow: { made: this.made, served: this.served },
+      trips: this.trips,
+      welcomed: this.welcomed,
+    };
+  }
+
+  importState(s: TownSave | undefined): void {
+    this.reset();
+    if (!s) return;
+    this.clear(s.seed);
+    this.founded = true;
+    this.welcomed = s.welcomed;
+    this.rng = s.rng;
+    for (const h of s.homes) {
+      const home: Home = { ...h, cars: carsOf(h.level) };
+      this.homes.push(home);
+      this.byId.set(h.id, home);
+      this.built[h.at] = h.id;
+    }
+    for (const p of s.places) {
+      const place: Place = { ...p, coming: 0, due: 0, parked: [] };
+      this.places.push(place);
+      this.byId.set(p.id, place);
+      for (const c of placeCells(p.x, p.z, p.rot)) this.built[c] = -p.id;
+    }
+    this.nextId = Math.max(0, ...this.byId.keys()) + 1;
+    for (const at of s.rounds) {
+      this.rounds.push({ at });
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i && j) || (!i && !j)) this.land[at + i + j * TW] = Land.Island;
+    }
+    for (const [i, m] of s.arms) this.arms[i] = m;
+    this.fleet = VANS;
+    this.gates = s.gates.map((side) => ({ side, at: cell(...GATE_AT[side]), vans: this.fleet }));
+    this.lights = new Set(s.lights);
+    this.flies = s.flies.map((f) => ({ ...f, len: 0 }));
+    this.stock = { ...s.stock };
+    this.bought = { ...s.bought };
+    this.gifts = s.gifts.map((g) => [...g]);
+    this.day = this.told = s.day;
+    this.quarter = s.quarter;
+    this.lastSpawn = s.spawned;
+    this.goods = s.goods;
+    this.made = s.flow.made;
+    this.served = s.flow.served;
+    this.trips = s.trips;
+    this.pieces = this.laid + s.stock.road;
+    this.changed();
+  }
+}

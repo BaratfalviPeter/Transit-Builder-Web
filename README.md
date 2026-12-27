@@ -101,6 +101,15 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - **Sima / jó / prémium benzin:** a jobbért többet fizet a város, de krakkolt benzin kell bele.
 - A szintje azzal nő, hogy sok benzint visznek el: 2. szinttől keverő, 3.-tól labor, 4.-től krakkoló és jó benzin, 5.-től új égők és prémium. Régi mentésben a meglévő finomító kész berendezést kap.
 
+### A város belseje
+
+- **2000 lakosnál nyílik meg.** Kijelölés → városra kattintva **„Belépés a városba”**. A főtér kész utcákkal fogad, onnantól minden utat te húzol.
+- **Az épületek maguktól jelennek meg.** Minden háznak színe van, és a lakói a hozzá illő helyre járnak: piros tető → piac, kék → irodaház, sárga → üzem, zöld → iskola, lila → mozi. Kösd össze őket!
+- **Az út fogy:** negyedévente kapsz újat, és mellé választhatsz egy ajándékot (híd, lámpa, körforgalom, gyorsút vagy még több út). A boltban pénzért is vehetsz. Amit elbontasz, az visszakerül a készletbe.
+- **Egyre több az autó.** Ha valahová túl sokan várnak hiába, megtelik a piros kör, és egy időre bezár. Segít a második út, a lámpa, a körforgalom és a házak fölött futó gyorsút.
+- **Az árut furgonok hordják** a kapuktól a piacokra. Kapu ott van, ahol kint megálló áll a város oldalán.
+- **Visszahat a térképre:** ha bent simán megy a közlekedés, a város gyorsabban nő; ha bedugul, alig, ha sok ház nincs bekötve, egyáltalán nem. A lakók utazásai pénzt is hoznak.
+
 ### Utak
 
 - **Három úttípus**, a földút később főúttá alakítható:
@@ -137,7 +146,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - **Kihasználtság és forgalom:** járatonként látszik, mennyire van tele, mennyit vár és áll dugóban, tanáccsal együtt. A „Forgalom” nézet zöldtől pirosig színezett vonallal mutatja a dugókat az utakon.
 - **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
 - **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Hat mínuszos hónap után csőd.
-- **Város:** árut, deszkát és benzint kér. Kb. 1600 lakosig magától nő, fölötte csak akkor, ha kap elég árut és deszkát, és az áramigényének legalább 80%-a megvan. A benzin gyorsítja. Ami több a havi keresletnél, azért csak a negyed ár jár.
+- **Város:** árut, deszkát és benzint kér. Kb. 1600 lakosig magától nő, fölötte csak akkor, ha kap elég árut és deszkát, és az áramigényének legalább 80%-a megvan. 2000 lakostól a belső közlekedés is számít. A benzin gyorsítja. Ami több a havi keresletnél, azért csak a negyed ár jár.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
 - **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen. A 💬 gombbal visszajelzést küldhetsz.
 - **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is.
@@ -163,14 +172,14 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 | Szóköz / T | szünet / gyorsítás |
 | J / P / I / K / M / H | járatok / pénzügyek / szerződések / statisztika / játék / súgó |
 
-**Bent a bányában, a fatelepen, a gyárban, az erőműben és a finomítóban** a szünet, a gyorsítás, a WASD, a görgő és az Esc (mégse, majd vissza a térképre) ugyanúgy működik, a többi billentyű mást jelent:
+**Bent a városban és az iparágakban** a szünet, a gyorsítás, a WASD, a görgő és az Esc (mégse, majd vissza a térképre) ugyanúgy működik, a többi billentyű mást jelent:
 
-| Billentyű | Bánya, fatelep | Gyár, erőmű, finomító |
+| Billentyű | Bánya, fatelep, város | Gyár, erőmű, finomító |
 |---|---|---|
 | számok | az alsó eszköztár gombjai sorban | az alsó eszköztár gombjai sorban |
 | V | kijelölés | kijelölés |
 | Q, R | – | a lerakandó gép forgatása |
-| B / Delete | – | bontás / a kijelölt gép bontása |
+| B / Delete | bontás (csak a városban) | bontás / a kijelölt gép bontása |
 | Ctrl / Cmd + Z | – | visszavonás |
 
 ## Felépítés
@@ -190,6 +199,7 @@ src/
   mill/      a fatelep belseje: ültetett erdő, folyó, fűrészcsarnok
   plant/     az erőmű belseje: gépház, kazánok, csövek, gépek
   refinery/  a finomító belseje: torony, kemencék, csövek, keverő, fáklya
+  town/      a város belseje: házak, utcák, autók, útrajzolás
   dev/       fejlesztői eszközök: modellnéző, modellszerkesztő, teljesítménymérő
 tests/       a szimuláció tesztjei
 scripts/     modellek renderelése, böngészős próba, automata játékos
@@ -200,6 +210,7 @@ dev/         Vite-bővítmény a modellszerkesztőhöz
 ```
 
 - `sim/mine.ts`, `sim/mill.ts`, `sim/factory.ts`, `sim/plant.ts` és `sim/refinery.ts`: a bánya, a fatelep, a gyár, az erőmű és a finomító belsejének szabályai; az azonos nevű mappák (`src/mine/`, `src/refinery/`…) csak kirajzolja és kezeli őket.
+- `sim/town.ts` és `sim/townTraffic.ts`: a város belsejének szabályai és forgalma (`src/town/` rajzolja).
 - `sim/transport.ts`: a kamionok és vonatok mozgása; a legnagyobb és legkényesebb fájl.
 - Az állapotot megfigyelhető tárolók tartják (`TerrainStore`, `GameState`, `TransportSim`…), a React `useSyncExternalStore`-ral olvassa őket.
 - A járművek nem React-frissítéssel, hanem képkockánként (`useFrame`) mozognak.
@@ -216,6 +227,7 @@ eszközeivel, percekig futtatja rajtuk a szimulációt, és azt nézi, hogy:
 - betartja-e a raktár a korlátokat, és nem tűnik-e el semmi;
 - járható-e minden, amit az úttervező megépített;
 - azt adja-e a bánya, a fatelep, a gyár, az erőmű és a finomító, amit bent kiépítettek, elfogynak-e a telepek, visszanő-e az erdő;
+- célba érnek-e a város lakói, nem ragad-e be a belső forgalom, segít-e a lámpa és a körforgalom;
 - jól szólnak-e a jelzések, számolnak-e a szerződések;
 - mentés és visszatöltés után ugyanaz-e a játék.
 

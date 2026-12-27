@@ -33,6 +33,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 - A mostani térkép egy nagy ország egyik **megyéje**. Minden megye teljesen új épületeket, belsőket, árukat hoz; egyenként, bármikor bővíthető.
 - A fejlett városoknak már más megyék áruja is kell, ezt **vonat** hozza (később hajó, repülő).
 - **A város csak gombnyomásra nő**, ha egy hónapja megvannak a feltételek (80% odaér, van elég áru, deszka, áram). Utána **ünnep**: üresek az utcák, nyugodtan át lehet építeni.
+- A fejlesztés pénzbe kerül, és utána **a városháza is nagyobb és szebb** lesz.
 - **Bányamenedzser**: $20 000 + havi $2000, magától nyitja az új járatokat.
 - **Beállt értékek**: csak a közeli megye fut részletesen, a többi havi számokkal (termel / fogyaszt / szállít) megy tovább, és úgy marad, ahogy a játékos beállította.
 - **Egy nagy térkép**: kizoomolva vázlat ikonokkal, bezoomolva a mostani nézet köddel.

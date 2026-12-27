@@ -51,20 +51,20 @@ A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az 
 
 📏 5000 lakos fölött a kereslet szándékosan laposabb (`BIG`), mert a kinti utak nem bírnák. A más megyéből jövő áru pont ezt a hiányzó igényt pótolhatja.
 
-❓ A lépcsők nagyok (3500 → 5500 egyszerre kb. 16 házszint). Lehet, hogy kisebb, 500–1000 fős köztes fejlesztések kellenek.
+❓ A lépcsők nagyok (3500 → 5500 egyszerre kb. 16 házszint). Lehet, hogy kisebb, 500–1000 fős köztes fejlesztések kellenek. (A felhasználó még alszik rá egyet.)
 
 ### Feltételek
 
 ✅ A feltételeknek **tartósan** kell teljesülniük, nem egy pillanatra. 💡 Ez egy teljes hónap (30 nap):
 
-1. ✅ **Forgalom:** az emberek legalább 80%-a odaér, ahova menne.
-2. ✅ **Beszállítás:** elég áru és deszka jön. ❓ Hány százalék az elég? 📏 Most a növekedéshez a kereslet 25%-a kell, ez a gombhoz kevés. 💡 Kezdetnek 50%, a végén 80%.
+1. ✅ **Forgalom:** az emberek legalább 80%-a odaér, ahova menne. **Fix határ**, minden lépcsőn ugyanannyi; később a játék nehézsége emelheti vagy csökkentheti.
+2. ✅ **Beszállítás:** lépcsőnként egy konkrét, kiírt igény, amit **stabilan** el kell érni, pl. „60 áru / hó” (nem százalék). 📏 Most a növekedéshez a kereslet 25%-a elég, ez a gombhoz kevés. ❓ A pontos számok lépcsőnként, bottal kimérve.
 3. 💡 **Áram:** legalább 80% (📏 ez a mostani határ is).
 4. 💡 **Más megye áruja:** csak a magasabb lépcsőkön, és csak ha már van második megye.
 
 💡 **Hogyan számol:** minden feltételnek saját sávja van. Amíg mind teljesül, gyűlnek a napok (0–30). Ha valamelyik kiesik, a számláló lassan visszacsúszik, nem nullázódik, hogy egy rossz nap ne vigyen el egy hónapot.
 
-📏 **Reális-e a 80%?** Az automata városépítő 10 000 lakosnál 8 városon átlag 82%-ot ért el (63–94%), csak utakkal 29–41%-ot. Vagyis a vége kemény, és tömegközlekedés kell hozzá, az eleje könnyű. ❓ Ha túl kemény, a lépcsőnként emelkedő határ is jó (70 → 80%).
+📏 **Reális-e a 80%?** Az automata városépítő 10 000 lakosnál 8 városon átlag 82%-ot ért el (63–94%), csak utakkal 29–41%-ot. Vagyis a vége kemény, és tömegközlekedés kell hozzá, az eleje könnyű. A lépcsőnként emelkedő határt (70 → 80%) a felhasználó elvetette: fix legyen.
 
 ### A gomb
 
@@ -73,7 +73,11 @@ A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az 
 - Szürke, amíg nem megy, és mellette áll, melyik feltétel hiányzik és mennyi.
 - Kattintásra ablak: mennyi új ember jön, mi nyílik meg, és **előtte → utána** táblázat az igényekről (áru, deszka, áram).
 - Két gomb: „Mehet” és „Még várok”.
-- ❓ Kerüljön-e pénzbe? 💡 Igen: a késői nagy vagyonnak kell cél (📏 a felhasználónál 990 000 $ gyűlt össze 6600 lakosnál).
+- ✅ **Pénzbe kerül**, mindenképpen. A késői nagy vagyonnak kell cél (❓ az árak lépcsőnként; 📏 a felhasználónál 990 000 $ gyűlt össze 6600 lakosnál).
+
+### A városháza is nő
+
+✅ A felhasználó ötlete: minden fejlesztés után **nagyobb és szebb lesz a városháza**, hogy látványos legyen, meddig jutott a város. 💡 Lépcsőnként új modell (kis községháza → … → díszes, tornyos palota), az ünnep alatt épül fel; a nagy térképen is ez jelezheti a város szintjét. 📏 A városháza most egyféle, a város belsejének közepén áll (`HALL`), körülötte utcákkal: a nagyobb modellnek a meglévő telkén kell elférnie, vagy előre helyet kell neki hagyni.
 
 ### Régi mentés és az első fejezetek
 
@@ -92,7 +96,8 @@ A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az 
 - Nincs várakozó, nem forrósodik és nem zár be semmi, a 80%-os mérés áll.
 - **Meddig tart:** a játékos indítja újra („Kezdődjön az élet!”), de legkésőbb 60 nap után magától. (📏 1 nap = 1 másodperc alapsebességen. Szünet alatt is lehet építeni, úgyhogy ez nem sürget.)
 - Visszaállás fokozatosan, kb. 10 nap alatt, hogy ne egyszerre induljon minden autó.
-- **Kint a szállítás megy tovább**, az áru gyűlik. ❓ Az ünnep alatt fogyaszt-e a város?
+- ✅ **A városban minden teljesen megáll, mintha megfagyott volna az élet:** nincs fogyasztás, nincs forgalom, nincs igény.
+- ❓ Kint, a nagy térképen is megálljon minden (kamionok, termelés, költségek), vagy csak a város? 💡 Ha csak a város áll meg, az áru közben gyűlhet, de a fenntartás is megy.
 - **Látvány:** zászlófüzérek, lampionok, emberek a téren, este tűzijáték, saját kis zene.
 - **Csalás ellen:** ünnep csak fejlesztéskor van, külön nem kérhető.
 
@@ -280,11 +285,11 @@ A 2. és 3. lépés között érdemes megállni és dönteni.
 
 **Az 1. lépés előtt kell eldönteni:**
 
-1. Elég az öt nagy lépcső, vagy legyenek kisebb, 500–1000 fős fejlesztések is?
-2. Kerüljön-e pénzbe a város fejlesztése?
-3. Mennyi beszállítás kell a gombhoz? (javaslat: 50%-ról 80%-ra nő)
-4. A 80%-os odaérés már az elején is 80% legyen, vagy lassan emelkedjen?
-5. Az ünnep alatt fogyasszon-e a város?
+1. ❓ Elég az öt nagy lépcső, vagy legyenek kisebb, 500–1000 fős fejlesztések is? (A felhasználó gondolkodik rajta.)
+2. ✅ Pénzbe kerül a fejlesztés: igen, mindenképpen.
+3. ✅ Beszállítás: konkrét igény lépcsőnként, stabilan (pl. 60 áru / hó).
+4. ✅ Odaérés: fix 80%; később a nehézség állíthatja.
+5. ✅ Ünnep: a városban minden megáll, mintha megfagyott volna az élet. ❓ Kint is?
 
 **A 3. lépés előtt:**
 

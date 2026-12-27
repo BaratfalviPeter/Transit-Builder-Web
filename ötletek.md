@@ -26,23 +26,17 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - Javaslat, még nem döntött: mentés letöltése fájlba.
 
-## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; megbeszélés alatt, még NINCS jóváhagyva)
+## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; terv, még nincs elkezdve)
 
-A felhasználó ötlete:
-- A mostani térkép egy nagy ország egyik **megyéje**. Minden megye megél magában, de van egy különlegessége, amit a többi nem termel.
-- A fejlettebb városoknak már a többi megye áruja is kell: hosszú távú, nagy mennyiségű szállítás, **vonattal** (később hajó, repülő).
-- Hogy 10 megyénél ne kelljen ugrálni: **a város csak gombnyomásra nő**, ha megvannak a feltételek (elég beszállított anyag, a forgalom pl. 80%-a odaér). Utána át kell rendezni az utakat és az ellátást, de ha beállt, úgy marad.
-- **Bányamenedzser**: magától nyitja az új járatokat (pl. egyszer $20 000 + havi $2000).
-- A megyék **teljesen újak**: új épületek, új belsők, új áruk, nem a mostaniak újrahasználva. Akár 10-nél több is, egyenként, bármikor bővíthető (moduláris).
-- **Egy nagy térkép**: kizoomolva egyszerű térképkép ikonokkal, feliratokkal, a terep, épületek, utak vázlatával; bezoomolva a mostani méret, és a megyék között is lehet jobbra-balra menni. A látótávolságot köd takarja, mindig csak az aktuális pár megye töltődik be.
-- A feltételnek **tartósan** kell teljesülnie, nem egy pillanatra.
-- Fejlesztés után **ünnep / szünet**: az emberek pihennek, senki nem megy sehova, így könnyebb átépíteni az utakat.
+**A részletes terv külön dokumentumban van: [`docs/tervek/megyek.md`](docs/tervek/megyek.md).** Röviden:
 
-Javaslat hozzá (Claude, még nem döntött):
-- A köd a rajzolást oldja meg, a számolást nem: csak a közeli megye fusson részletesen, a beállt megyék havi számokkal (termel / fogyaszt / szállít): így a gép is bírja, és nem romlik el semmi, amíg nem nézed.
-- Előbb egyetlen második megye próbának; ott dől el a közös alap (egy megye = egy önálló csomag), utána jöhet a többi egyenként.
-- A város lépcsői a meglévő nyitásokhoz igazodhatnak: 2000 → 3500 (busz) → 5500 (villamos) → 8000 (metró) → 10 000 lakos.
-- Sorrend: 1) város gombnyomásra + bányamenedzser a mostani térképen, 2) külső tesztelők, 3) második megye és a vasút köztük, 4) a többi.
+- A mostani térkép egy nagy ország egyik **megyéje**. Minden megye teljesen új épületeket, belsőket, árukat hoz; egyenként, bármikor bővíthető.
+- A fejlett városoknak már más megyék áruja is kell, ezt **vonat** hozza (később hajó, repülő).
+- **A város csak gombnyomásra nő**, ha egy hónapja megvannak a feltételek (80% odaér, van elég áru, deszka, áram). Utána **ünnep**: üresek az utcák, nyugodtan át lehet építeni.
+- **Bányamenedzser**: $20 000 + havi $2000, magától nyitja az új járatokat.
+- **Beállt értékek**: csak a közeli megye fut részletesen, a többi havi számokkal (termel / fogyaszt / szállít) megy tovább, és úgy marad, ahogy a játékos beállította.
+- **Egy nagy térkép**: kizoomolva vázlat ikonokkal, bezoomolva a mostani nézet köddel.
+- Sorrend: 1) gombnyomásos város, ünnep, bányamenedzser a mostani térképen, 2) külső tesztelők, 3) második megye és a vasút köztük, 4) a többi.
 
 ## Fuvar határidővel (a felhasználó: „nagyon jó ötlet, visszatérünk rá, ez még kelleni fog”; még nincs elkezdve)
 

@@ -1,0 +1,301 @@
+# A nagy cél: megyék (részletes terv)
+
+Állapot: **terv, kód még nincs hozzá** (2026-12-27). A nagy ötlet a felhasználóé, a részleteket közösen beszéltük meg.
+
+Jelölések, hogy később is látszódjon, mi honnan jön:
+
+- ✅ **eldöntve**: a felhasználó kérte, vagy jóváhagyta
+- 💡 **javaslat**: Claude javaslata, a részletei még változhatnak
+- ❓ **nyitott**: még dönteni kell róla (összegyűjtve a 11. pontban)
+- 📏 **tény**: a mostani játékból mért vagy kiolvasott szám
+
+## 1. A lényeg
+
+✅ A mostani térkép egy nagy ország egyetlen **megyéje**. Minden megye megél magában, de mindegyik tud valamit, amit a többi nem. A fejlettebb városoknak már más megyék áruja is kell, ezért kialakul a nagy távolságú, nagy mennyiségű szállítás: először **vonattal**, később akár hajóval, repülővel.
+
+A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az üzenetek után (új ház épült, nem jutnak oda az autók, elfogyott a szén). Erre négy eszköz van:
+
+| Eszköz | Mit old meg | Pont |
+|---|---|---|
+| A város csak gombnyomásra nő | magától semmi nem romlik el | 3 |
+| Ünnep a fejlesztés után | van idő nyugodtan átépíteni | 4 |
+| Bányamenedzser | a bánya nem kér állandó figyelmet | 5 |
+| Beállt értékek | a távoli megye számokkal megy tovább | 6 |
+
+**A játékos egy köre:** feltételek teljesítése → „Város fejlesztése” → ünnep, átépítés → újraindul az élet → ellátás igazítása → beáll → mehet a következő szint, vagy egy másik megye.
+
+## 2. Alapelvek
+
+- ✅ **Ha beállt, úgy marad.** Amit a játékos egyszer rendbe tett, azt nem kell őriznie.
+- ✅ **A növekedés a játékos döntése.** Az igény csak akkor nő, ha ő kérte.
+- ✅ **Minden megye teljesen új tartalom:** új épületek, új belsők, új áruk és szabályok, nem a mostaniak újra.
+- ✅ **Moduláris:** új megye egyenként, bármikor hozzáadható. Tíz megye nem sok, több is lehet.
+- 💡 **Előre látható:** a gomb előtt a játékos látja, mennyivel lesz több az igény.
+- 💡 **Áru soha nem tűnik el és nem keletkezik** attól, hogy a játékos másik megyét néz.
+
+## 3. A város gombnyomásra nő
+
+### Lépcsők
+
+✅ Az elv. 💡 A lépcsők a meglévő nyitásokhoz igazodnak:
+
+| Lakos | Mit nyit | Áru / hó | Deszka / hó | Benzin / hó | Áram |
+|---|---|---|---|---|---|
+| 2000 | a város belseje | 140 | 70 | 105 | 1000 MW |
+| 3500 | busz | 215 | 108 | 161 | 1750 MW |
+| 5500 | villamos | 295 | 148 | 221 | 2610 MW |
+| 8000 | metró | 320 | 160 | 240 | 3180 MW |
+| 10 000 | a megye célja | 340 | 170 | 255 | 3630 MW |
+
+📏 A táblázat a **mostani szabályokkal** számolt teljes havi kereslet, kerekítve. Télen az áramigény legfeljebb 1,3-szeres. Más megye áruja még nincs benne.
+
+📏 5000 lakos fölött a kereslet szándékosan laposabb (`BIG`), mert a kinti utak nem bírnák. A más megyéből jövő áru pont ezt a hiányzó igényt pótolhatja.
+
+❓ A lépcsők nagyok (3500 → 5500 egyszerre kb. 16 házszint). Lehet, hogy kisebb, 500–1000 fős köztes fejlesztések kellenek.
+
+### Feltételek
+
+✅ A feltételeknek **tartósan** kell teljesülniük, nem egy pillanatra. 💡 Ez egy teljes hónap (30 nap):
+
+1. ✅ **Forgalom:** az emberek legalább 80%-a odaér, ahova menne.
+2. ✅ **Beszállítás:** elég áru és deszka jön. ❓ Hány százalék az elég? 📏 Most a növekedéshez a kereslet 25%-a kell, ez a gombhoz kevés. 💡 Kezdetnek 50%, a végén 80%.
+3. 💡 **Áram:** legalább 80% (📏 ez a mostani határ is).
+4. 💡 **Más megye áruja:** csak a magasabb lépcsőkön, és csak ha már van második megye.
+
+💡 **Hogyan számol:** minden feltételnek saját sávja van. Amíg mind teljesül, gyűlnek a napok (0–30). Ha valamelyik kiesik, a számláló lassan visszacsúszik, nem nullázódik, hogy egy rossz nap ne vigyen el egy hónapot.
+
+📏 **Reális-e a 80%?** Az automata városépítő 10 000 lakosnál 8 városon átlag 82%-ot ért el (63–94%), csak utakkal 29–41%-ot. Vagyis a vége kemény, és tömegközlekedés kell hozzá, az eleje könnyű. ❓ Ha túl kemény, a lépcsőnként emelkedő határ is jó (70 → 80%).
+
+### A gomb
+
+💡 A városkártyán és a város belsejében: **„Város fejlesztése”**.
+
+- Szürke, amíg nem megy, és mellette áll, melyik feltétel hiányzik és mennyi.
+- Kattintásra ablak: mennyi új ember jön, mi nyílik meg, és **előtte → utána** táblázat az igényekről (áru, deszka, áram).
+- Két gomb: „Mehet” és „Még várok”.
+- ❓ Kerüljön-e pénzbe? 💡 Igen: a késői nagy vagyonnak kell cél (📏 a felhasználónál 990 000 $ gyűlt össze 6600 lakosnál).
+
+### Régi mentés és az első fejezetek
+
+- 💡 A betöltött város megtartja a lakosait, és a következő lépcső a célja (6600 lakos → 8000).
+- 💡 2000 lakosig a város magától nő, mint most, hogy az első fél óra ne változzon. A gomb a város belsejével együtt jelenik meg.
+- 📏 Hasonló már van: a fejezetek alatt a város egy határnál megvár (`CityDevelopment.setLimit`, „waiting”). Erre lehet építeni.
+
+## 4. Ünnep a fejlesztés után
+
+✅ A fejlesztés után ünnep van: az emberek pihennek, senki nem megy sehova, így könnyebb építkezni.
+
+💡 Részletek:
+
+- Megjelennek az új házak és helyek, bekötetlenül.
+- Az utcákról hazamennek az autók, üres utakon lehet bontani, átkötni.
+- Nincs várakozó, nem forrósodik és nem zár be semmi, a 80%-os mérés áll.
+- **Meddig tart:** a játékos indítja újra („Kezdődjön az élet!”), de legkésőbb 60 nap után magától. (📏 1 nap = 1 másodperc alapsebességen. Szünet alatt is lehet építeni, úgyhogy ez nem sürget.)
+- Visszaállás fokozatosan, kb. 10 nap alatt, hogy ne egyszerre induljon minden autó.
+- **Kint a szállítás megy tovább**, az áru gyűlik. ❓ Az ünnep alatt fogyaszt-e a város?
+- **Látvány:** zászlófüzérek, lampionok, emberek a téren, este tűzijáték, saját kis zene.
+- **Csalás ellen:** ünnep csak fejlesztéskor van, külön nem kérhető.
+
+## 5. Bányamenedzser
+
+✅ A szén nem automatikus, mindig új járat kell. A menedzser ezt átveszi, kb. **$20 000 egyszer + $2000 havonta**.
+
+💡 **Mit csinál magától:**
+
+- Figyeli, meddig elég a szén a tényleges elszállítással, és időben nyitja a következő járatot.
+- Áthelyezi az embereket és a gépeket a kifogyott telepről.
+- Szivattyút és szellőzést tesz, ahol kell, felhozza a mélyben hagyott gépet, intézi a vízbetörést.
+
+💡 **Mit nem csinál:**
+
+- Nem bővít magától nagyobb termelésre: a beállított havi mennyiséget tartja.
+- Nem ad ingyen semmit: a járatot és a gépet a játékos pénzéből veszi, a beállított **havi keretig**.
+- Ha elfogy a keret vagy a pénz, megáll és szól, de nem visz mínuszba.
+
+💡 **Beállítások:** havi cél (szén / hó), havi keret ($), be / ki. Bármikor elbocsátható, a felvételi díj nem jár vissza.
+
+💡 **Mikor nyílik:** ha a játékos már maga nyitott néhány járatot. Előbb tanulja meg, aztán legyen kényelmes.
+
+📏 **A kódban:** a szabályok megvannak (`src/sim/mine.ts`: `planDig`, `dig`, `add`, `addPump`, `repair`, `hauled`). A menedzser ezeket hívja, ugyanazokon az árakon. A kész berendezés (`settle`) erre NEM való, az csak a régi mentéseké és a teszteké.
+
+❓ Később más épületnek is lehet menedzsere. 📏 A gyár, az erőmű és a finomító beállás után magától megy, a fatelepnél a parcella „automata” módja segít, ezért most csak a bányának kell.
+
+## 6. Beállt értékek (a távoli megyék)
+
+✅ **Csak az a megye fut részletesen, amelyikben a játékos van.** A többi, beállt megye havi számokkal megy tovább. Erre azért van szükség, mert a köd csak a rajzoláson segít: sok megye összes kamionját, autóját, vonatát kiszámolni a gépnek akkor is sok lenne, ha nem látszanak.
+
+### Mikor számít beálltnak
+
+💡 Ha legalább 3 teljes hónapja:
+
+- nem épült és nem bontottak benne semmi lényegeset,
+- a termelés, a fogyasztás és a kiszállítás havonta legfeljebb kb. 10%-ot ingadozik,
+- nincs ünnep, és nincs olyan jelzés, ami leállást okoz (nincs út, áll a gyár, dugó).
+
+A megye kártyáján jelvény mutatja: **„✔ Beállt”**, vagy azt, hogy mi hiányzik még hozzá.
+
+### Mit jegyez fel
+
+💡 A megye **havi lapja**, az utolsó 3 hónap átlagából, hogy egy kiugró hónappal ne lehessen csalni:
+
+| Adat | Példa |
+|---|---|
+| Termelés árunként | 180 deszka, 210 áru |
+| Saját fogyasztás árunként | 148 deszka, 190 áru |
+| Kiviteli többlet | 32 deszka, 20 áru |
+| Kívülről kért áru | 40 acél |
+| Bevétel és költség | +$14 200 / −$9 800 |
+| Lakosság, odaérés, áram | 5500 fő, 86%, 100% |
+| Készletek a megállókban, raktárban | 120 deszka |
+| Ami fogy (szén a bányában) | 14 hónapra elég |
+
+### Mi történik, amíg a játékos máshol van
+
+💡 Havonta egyszer, minden távoli megyére:
+
+1. Hozzáadja a termelést, levonja a fogyasztást.
+2. A kiviteli többlet a **határállomás raktárába** kerül, amíg van hely. Ha tele van, a megye nem termel többet kivitelre.
+3. A kívülről kért árut a határállomás készletéből veszi.
+4. Könyveli a pénzt, adóval, bérekkel, fenntartással együtt.
+5. Csökkenti, ami fogy. A menedzseres bánya költ és marad; menedzser nélkül visszaszámol, és **3 hónappal előtte szól**.
+
+### Mi történik, ha gond van
+
+- 💡 Kevés kívülről jövő áru: a város **nem zsugorodik és nem dugul be**, csak kevesebbet fizet, és nem fejleszthető.
+- 💡 Elfogy a szén: áramhiány, kevesebb termelés, egyetlen jelzéssel.
+- 💡 A távoli megyék üzenetei egy helyre kerülnek, megyénként **egy** összefoglaló sorral.
+
+### Ha a megye nincs beállva, amikor a játékos elmegy
+
+❓ Két lehetőség. 💡 Az első a javaslat:
+
+1. Az utolsó 3 hónap **tényleges** átlagával megy tovább, sárga „nincs beállva” jelzéssel. Egyszerű és igazságos: a rossz megye rosszul termel, de nem romlik tovább.
+2. Megáll, amíg vissza nem mennek. Biztonságos, de furcsa, és mindenkit várakozásra kényszerít.
+
+### Visszatérés
+
+💡 A megye a mentett állapotából indul (utak, épületek, járatok), a készletek és a bánya a havi lap szerint frissülnek. A járművek a megállókból indulnak, 📏 ahogy betöltéskor most is.
+
+### Amit teszttel kell bizonyítani
+
+- Ugyanaz a megye 6 hónapig részletesen és 6 hónapig havi lappal: a pénz és az áru legfeljebb kb. 5%-ban tér el.
+- Oda-vissza váltogatással nem lehet árut vagy pénzt nyerni.
+- Mentés és betöltés után a havi lapok azonosak.
+
+## 7. A nagy térkép
+
+✅ Egyetlen nagy térkép, két nézettel:
+
+- **Kizoomolva:** egyszerű térképkép, ikonokkal és feliratokkal. Látszik nagyjából a terep, az épületek, az utak.
+- **Bezoomolva:** a mostani méret és részletesség. Lehet jobbra-balra menni, a megyék között is.
+
+✅ A látótávolságot egy kis **köd** takarja, és mindig csak az aktuális pár megye töltődik be.
+
+💡 Részletek:
+
+- **Szomszéd megye bezoomolva:** a határhoz közel a terep, az utak és az épületek látszanak, de csak képként. Amikor a játékos átlép, az a megye indul el részletesen, a régi átvált havi lapra.
+- **Ne kapcsolgasson a határon:** csak akkor vált, ha a kamera jól bent van az új megyében.
+- **A térképkép** megyénként egy kép, és csak akkor készül újra, ha ott építettek.
+- **Megyekártya kizoomolva:** név, különlegesség, lakosság, „beállt” jelvény, mit ad és mit kér.
+- **Kereskedelmi vonalak** a megyék között, vastagság = havi mennyiség, piros = nem elég.
+- **Zárolt megye** szürke, ráírva, mi nyitja meg.
+- **Teljesítmény:** egy megyében se legyen lassabb a játék, mint ma. A váltás legyen észrevétlen vagy nagyon rövid.
+
+❓ A megyék mind ugyanakkorák legyenek (📏 most 121×121 mező)?
+
+## 8. Szállítás a megyék között
+
+✅ Nagy távolságra vonat, később hajó, repülő.
+
+💡 Részletek:
+
+- **Határállomás:** minden megye szélén, ahol a vasút átmegy. Van raktára, ez köti össze a két megye havi lapját.
+- **Miért vonat:** a kamion a megyehatáron nem megy át, így a vasút végre nélkülözhetetlen.
+- **Hosszabb vonatok:** 📏 most legfeljebb 6 kocsi, kocsinként 30 egység. Távolra 10–16 kocsi kellhet.
+- **Út közben:** a látható megyében a vonat igazi vonat. Azon kívül csak menetideje van, és a nagy térképen mozog.
+- **Beállt járat:** ha a járat egyszer jól megy, ő is havi számmal megy tovább (egység / hó).
+- **Szűk keresztmetszet:** a vágányok és a határállomás befogadóképessége, ezt lehet bővíteni.
+- **Később hajó:** csak vízparti megyék között, lassú, nagyon sok fér rá. **Repülő:** kevés, de drága áru gyorsan.
+
+## 9. A megyék tartalma
+
+✅ Minden megye teljesen új épületeket, belsőket, árukat és mechanikákat kap. 💡 Példák, egyik sem végleges:
+
+| Megye | Különlegesség | Új belsők | Ami miatt más |
+|---|---|---|---|
+| A mostani | fa, szén, áru, olaj | (megvan) | az alapok |
+| Síkság | farm, malom, élelmiszer | farm, malom | évszakok, vetés, aratás |
+| Havas hegyek | vasérc, acél | kohó, hengermű | meredek terep, hó, alagutak |
+| Tengerpart | hal, konzerv, kikötő | kikötő, konzervgyár | hajók, árapály |
+| Sivatag | homok, üveg, réz | üveghuta | kevés víz, napenergia |
+
+A síkság jó második megye: a tanyákat és szántóföldeket már a tájfelújításkor is ide tettük félre, és az élelmiszert minden város kérheti.
+
+💡 **Egy megye akkor jó, ha:**
+
+- van legalább egy saját mechanikája, ami máshol nincs,
+- a terep maga is feladat,
+- ad valamit a többinek, és kér is valamit,
+- a legelejétől a beállásig kb. ugyanolyan élmény, mint az első megye fejezetei.
+
+❓ „Az elején minden megye megél magában”: mi az, ami mindenhol van (fa, szén, áram?), és mi az, ami csak egy helyen? 💡 Az alapellátás 5500 lakosig helyben megoldható, fölötte kell a külső áru.
+
+## 10. Megvalósítás
+
+### Sorrend
+
+💡 A felhasználónak bemutatott sorrend:
+
+1. **Gombnyomásra növő város + ünnep + bányamenedzser** a mostani térképen. Megyék nélkül is jobb lesz tőle a játék.
+2. **Külső tesztelők.** Kiderül, tetszik-e a kör: fejlesztés → ünnep → átépítés.
+3. **Alap több megyéhez + a második megye + vasút köztük.** Itt dől el, hogy a havi lap jól működik-e.
+4. **További megyék egyenként**, később hajó és repülő.
+
+A 2. és 3. lépés között érdemes megállni és dönteni.
+
+### Ami a mostani kódban átalakítást kér (a 3. lépésnél)
+
+- 📏 Egyetlen térkép, forgalom, termelés, város és szerződéstábla él a játékban, a gyökérben létrehozva (`src/App.tsx`), a fejezetek és a jelzések pedig egyetlen közös példányok (`guide`, `alertCenter`). Ezekből **megyénként egy** kell, a pénz és a naptár marad közös.
+- 📏 Az ipartípusok (`CellType`) és az áruk (`Item`) rögzített listák, sok helyen kézzel felsorolva. Új megyéhez olyan leírás kell, amit a megye csomagja ad: épületek, áruk, receptek, belsők, generátor, fejezetek.
+- 📏 A mentés a böngésző `localStorage`-ában van, ami böngészőnként pár MB. Egy megye térképe önmagában kb. 0,17 MB, ehhez jön a hálózat. Sok megyéhez **IndexedDB** kell, megyénként külön mentve, és mentésfájl letöltése.
+- 📏 A mentésnek van verziója és átalakító lépése (`SAVE_VERSION`, `MIGRATIONS`): a mostani játék lesz az első megye, a régi mentés nem veszhet el.
+
+### Amire már az 1. lépésnél figyelni kell
+
+- A lépcső, a feltételek és az ünnep a **városhoz** tartozzon, ne az egész játékhoz.
+- A menedzser a **bányához** tartozzon.
+- A havi termelés, fogyasztás és pénz legyen egy helyen lekérdezhető, mert ebből lesz a havi lap.
+
+### Kockázatok
+
+| Kockázat | Mit teszünk ellene |
+|---|---|
+| Nagyon sok munka megyénként | egyenként adjuk ki, mindegyik magában is teljes |
+| A havi lap mást ad, mint a részletes játék | a 6. pont tesztjei, eltérési határral |
+| A gombnyomásos város unalmas lesz | az ünnep, az új nyitások és a közeli cél viszi előre; a tesztelőktől külön megkérdezzük |
+| A menedzser elveszi a bánya élményét | később nyílik, pénzbe kerül, nem bővít magától |
+| A 80% túl kemény vagy túl könnyű | bottal mérjük lépcsőnként, mielőtt rögzítjük |
+
+## 11. Nyitott kérdések
+
+**Az 1. lépés előtt kell eldönteni:**
+
+1. Elég az öt nagy lépcső, vagy legyenek kisebb, 500–1000 fős fejlesztések is?
+2. Kerüljön-e pénzbe a város fejlesztése?
+3. Mennyi beszállítás kell a gombhoz? (javaslat: 50%-ról 80%-ra nő)
+4. A 80%-os odaérés már az elején is 80% legyen, vagy lassan emelkedjen?
+5. Az ünnep alatt fogyasszon-e a város?
+
+**A 3. lépés előtt:**
+
+6. Mi történjen a be nem állt megyével, ha a játékos elmegy? (javaslat: a tényleges átlagával megy tovább)
+7. Melyik legyen a második megye? (javaslat: síkság)
+8. Mi legyen meg minden megyében, és mi csak egyben?
+9. Mi nyissa meg a következő megyét: pénz, lakosság vagy feladat?
+10. Mi a játék végső célja, ha minden megye kész?
+
+## 12. Kapcsolódó ötletek
+
+- **Fuvar határidővel** (`ötletek.md`): a „80% odaér” helyett később „80% **időben** odaér” lehet a feltétel.
+- **Városi nagyberuházások** (`ötletek.md`): kórház, park, stadion, egyetem. Egy-egy magas lépcső feltétele is lehet.
+- **Sokszínű ipar** (`ötletek.md`): a rakománycsoportok és láncok a megyék áruihoz is jók.

@@ -831,6 +831,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- MEGBESZÉLÉS ALATT (2026-12-27, `ötletek.md` „A NAGY CÉL: megyék”): több megye saját különlegességgel, köztük vonat; a város csak gombnyomásra nő, ha a feltételek megvannak; bányamenedzser. NE kezdd el, amíg a felhasználó nem mondja. A határidős fuvar („visszatérünk rá”) is ott van.
 - AZ ELSŐ 30 PERC: KÉSZ (a felhasználó kipróbálja). Utána: pénz hangolása, külső tesztelők.
 - MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része: KÉSZ mind a két fele (a 2. kipróbálásra vár); utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős

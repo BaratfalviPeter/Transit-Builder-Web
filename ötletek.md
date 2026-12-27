@@ -26,7 +26,20 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - Javaslat, még nem döntött: mentés letöltése fájlba.
 
-## Fuvar határidővel (a felhasználó ötlete, egyeztetés alatt)
+## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; megbeszélés alatt, még NINCS jóváhagyva)
+
+A felhasználó ötlete:
+- A mostani térkép egy nagy ország egyik **megyéje**. Minden megye megél magában, de van egy különlegessége, amit a többi nem termel.
+- A fejlettebb városoknak már a többi megye áruja is kell: hosszú távú, nagy mennyiségű szállítás, **vonattal** (később hajó, repülő).
+- Hogy 10 megyénél ne kelljen ugrálni: **a város csak gombnyomásra nő**, ha megvannak a feltételek (elég beszállított anyag, a forgalom pl. 80%-a odaér). Utána át kell rendezni az utakat és az ellátást, de ha beállt, úgy marad.
+- **Bányamenedzser**: magától nyitja az új járatokat (pl. egyszer $20 000 + havi $2000).
+
+Javaslat hozzá (Claude, még nem döntött):
+- Csak a megnyitott megye fusson részletesen, a beállt megyék havi számokkal (termel / fogyaszt / szállít): így a gép is bírja, és nem romlik el semmi, amíg nem nézed.
+- Kevés, de különböző megye (2 próbának, aztán 4–6), hogy ne ugyanazt kelljen tízszer felépíteni.
+- Sorrend: 1) város gombnyomásra + bányamenedzser a mostani térképen, 2) külső tesztelők, 3) második megye és a vasút köztük, 4) a többi.
+
+## Fuvar határidővel (a felhasználó: „nagyon jó ötlet, visszatérünk rá, ez még kelleni fog”; még nincs elkezdve)
 
 - Ha egy helyre menne valaki, a legközelebbi ház szabad autója indul (ez már így van). ÚJ: a játék tudja, mennyi idő alatt kéne odaérnie üres úton, erre jön egy kis ráhagyás; aki ezen túl ér oda, késik.
 - Mérve (6600 lakos): jó úthálózaton az utak 3%-a tart 2× annyi ideig, mint üres úton, rosszon 27–43%: tehát jól megmutatja, hol rossz a város.

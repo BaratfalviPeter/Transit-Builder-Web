@@ -209,6 +209,7 @@ export class ProductionSim {
     this.mines = new Map(Object.entries(s?.mines ?? {}).map(([k, v]) => [k, this.heard(k, MineSim.from(v, lv(k)))]));
     this.mills = new Map(Object.entries(s?.mills ?? {}).map(([k, v]) => [k, this.heard(k, MillSim.from(v, lv(k)))]));
     this.plants = new Map(Object.entries(s?.plants ?? {}).map(([k, v]) => [k, PlantSim.from(v, lv(k))]));
+    for (const [k, p] of this.plants) p.resume(this.power.get(k) ?? 0);
     this.oldPlants = !!s && !s.plants;
     this.refineries = new Map(Object.entries(s?.refineries ?? {}).map(([k, v]) => [Number(k), RefinerySim.from(v)]));
     this.oldRefineries = !!s && !s.refineries;

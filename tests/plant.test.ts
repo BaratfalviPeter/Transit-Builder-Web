@@ -325,6 +325,17 @@ describe('az erőmű a játékban', () => {
     expect(alerts(w)).toContain('plant short');
   });
 
+  it('betöltés után nem nulláról indul: ugyanannyi áramot ad, mint mentéskor', () => {
+    const w = world();
+    w.prod.deliver(w.id, 'ore', 200);
+    w.prod.plant([20, 20]).settle(400);
+    days(w, 40, 300);
+    const save = JSON.parse(JSON.stringify(w.prod.exportState())), prod = new ProductionSim();
+    prod.importState(save);
+    days({ ...w, prod }, 1, 300);
+    expect(prod.powerSupply()).toBeCloseTo(w.prod.powerSupply(), 0);
+  });
+
   it('a megvett égőkkel a kazán többet bír, és ez megmarad a mentésben', () => {
     const p = new PlantSim();
     p.settle(2300);

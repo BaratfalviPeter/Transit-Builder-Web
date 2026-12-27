@@ -976,6 +976,7 @@ export class TerrainStore {
     }
 
     this.commit({ cells, heights }, typeChanged);
+    this.emit();
     return true;
   }
 

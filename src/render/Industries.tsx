@@ -28,7 +28,7 @@ import { GoodsFactoryModel } from './GoodsFactoryModel';
 import { StaticBatch } from './StaticBatch';
 import { useDev } from '../dev/modelEditorStore';
 import { OilRigModel } from './OilRigModel';
-import { WATER_LEVEL } from './TerrainSurface';
+import { WATER_LEVEL } from './land/survey';
 
 export interface IndustriesProps {
   map: TerrainMap;

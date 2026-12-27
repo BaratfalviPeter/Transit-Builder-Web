@@ -11,7 +11,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CellType, pipeCellOk, pipeCost, pipePath, type TerrainMap } from '../sim';
 import { groundAtGrid } from './railGeometry';
-import { WATER_LEVEL } from './TerrainSurface';
+import { WATER_LEVEL } from './land/survey';
 import { patchCloudShadows } from './cloudShadows';
 import './stations.css';
 

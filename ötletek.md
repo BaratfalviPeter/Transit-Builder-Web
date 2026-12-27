@@ -11,6 +11,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 | olajlánc a finomítóig | új árulánc (élelmiszer) | sokszínű ipar, épületek anyagból |
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
 | a gyár, a bánya, a fatelep, az erőmű, a finomító és a város belseje (busz, villamos, metró is) | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
+| a nagy térkép új tája: hegyek, vizek, ligetek, virágos rétek | | |
 
 ## MVP (2026-12-27, a felhasználóval megbeszélve)
 
@@ -189,6 +190,7 @@ Kb. 12–20 áru a felső határ.
 
 **Alapanyagok (lelőhelyek a térképen):**
 - Szén (bánya) · Vasérc (érc bánya) · Homok / kavics (bánya a folyónál) · Mészkő (kőfejtő, hegyen)
+- A nagy térkép látványtervében volt tanya, szántóföld, szélmalom, siló és tehén: a tájba nem kerültek be, ehhez a lánchoz lesznek a modellek.
 - Rönk (erdő → fatelep) · Gabona (farm) · Állat / tej (farm) · Gyapot? (farm)
 - Olaj (olajfúró, tó / tenger)
 

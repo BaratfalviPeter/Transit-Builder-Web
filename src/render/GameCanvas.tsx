@@ -19,13 +19,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_CONFIG } from './config';
 import { CameraRig } from './CameraRig';
 import { SoundDriver } from '../audio/SoundDriver';
-import { GridFloor } from './GridFloor';
-import { MapGrid } from './MapGrid';
 import { Clouds } from './CloudLayer';
 import { Birds } from './Birds';
 import { Life } from './Life';
-import { Plinth } from './Plinth';
-import { TerrainSurface } from './TerrainSurface';
+import { LandSurface } from './land/LandSurface';
+import { SkyPicture } from './skyPicture';
 import { Roads } from './Roads';
 import { Rails } from './Rails';
 import { Industries } from './Industries';
@@ -137,7 +135,6 @@ function sameCells(
   );
 }
 
-const MapGridM = memo(MapGrid, sameCells);
 const IndustriesM = memo(Industries, sameCells);
 // Stations also redraw when a stop changes without its cells (a refinery's new column).
 const StationsM = memo(Stations, (a, b) => sameCells(a, b) && a.map.stations === b.map.stations);
@@ -170,6 +167,17 @@ function Lights() {
   useEffect(() => {
     gl.toneMappingExposure = v.exposure;
   }, [gl, v.exposure]);
+
+  // The sky is a tall thin picture behind everything; the distance fades into its middle colour.
+  const picture = useMemo(() => new SkyPicture(), []);
+  useEffect(() => {
+    scene.background = picture.texture;
+    scene.fog = new THREE.Fog('#ffffff', 130, 520);
+    return () => {
+      scene.background = scene.fog = null;
+      picture.texture.dispose();
+    };
+  }, [scene, picture]);
 
   const amb = useRef<THREE.AmbientLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
@@ -226,8 +234,8 @@ function Lights() {
       hemi.current.groundColor.copy(sk.hemiGround);
       hemi.current.intensity = sk.hemiIntensity;
     }
-    if (!(scene.background instanceof THREE.Color)) scene.background = new THREE.Color();
-    (scene.background as THREE.Color).copy(sk.background);
+    picture.paint(sk);
+    if (scene.fog) scene.fog.color.copy(sk.background);
     applyNight(sk.night);
   });
 
@@ -978,19 +986,14 @@ function Scene() {
           ground bounce, and one strong shadow-casting sun. */}
       <Lights />
 
-      {/* ONE unified heightmap terrain mesh (grass + hills + ramps + water +
-          city). Carries the build handlers, so every click hits the real
-          surface under the cursor — exact picking on flat ground and slopes. */}
-      <TerrainSurface map={map} cellSize={cellSize} handlers={buildHandlers} />
-      {/* Layered earth/rock base under the board (diorama look). */}
-      <Plinth map={map} cellSize={cellSize} />
+      {/* The land: ground, water, plants, the board's cut side. Carries the
+          build handlers, so every click hits the surface under the cursor. */}
+      <LandSurface map={map} handlers={buildHandlers} building={activeTool !== 'select' && !networkView} />
       {/* Sailboats on the lakes. */}
       <LifeM map={map} cellSize={cellSize} />
       {/* Overlays below are memoized on cellsVersion, so a pure terraform
-          (height) edit doesn't rebuild their geometry — only the terrain
-          surface patches itself. They refresh when a cell TYPE changes. */}
-      {/* Instanced low-poly pine trees (forests + scattered) and rocks. */}
-      <MapGridM map={map} cellSize={cellSize} />
+          (height) edit doesn't rebuild their geometry — only the land
+          does. They refresh when a cell TYPE changes. */}
       {/* Drifting low-poly clouds (cast soft shadows on the map). */}
       <Clouds extent={(map.size / 2) * cellSize + 14} seed={map.seed} />
       {/* Little flocks circling over the forests. */}
@@ -1107,9 +1110,6 @@ function Scene() {
           start={pathSnap.startNode}
         />
       )}
-
-      {/* Visual reference grid lines (picking is on the terrain surface). */}
-      <GridFloor map={map} cellSize={cellSize} gridHalfExtent={map.size / 2} />
     </>
   );
 }

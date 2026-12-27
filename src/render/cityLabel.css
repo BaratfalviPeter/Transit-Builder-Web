@@ -53,6 +53,7 @@
   font-variant-numeric: tabular-nums;
 }
 .citycard__last {
+  white-space: normal;
   grid-column: 2 / 4;
   font-size: 16px;
   font-weight: 500;

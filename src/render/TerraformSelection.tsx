@@ -16,6 +16,7 @@ import {
   type TerrainMap,
   type TerraformSnapshot,
 } from '../sim';
+import { landOf } from './land/survey';
 import { CELL_STYLE } from './terrainStyle';
 
 export interface TerraformSelectionProps {
@@ -25,6 +26,11 @@ export interface TerraformSelectionProps {
 }
 
 const FLAT_TOP = CELL_STYLE[CellType.Empty].scaleY;
+// Shared by every marker.
+const TILE_GEO = new THREE.PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2);
+const EDGE_GEO = new THREE.EdgesGeometry(TILE_GEO);
+const FILL = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+const LINE = new THREE.LineBasicMaterial();
 const SELECT_COLOR = '#e23c2f'; // red while selecting
 const BUILD_COLOR = '#f2c438'; // yellow while under construction
 
@@ -36,45 +42,26 @@ export function TerraformSelection({
   const half = (map.size - 1) / 2;
   const color = plan.phase === 'building' ? BUILD_COLOR : SELECT_COLOR;
 
-  // Marker geometry (a flat ring-like tile) is shared; positions per cell.
   const markers = useMemo(() => {
+    const land = landOf(map);
     return plan.cells.map(({ x, z }) => {
-      const top = (FLAT_TOP + cornerHeightAt(map, x, z)) * cellSize;
-      return {
-        key: `${x},${z}`,
-        pos: [(x - half) * cellSize, top + 0.06 * cellSize, (z - half) * cellSize] as [
-          number,
-          number,
-          number,
-        ],
-      };
+      // On the drawn land's highest point in the cell (hills are uneven).
+      let top = FLAT_TOP + cornerHeightAt(map, x, z);
+      for (const u of [-0.4, 0, 0.4]) for (const v of [-0.4, 0, 0.4]) top = Math.max(top, land.top(x - half + u, z - half + v));
+      return { key: `${x},${z}`, pos: [(x - half) * cellSize, (top + 0.06) * cellSize, (z - half) * cellSize] as [number, number, number] };
     });
   }, [plan.cells, map, cellSize, half]);
 
   if (markers.length === 0) return null;
-
+  FILL.color.set(color);
+  FILL.opacity = plan.phase === 'building' ? 0.35 : 0.25;
+  LINE.color.set(color);
   return (
     <group>
       {markers.map(({ key, pos }) => (
-        <group key={key} position={pos}>
-          {/* translucent fill */}
-          <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[cellSize * 0.92, cellSize * 0.92]} />
-            <meshBasicMaterial
-              color={color}
-              transparent
-              opacity={plan.phase === 'building' ? 0.35 : 0.25}
-              depthWrite={false}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-          {/* bright outline */}
-          <lineSegments rotation={[-Math.PI / 2, 0, 0]}>
-            <edgesGeometry
-              args={[new THREE.PlaneGeometry(cellSize * 0.92, cellSize * 0.92)]}
-            />
-            <lineBasicMaterial color={color} />
-          </lineSegments>
+        <group key={key} position={pos} scale={cellSize}>
+          <mesh geometry={TILE_GEO} material={FILL} />
+          <lineSegments geometry={EDGE_GEO} material={LINE} />
         </group>
       ))}
     </group>

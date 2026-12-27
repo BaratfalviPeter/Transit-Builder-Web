@@ -24,6 +24,7 @@ import {
   type PlanStep,
   type TerrainMap,
 } from '../sim';
+import { landOf } from './land/survey';
 import { groundAtGrid, sampleTrack, sweepBar, toGeometry } from './railGeometry';
 import { buildHighwayHologram, buildRoadHologram } from './roadMesh';
 
@@ -72,6 +73,20 @@ function useHolo(red: boolean) {
     mats.glow.opacity = 0.7 + 0.25 * k;
   });
   return mats;
+}
+
+/**
+ * The drawn land may stand above the simulation's ground (craggy hills): lifts
+ * a plan's points by the difference, so it never disappears into a hillside.
+ */
+function overLand(map: TerrainMap, g: THREE.BufferGeometry | null): THREE.BufferGeometry | null {
+  if (!g) return g;
+  const land = landOf(map), half = (map.size - 1) / 2, p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), over = land.top(x, z) - groundAtGrid(map, x + half, z + half);
+    if (over > 0) p.setY(i, p.getY(i) + over);
+  }
+  return g;
 }
 
 const BEACON_GEO = new THREE.CylinderGeometry(0.16, 0.16, 1.4, 10);
@@ -180,7 +195,7 @@ function RailHologram(props: PathPreviewProps) {
       sweepBar(bed, world, ys, 0.34 * cellSize, 0.34 * cellSize, 0.04 * cellSize, 0.16 * cellSize);
       sweepBar(line, world, ys, 0.05 * cellSize, 0.05 * cellSize, 0.165 * cellSize, 0.18 * cellSize);
     }
-    return { bed: toGeometry(bed), line: toGeometry(line) };
+    return { bed: overLand(map, toGeometry(bed)), line: overLand(map, toGeometry(line)) };
   }, [railPts, map, cellSize, half]);
   useLayoutEffect(() => () => {
     geo.bed?.dispose();
@@ -206,10 +221,11 @@ function RailHologram(props: PathPreviewProps) {
 function RoadHologram({ path, red, map, cellSize, spans, highway }: PathPreviewProps) {
   const mats = useHolo(red);
   const geo = useMemo(() => {
-    if (highway) return buildHighwayHologram(map, cellSize, highway);
+    const lifted = (g: { top: THREE.BufferGeometry | null; line: THREE.BufferGeometry | null }) => ({ top: overLand(map, g.top), line: overLand(map, g.line) });
+    if (highway) return lifted(buildHighwayHologram(map, cellSize, highway));
     const level = new Map<number, number>();
     for (const s of spans ?? []) for (const [x, z] of interiorOf(s)) level.set(x * map.size + z, levelAt(map, s.a));
-    return buildRoadHologram(map, cellSize, path, (x, z) => level.get(x * map.size + z) ?? interiorAt(map, x, z)?.level);
+    return lifted(buildRoadHologram(map, cellSize, path, (x, z) => level.get(x * map.size + z) ?? interiorAt(map, x, z)?.level));
   }, [path, spans, highway, map, cellSize]);
   useLayoutEffect(() => () => {
     geo.top?.dispose();

@@ -202,7 +202,6 @@ function ViewerTrack({ kind }: { kind: 'rail' | 'road' }) {
 }
 
 function Ground({ depth, water }: { depth: number; water: boolean }) {
-  const v = useVisual();
   const hole = depth > 0 && !water;
   const lawn = useMemo(() => {
     const shape = new THREE.Shape();
@@ -220,7 +219,7 @@ function Ground({ depth, water }: { depth: number; water: boolean }) {
   return (
     <group>
       <mesh geometry={lawn} rotation-x={-Math.PI / 2} position={[0, -0.002, 0]} receiveShadow>
-        <meshStandardMaterial color={water ? v.water : v.grass1} roughness={water ? 0.6 : 1} />
+        <meshStandardMaterial color={water ? '#5aa9a4' : '#88a74c'} roughness={water ? 0.6 : 1} />
       </mesh>
       <lineSegments geometry={grid} position={[0, 0.001, 0]}>
         <lineBasicMaterial color={water ? '#6a90a8' : '#6e7840'} />

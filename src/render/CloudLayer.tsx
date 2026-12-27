@@ -12,18 +12,22 @@
  * pointer handlers, so they never block clicks on the terrain.
  */
 
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getVisual, useVisualKeys } from './visualSettings';
 import { getSunDir, nightFactor } from './dayNight';
-import { CLOUD_SHADOW_UNIFORMS, MAX_CLOUD_PUFFS } from './cloudShadows';
+import { CLOUD_PUFFS, MAX_CLOUD_PUFFS, drawCloudCover, setCloudStrength } from './cloudShadows';
 
 export interface CloudsProps {
   /** Half-width of the area the clouds drift within (world units). */
   extent: number;
   seed?: number;
 }
+
+const PUFF = new THREE.Object3D();
+/** The clouds' shadows are drawn again this often (s). */
+const SHADOW_EVERY = 1 / 15;
 
 const PUFF_GEOMS = [new THREE.IcosahedronGeometry(1, 0), new THREE.IcosahedronGeometry(1, 1)];
 const CLOUD_MAT = new THREE.MeshStandardMaterial({
@@ -84,8 +88,7 @@ export function Clouds({ extent, seed = 7 }: CloudsProps) {
   // them); otherwise the cheap projected shader shadow (cloudShadows.ts).
   const realShadows = vis.cloudShadows && vis.liveShadows;
   const shaderShadows = vis.cloudShadows && !vis.liveShadows && vis.cloudsVisible;
-  CLOUD_SHADOW_UNIFORMS.uCloudStrength.value = vis.cloudShadowStrength;
-  if (!shaderShadows) CLOUD_SHADOW_UNIFORMS.uCloudCount.value = 0;
+  setCloudStrength(vis.cloudShadowStrength);
   CLOUD_MAT.color.set(vis.cloudColor);
   CLOUD_MAT.emissive.set(vis.cloudColor);
   CLOUD_MAT.emissiveIntensity = vis.cloudGlow;
@@ -132,8 +135,19 @@ export function Clouds({ extent, seed = 7 }: CloudsProps) {
     [clouds, extent, seed],
   );
 
-  const groups = useRef<Array<THREE.Group | null>>([]);
-  const puffRefs = useRef<Array<Array<THREE.Mesh | null>>>([]);
+  // All puffs are two draw calls (one per shape), however many clouds there are.
+  const puffs = useMemo(
+    () =>
+      PUFF_GEOMS.map((g, i) => {
+        const m = new THREE.InstancedMesh(g, CLOUD_MAT, Math.max(1, clouds.flatMap((c) => c.puffs).filter((p) => p.g === i).length));
+        m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        m.frustumCulled = false;
+        m.count = 0;
+        return m;
+      }),
+    [clouds],
+  );
+  useEffect(() => () => puffs.forEach((m) => m.dispose()), [puffs]);
   const speedRef = useRef(vis.cloudSpeed);
   speedRef.current = vis.cloudSpeed;
   const cloudGlowRef = useRef(vis.cloudGlow);
@@ -144,6 +158,9 @@ export function Clouds({ extent, seed = 7 }: CloudsProps) {
   cloudStrengthRef.current = vis.cloudShadowStrength;
   const shaderRef = useRef(shaderShadows);
   shaderRef.current = shaderShadows;
+  const realRef = useRef(realShadows);
+  realRef.current = realShadows;
+  const sinceShadow = useRef(SHADOW_EVERY);
   const sunDir = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((state, delta) => {
@@ -158,12 +175,11 @@ export function Clouds({ extent, seed = 7 }: CloudsProps) {
     const nf = nightFactor();
     CLOUD_MAT.emissiveIntensity = cloudGlowRef.current * (1 - nf * 0.9);
     CLOUD_MAT.color.copy(cloudColorRef.current).multiplyScalar(1 - nf * 0.55);
-    CLOUD_SHADOW_UNIFORMS.uCloudStrength.value = cloudStrengthRef.current * (1 - nf * 0.8);
-    const puffsOut = CLOUD_SHADOW_UNIFORMS.uCloudPuffs.value;
+    setCloudStrength(shaderRef.current ? cloudStrengthRef.current * (1 - nf * 0.8) : 0);
+    const puffsOut = CLOUD_PUFFS.uPuffs.value;
     let np = 0;
+    const shown = [0, 0];
     for (let i = 0; i < clouds.length; i++) {
-      const g = groups.current[i];
-      if (!g) continue;
       const c = clouds[i];
       const s = run[i];
 
@@ -185,61 +201,46 @@ export function Clouds({ extent, seed = 7 }: CloudsProps) {
       const edge = smooth((extent - Math.abs(s.x)) / (extent * 0.25));
 
       const k = life * edge;
-      g.position.set(s.x, c.y, s.z);
-      g.scale.setScalar(Math.max(k, 0.0001));
-      g.visible = k > 0.002;
-
-      // Puffs slowly breathe so the silhouette keeps morphing.
-      const pr = puffRefs.current[i];
-      if (pr) {
-        for (let j = 0; j < c.puffs.length; j++) {
-          const m = pr[j];
-          if (!m) continue;
-          const p = c.puffs[j];
-          const b = 1 + 0.15 * Math.sin(t * p.breathe + p.breathePhase);
-          m.scale.set(p.r * b, p.r * 0.8 * b, p.r * b);
-          // Project this puff along the sun onto the ground for the shader
-          // shadow (ground ≈ y 0).
-          if (shaderRef.current && g.visible && np < MAX_CLOUD_PUFFS) {
-            const wx = s.x + p.p[0] * k;
-            const wy = c.y + p.p[1] * k;
-            const wz = s.z + p.p[2] * k;
-            const f = wy / Math.max(0.05, sunDir.y);
-            puffsOut[np++].set(wx - sunDir.x * f, wz - sunDir.z * f, p.r * b * k, 0);
-          }
+      if (k <= 0.002) continue;
+      for (const [j, p] of c.puffs.entries()) {
+        // Puffs slowly breathe so the silhouette keeps morphing.
+        const b = 1 + 0.15 * Math.sin(t * p.breathe + p.breathePhase);
+        PUFF.position.set(s.x + p.p[0] * k, c.y + p.p[1] * k, s.z + p.p[2] * k);
+        PUFF.rotation.set(j * 0.7, j * 1.3, 0);
+        PUFF.scale.set(p.r * b * k, p.r * 0.8 * b * k, p.r * b * k);
+        PUFF.updateMatrix();
+        puffs[p.g].setMatrixAt(shown[p.g]++, PUFF.matrix);
+        // Project this puff along the sun onto the ground for the shader
+        // shadow (ground ≈ y 0).
+        if (shaderRef.current && np < MAX_CLOUD_PUFFS) {
+          const wx = s.x + p.p[0] * k;
+          const wy = c.y + p.p[1] * k;
+          const wz = s.z + p.p[2] * k;
+          const f = wy / Math.max(0.05, sunDir.y);
+          puffsOut[np++].set(wx - sunDir.x * f, wz - sunDir.z * f, p.r * b * k, 0);
         }
       }
     }
-    if (shaderRef.current) CLOUD_SHADOW_UNIFORMS.uCloudCount.value = np;
+    puffs.forEach((m, g) => {
+      m.count = shown[g];
+      m.castShadow = realRef.current;
+      m.instanceMatrix.needsUpdate = true;
+    });
+    // Clouds are slow: their shadows need no new picture every frame.
+    sinceShadow.current += dt;
+    if (shaderRef.current && sinceShadow.current > SHADOW_EVERY) {
+      sinceShadow.current = 0;
+      CLOUD_PUFFS.uCount.value = np;
+      drawCloudCover(state.gl);
+    }
   });
 
   if (!vis.cloudsVisible) return null;
   return (
-    <group>
-      {clouds.map((c, i) => (
-        <group
-          key={i}
-          ref={(el) => {
-            groups.current[i] = el;
-          }}
-          scale={0.0001}
-        >
-          {c.puffs.map((p, j) => (
-            <mesh
-              key={j}
-              ref={(el) => {
-                (puffRefs.current[i] ??= [])[j] = el;
-              }}
-              geometry={PUFF_GEOMS[p.g]}
-              material={CLOUD_MAT}
-              position={p.p}
-              scale={[p.r, p.r * 0.8, p.r]}
-              rotation={[j * 0.7, j * 1.3, 0]}
-              castShadow={realShadows}
-            />
-          ))}
-        </group>
+    <>
+      {puffs.map((m, i) => (
+        <primitive key={i} object={m} />
       ))}
-    </group>
+    </>
   );
 }

@@ -22,7 +22,8 @@ import { CELL_STYLE } from './terrainStyle';
 import { patchCloudShadows } from './cloudShadows';
 import { Kit, Parts } from './modelKit';
 import { groundAtGrid } from './railGeometry';
-import { WATER_LEVEL } from './TerrainSurface';
+import { StaticBatch } from './StaticBatch';
+import { WATER_LEVEL } from './land/survey';
 import './stations.css';
 
 const FLAT_TOP = CELL_STYLE[CellType.Empty].scaleY;
@@ -76,7 +77,12 @@ export function Structures({ map, cellSize }: { map: TerrainMap; cellSize: numbe
   if (!list.length) return null;
   return (
     <group>
-      {list.map((s) => (s.kind === 'bridge' ? <Bridge key={s.id} map={map} cellSize={cellSize} s={s} /> : <Tunnel key={s.id} map={map} cellSize={cellSize} s={s} />))}
+      {list.map((s) => (s.kind === 'bridge' ? (
+        // Some thirty parts that never move: merged into a few draw calls.
+        <StaticBatch key={`${s.id} ${s.carries}`}>
+          <Bridge map={map} cellSize={cellSize} s={s} />
+        </StaticBatch>
+      ) : <Tunnel key={s.id} map={map} cellSize={cellSize} s={s} />))}
     </group>
   );
 }
@@ -133,7 +139,9 @@ function Bridge({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: St
     for (let k = 1; k < bays; k++) {
       const t = -len / 2 + (len * k) / bays;
       const ci = Math.min(cells.length - 1, Math.max(0, Math.round(t + (cells.length - 1) / 2)));
-      piers.push({ t, g: bottomAt(cells[ci][0], cells[ci][1]) });
+      const [x, z] = cells[ci];
+      // In water down to the bed.
+      piers.push({ t, g: bottomAt(x, z) - (map.cells[x][z] === CellType.Water ? 0.7 : 0) });
     }
     return { pos, len, yaw, top, W, rail, deck, piers, spring: top - DECK_T - rise, ends: [s.a, s.b].map(([x, z]) => bottomAt(x, z)) };
   }, [map, s, cellSize]);

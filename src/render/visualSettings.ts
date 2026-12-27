@@ -13,16 +13,16 @@ import { useSyncExternalStore } from 'react';
 
 export const VISUAL_DEFAULTS = {
   // --- Lights ---
-  ambientIntensity: 0.55,
+  ambientIntensity: 0.12,
   ambientColor: '#fff4ee',
-  hemiIntensity: 0.42,
-  hemiSky: '#bcd0e6',
-  hemiGround: '#6d7a4a',
-  sunIntensity: 2.0,
-  sunColor: '#ffeccc',
+  hemiIntensity: 1.2,
+  hemiSky: '#fff1dc',
+  hemiGround: '#a98a62',
+  sunIntensity: 2.75,
+  sunColor: '#ffd9a0',
   /** Sun direction: compass angle (deg) and height above the horizon (deg). */
-  sunAzimuth: 27,
-  sunElevation: 48,
+  sunAzimuth: 100,
+  sunElevation: 40,
   shadowBias: -0.0004,
   shadowNormalBias: 0.04,
   /**
@@ -39,53 +39,21 @@ export const VISUAL_DEFAULTS = {
   /** Real seconds for one full day. */
   dayLength: 480,
   /** Time of day when the cycle is off (and the cycle's start): 0.5 = noon. */
-  timeOfDay: 0.45,
+  timeOfDay: 0.5,
 
   // --- Life ---
   /** Sailboats on the lakes. */
   lifeVisible: true,
   /** Tone-mapping exposure (overall brightness). */
-  exposure: 1,
-  background: '#bccdd8',
+  exposure: 0.92,
+  /** The sky, from the top of the picture down (the middle one is the haze in the distance too). */
+  skyTop: '#bcd9da',
+  background: '#f3dfc0',
+  skyLow: '#ecc9a0',
 
-  // --- Terrain ---
-  grass1: '#7f8a48',
-  grass2: '#788540',
-  grass3: '#869250',
-  grass4: '#7b8844',
-  /** Per-facet brightness wobble on grass/hills (0 = none). */
-  grassWobble: 0.05,
-  hill1: '#8a9150',
-  hill2: '#7f8847',
-  hill3: '#9a9a58',
-  forestFloor: '#5f7035',
-  water: '#78a0ba',
-  cliff: '#7b4b36',
-  city: '#cdc8bc',
-  sand: '#d6c48e',
-  mountainRock: '#8a8479',
-  snow: '#f2f4f6',
-  /** Terrain roughness (0 = shiny, 1 = matte). */
-  terrainRoughness: 0.95,
-
-  // --- Grid lines ---
+  // --- Building ---
+  /** The grid round the cursor while a building tool is in hand. */
   gridVisible: true,
-  gridCell: '#70803d',
-  gridSection: '#667637',
-
-  // --- Trees & rocks ---
-  tree1: '#4a6232',
-  tree2: '#566d36',
-  tree3: '#3f5a2c',
-  tree4: '#5f7a3c',
-  tree5: '#3a5226',
-  /** Extra brightness per higher tree tier (sun-lit tips). */
-  treeTipLight: 0.06,
-  trunk: '#5a3f28',
-  rock1: '#8c8a86',
-  rock2: '#9a9792',
-  rock3: '#76736f',
-  rock4: '#a3a09a',
 
   // --- Clouds ---
   cloudsVisible: true,
@@ -108,24 +76,12 @@ export const VISUAL_DEFAULTS = {
 export type VisualSettings = typeof VISUAL_DEFAULTS;
 export type VisualKey = keyof VisualSettings;
 
-const STORAGE_KEY = 'tb.visual.v1';
-
-/** Once: switch a stored day/night cycle off (it used to be on by default); it can be turned on again. */
-const DAY_OFF_KEY = 'tb.visual.dayCycleOff';
+const STORAGE_KEY = 'tb.visual.v2';
 
 function load(): VisualSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const s = { ...VISUAL_DEFAULTS, ...JSON.parse(raw) } as VisualSettings;
-      if (!localStorage.getItem(DAY_OFF_KEY)) {
-        s.dayCycle = false;
-        localStorage.setItem(DAY_OFF_KEY, '1');
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-      }
-      return s;
-    }
-    localStorage.setItem(DAY_OFF_KEY, '1');
+    if (raw) return { ...VISUAL_DEFAULTS, ...JSON.parse(raw) } as VisualSettings;
   } catch {
     /* ignore */
   }

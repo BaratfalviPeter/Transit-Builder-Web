@@ -155,6 +155,12 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   `transit.upkeep()` a `useFinance`-ban. Bejelentés: `opened()` / `openedSeen()`, `RideOpened` ablak (kint és bent). Jelzések: `town line …`.
   LÁTVÁNY: `TransitStage.ts` (sín, megállók, járművek, emberek a `TownStage` jelenetében; `dim` + `over`: második jelenet a kép FÖLÖTT: vonalak szalagként, vagy a metrónézet — ezért a `TownView` `useFrame`-je maga rajzol, 1-es prioritással), `linePen.ts` (`LinePen`: kattintás vagy húzás megállótól
   megállóig, vonal végéről folytatás), `Lines.tsx` (vonallista, feliratok, bejelentés), modellek: `models.ts` (`bus…`, `tram…`, `metro…`, `…Paint` = a vonal színe). Teszt: `tests/transit.test.ts`; `Mayor.lines()` a `purse`-ből vonalat is épít; a `smoke` egérrel buszvonalat rajzol.
+- **A NAGY TÉRKÉP TÁJA** (2026-12-27, látványterv után jóváhagyva; a régi `TerrainSurface` / `MapGrid` / `GridFloor` / `Plinth` törölve). Csak RAJZ: a szabályok, mentések, utak nem változtak. TANYA, SZÁNTÓFÖLD, SZÉLMALOM, TEHÉN NINCS benne (a felhasználóval egyeztetve: majd az élelmiszer-lánccal, igazi iparként).
+  `src/render/land/`: `survey.ts` (`Land`, tiszta számolás: 2 csúcs / cella, `y`, elmozdítás, víz-, erdő-, por-súly; `follow(map)` csak a szerkesztés körüli blokkot számolja újra, `landOf(map)` = az egyetlen példány), `ground.ts` (24×24 cellás blokkok, lyukak falai, a metszett perem), `water.ts` (vízlap + mélységkép),
+  `plants.ts` (`growTile`: 12×12-es csempénként mi hol nő, mindig ugyanúgy; `Grove`: instancolt fák), `materials.ts` (`GRID`: építési rács a kurzor körül), `LandSurface.tsx`. SZABÁLY: ami mellett / alatt épült valami, ott a rajzolt talaj PONTOSAN a szimulációé; a hegy másutt magasabb lehet, ezért ami a talajra
+  kerül (előnézet, kijelölés), a `landOf(map).top(x, z)` fölé menjen (`PathPreview` `overLand`). A keskeny víz víz, a keskeny föld föld marad. Az egeret a magasságrács fogja meg (`Land.hit`), nem a háromszögek.
+  TELJESÍTMÉNY (tartsd is így): Lambert anyag; közel részletes, távol (`TREES_FROM` 42) egyszerű fa, fű / virág csak `GRASS_FROM` 30-on belül, `Quality.detail` szorozza; ami nincs a képen, nem megy a kártyára; a listák csak akkor frissülnek, ha változott valami (0,07 ms / képkocka); az árnyékhoz külön lista. A felhőárnyék egy 160×160-as kép (`drawCloudCover`, ~15 / mp), az anyagok egyszer
+  olvassák (régen képpontonként 64 felhőn ment végig). A felhők 2 rajzolási hívás, a hidak `StaticBatch`-ben. Mérve (ugyanaz a mentés, szoftveres rajzoló, 1200×675): 1173–1839 → 333–501 ms / kép, 591 → 417 ezer háromszög a városnál. Egy út lerakása ~8 ms. Ég: `skyPicture.ts`. Fény: `visualSettings.ts` (`tb.visual.v2`). Teszt: `tests/land.test.ts`.
 - **GYÁR BELSEJE** (2026-12, a felhasználó a képtervek / videó alapján jóváhagyta; a régi `src/interior/` törölve). KÖTELEZŐ (2026-12, a felhasználó
   kérte), mint a bánya: üresen indul, a deszka enélkül csak gyűlik; NINCS egy gombos kész sor, és ne is legyen („a játékosnak kelljen tényleg összeraknia”). A szalagon KÖTEG megy
   (`PLANKS_PER_LOAD` 2 deszka) → `BOX_GOODS`: 3 áru, festve 4. Egy sor 16 deszka / hó (egy kis fatelep 15-öt ad), `DOUBLE` 32, a szalag kb. 70. `report().step` (0–`LINE_STEPS` 4): meddig jut a deszka →
@@ -457,7 +463,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   `validate` a szerkezeten futó mintákat kihagyja, a `buildRail` az ugrást a szerkezetre teszi.
   ALULJÁRÓ = NYITOTT BETONÁROK (a felhasználó kérte; a felüljárós és a „röntgen” csöves változatot
   elvetette): a teljes árok ki van vágva a terepből (`trenchAt`: approach + hídfő + belső cellák,
-  TerrainSurface `hole`; a patch a structures változására újraírja). Rámpa 2 cellás (`RAMP_CELLS`:
+  `HOLE` bit a `land/survey.ts`-ben; a blokk a structures változására újraírja). Rámpa 2 cellás (`RAMP_CELLS`:
   a vég ELŐTTI cella (`approachOf`, lerakáskor szabad és sík kell legyen, nem tereprendezhető) + a
   hídfő), `cutAt` = rámpacella, a `groundAtGrid` levonja a `cutDepth`-et; mélység UNDERPASS_DEPTH
   0,8 (a vonat is befér), padló `floorOf` = level − 0,8. A keresztező út / sín a saját szintjén,
@@ -491,13 +497,13 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   fekete `MOUTH_GEOM` leírást felváltja): a fesztáv ELSŐ és UTOLSÓ cellája NYITOTT BEVÁGÁS (`tunnelPart` 'cut' | 'covered'; a terep ott
   lyuk, mint az aluljárónál), két lépcsős kő támfallal, a végén a kapu, ami pont a mögötte lévő talajig ér (`Structures.tsx`
   `tunnelEnd`, `modelKit`-tel); mögötte bélelt cső, ami sötétbe megy (`tunnelDark`, max. 1,2 cella), az út / sín a sötétig tart. A fedett
-  cellák falai az alagút irányában kimaradnak a terepből (`TerrainSurface` `none`). A jármű akkor tűnik el, ha teljesen a sötét mögött van
+  cellák falai az alagút irányában kimaradnak a terepből (`land/ground.ts` `walls`). A jármű akkor tűnik el, ha teljesen a sötét mögött van
   (`tunnelDepth` > `tunnelDark`), a sárga doboz a hegyben jelöli. SZABÁLYOK: bevágás fölött nem mehet át út / sín; a hegyen futó meglévő
   út / sín legalább +2 lépcsőn legyen; a földfeltöltés mellett nem állhat épület / út (`structureProblem`, csak ha a közös sarok tényleg
   emelkedne: egymás melletti alagút lehet); hídfő / kapu / árok mellett nem lehet emelni (`TerrainStore.besideEnd`), és megálló / raktár /
   olajdepó nem kerülhet szerkezetre. A húzás végei a legközelebbi érvényes helyre ugranak, ±4 cella (`snapSpan`; a terv `from` / `to`-ja
   a kurzor cellái). Autópálya: ha csak a hegy egyik oldala meredek, az alagút lábtól lábig megy (`highwayPlan`, `SPAN_BACK`). Aluljáró:
-  felezővonal a rámpán is, a sín lekerekítve megy le (`trackGround`). A rácsvonalakat (`GridFloor`) láthatatlan lap takarja ki az
+  felezővonal a rámpán is, a sín lekerekítve megy le (`trackGround`). (A rács azóta a talaj anyagában van, régen láthatatlan lap takarta ki az
   árkokból. Teszt: scratchpad `t/tun.ts` (út / autópálya / vonat alagúton át: ütközés, ugrás 0), `tun.cjs` / `veh.cjs` / `drag.cjs` képek.
 - MEGÁLLÓ SZEREPE (`Station.role` 'both' | 'in' | 'out', `share` 0–100, alap 50; `stopTakesIn` /
   `stopGivesOut` / `stopShare`, `TerrainStore.setStopRole`): a termék csak a 'in'-től különböző
@@ -786,7 +792,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#127): a kereszteződésben nem áll meg a sor + ERŐMŰ BELSEJE (tetszett neki, egy-két simítást később mond).
 - Mergelve (#128): a finomító és a város látványterve + FINOMÍTÓ BELSEJE (jó neki, később finomítani kell).
 - Mergelve (#129): A VÁROS BELSEJE, 1. fele (tetszett neki) + 2. fele (busz, villamos, metró: „most elsőnek elmegy, majd még finomítunk”).
-- Folyamatban: ipari szintek helyett fejlesztések, a bánya kitartása a tényleges elszállítással, a város havi igénye.
+- Mergelve (#130): ipari szintek helyett fejlesztések, a bánya kitartása a tényleges elszállítással, a város havi igénye.
+- Folyamatban: A NAGY TÉRKÉP ÚJ TÁJA (látványterv után: „okés szuper felőlem mehet”; a teljesítmény nagyon fontos neki).
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a

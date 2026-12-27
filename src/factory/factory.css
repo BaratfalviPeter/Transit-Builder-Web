@@ -92,13 +92,35 @@
   padding: 8px 14px;
   font-size: 14px;
 }
-.fv-level {
-  letter-spacing: 1px;
-  color: rgba(255, 255, 255, 0.22);
+.fv-ups {
+  display: grid;
+  gap: 5px;
+  margin-top: 9px;
 }
-.fv-level i {
+.fv-ups > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fv-ups i {
   font-style: normal;
-  color: #ffd25e;
+  color: var(--ui-dim);
+}
+.fv-ups button {
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--ui-bg-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.fv-ups button:hover:not(:disabled) {
+  border-color: var(--ui-accent);
+}
+.fv-ups button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .fv-money {
   font-weight: 800;

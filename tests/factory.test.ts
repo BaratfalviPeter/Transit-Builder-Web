@@ -13,8 +13,8 @@ function host(n: number, space = Infinity) {
   };
   return { h, io };
 }
-const run = (f: FactoryFloor, io: FloorHost, s: number, level = 2, dt = 0.1) => {
-  for (let i = 0; i < s / dt; i++) f.tick(dt, io, level);
+const run = (f: FactoryFloor, io: FloorHost, s: number, dt = 0.1) => {
+  for (let i = 0; i < s / dt; i++) f.tick(dt, io);
 };
 const starter = () => {
   const f = new FactoryFloor();
@@ -23,7 +23,7 @@ const starter = () => {
 };
 const put = (f: FactoryFloor, kind: PieceKind, x: number, z: number, rot: Rot = 0) => {
   const p = { kind, x, z, rot };
-  expect(pieceProblem(f.pieces, p, 5)).toBeNull();
+  expect(pieceProblem(f.pieces, p)).toBeNull();
   return f.set(f.with([p]));
 };
 
@@ -32,7 +32,7 @@ describe('a gyár belseje', () => {
     for (const plan of [STARTER, DOUBLE]) {
       let ps: Piece[] = [];
       for (const [i, p] of plan.entries()) {
-        expect(pieceProblem(ps, p, 1)).toBeNull();
+        expect(pieceProblem(ps, p)).toBeNull();
         ps = [...ps, { ...p, id: i + 1 }];
       }
       const f = new FactoryFloor(), { h, io } = host(41);
@@ -56,22 +56,23 @@ describe('a gyár belseje', () => {
   it('nagy lépésekkel (gyors játék) is ugyanannyi készül', () => {
     const a = host(200), b = host(200);
     const f = starter(), g = starter();
-    run(f, a.io, 600, 2, 0.1);
-    run(g, b.io, 600, 2, 0.3);
+    run(f, a.io, 600, 0.1);
+    run(g, b.io, 600, 0.3);
     expect(Math.abs(a.h.goods - b.h.goods)).toBeLessThan(a.h.goods * 0.06);
   });
 
-  it('a szintekkel gyorsul, a pihenősarok is segít', () => {
-    const made = (level: number, sofa = false) => {
+  it('a megvett fejlesztésekkel gyorsul, a pihenősarok is segít', () => {
+    const made = (ups: Array<'robots' | 'forklift'>, sofa = false) => {
       const f = starter();
+      ups.forEach((k) => f.buyUpgrade(k));
       if (sofa) put(f, 'sofa', 15, 9);
       const { h, io } = host(1e6);
-      run(f, io, 600, level);
+      run(f, io, 600);
       return h.goods;
     };
-    expect(made(2, true)).toBeGreaterThan(made(2) * 1.05);
-    expect(made(4)).toBeGreaterThan(made(2) * 1.3);
-    expect(made(5)).toBeGreaterThan(made(4) * 1.1);
+    expect(made([], true)).toBeGreaterThan(made([]) * 1.05);
+    expect(made(['robots'])).toBeGreaterThan(made([]) * 1.3);
+    expect(made(['robots', 'forklift'])).toBeGreaterThan(made(['robots']) * 1.1);
   });
 
   it('elosztóval két fűrész és két összeszerelő is dolgozik, a találkozó sorok felváltva mennek', () => {
@@ -115,12 +116,12 @@ describe('a gyár belseje', () => {
 
   it('nem enged rossz helyre', () => {
     const f = starter();
-    const why = (kind: PieceKind, x: number, z: number, level = 5) => pieceProblem(f.pieces, { kind, x, z, rot: 0 }, level);
+    const why = (kind: PieceKind, x: number, z: number) => pieceProblem(f.pieces, { kind, x, z, rot: 0 });
     expect(why('saw', 17, 5)).toContain('Kilóg');
     expect(why('plant', INTAKE[0], INTAKE[1])).toBeTruthy();
     expect(why('plant', BAY[0], BAY[1])).toBeTruthy();
     expect(why('belt', 3, 3)).toContain('áll');
-    expect(why('paint', 14, 5, 2)).toContain('3. szint');
+    expect(why('paint', 14, 5)).toBeNull();
     expect(why('saw', 9, 2)).toBeNull();
   });
 
@@ -190,7 +191,7 @@ describe('a gyár belseje', () => {
     }
   });
 
-  it('a szint visszaesik, ha senki nem viszi el az árut, és nő, ha igen', () => {
+  it('látszik, mennyit visznek el abból, amennyit adni tudna', () => {
     for (const taken of [true, false]) {
       const { prod, s, store } = factory();
       const f = prod.floor([20, 20]);
@@ -201,8 +202,8 @@ describe('a gyár belseje', () => {
         if (taken) prod.take(s.id, 'goods', 100);
         prod.closeMonth();
       }
-      if (taken) expect(prod.industry([20, 20]).level).toBeGreaterThan(2);
-      else expect(prod.industry([20, 20]).level).toBe(1);
+      if (taken) expect(prod.industry([20, 20]).served).toBeGreaterThan(0.8);
+      else expect(prod.industry([20, 20]).served).toBe(0);
     }
   });
 

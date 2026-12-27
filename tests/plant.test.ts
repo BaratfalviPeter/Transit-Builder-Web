@@ -22,10 +22,10 @@ const built = () => {
   return p;
 };
 /** Run it with coal in plenty (or `coal` of it); coal burned. */
-const run = (p: PlantSim, seconds: number, need: number | null, o: { coal?: number; level?: number; winter?: number } = {}) => {
+const run = (p: PlantSim, seconds: number, need: number | null, o: { coal?: number; winter?: number } = {}) => {
   let left = o.coal ?? 1e6, burned = 0;
   for (let i = 0; i < seconds * 10; i++)
-    p.tick(0.1, { coal: left, need, winter: o.winter ?? 1, burn: (n) => ((left -= n), (burned += n)) }, o.level ?? p.getLevel());
+    p.tick(0.1, { coal: left, need, winter: o.winter ?? 1, burn: (n) => ((left -= n), (burned += n)) });
   return burned;
 };
 
@@ -127,12 +127,13 @@ describe('az erőmű összerakása', () => {
     put(p, ...pipe('water', [6, 2]));
     expect(p.parts.length).toBe(n + 1);
     expect(p.report().step).toBe(PLANT_STEPS);
-    expect(partProblem(p.parts, at('steam', 5, 2), 5)).toMatch(/áll/);
-    expect(partProblem(p.parts, at('boiler', 1, 1), 5)).toMatch(/szén/);
-    expect(partProblem(p.parts, at('boiler', 17, 1), 5)).toMatch(/csarnok/);
+    expect(partProblem(p.parts, at('steam', 5, 2))).toMatch(/áll/);
+    expect(partProblem(p.parts, at('boiler', 1, 1))).toMatch(/szén/);
+    expect(partProblem(p.parts, at('boiler', 17, 1))).toMatch(/csarnok/);
     expect(portShut(p.parts, at('boiler', 3, 6))).toBeNull();
     expect(portShut([], at('boiler', 3, 1))).toMatch(/vízcs/);
-    expect(partProblem(p.parts, at('turbine', 13, 7), 2)).toMatch(/3\. szint/);
+    // (No machine has to be waited for, only paid.)
+    expect(partProblem(p.parts, at('turbine', 13, 7))).toBeNull();
   });
 
   it('bontáskor és visszavonáskor minden pénz visszajár', () => {
@@ -194,7 +195,6 @@ describe('az erőmű működése', () => {
   it('a hosszú gőzcső kihűl, a vastag kevésbé', () => {
     const long = (kind: LineKind) => {
       const p = new PlantSim();
-      p.setLevel(3);
       put(p, at('boiler', 4, 1), at('engine', 12, 1), at('generator', 14, 1), ...pipe(kind, ...([6, 7, 8, 9, 10, 11] as const).map((x): [number, number] => [x, 2])), ...pipe('water', ...[12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map((x): [number, number] => [x, 4]), [3, 3], [3, 2]));
       p.hire(5);
       return p.capacity();
@@ -206,7 +206,6 @@ describe('az erőmű működése', () => {
   it('egy vékony cső egy kazán gőzét viszi el: kettőhöz vastag kell', () => {
     const two = (kind: LineKind) => {
       const p = new PlantSim();
-      p.setLevel(3);
       put(p, at('boiler', 4, 1), at('boiler', 4, 5), at('turbine', 9, 3), at('generator', 12, 3));
       put(p, ...pipe(kind, [6, 2], [7, 2], [7, 3], [7, 4], [7, 5], [7, 6], [6, 6], [8, 4]));
       put(p, ...pipe('water', [10, 6], [10, 7], ...[10, 9, 8, 7, 6, 5, 4, 3].map((x): [number, number] => [x, 8]), ...[7, 6, 5, 4, 3, 2].map((z): [number, number] => [3, z])));
@@ -248,7 +247,6 @@ describe('az erőmű működése', () => {
     const p = built();
     p.hire(-3);
     expect(p.report().step).toBe(4);
-    p.setLevel(4);
     put(p, ...pipe('belt', [3, 1]));
     expect(p.report().step).toBe(PLANT_STEPS);
     expect(p.belts().length).toBe(1);
@@ -256,17 +254,17 @@ describe('az erőmű működése', () => {
   });
 
   it('a kész erőművek (régi mentés, bot) működnek, szintenként nagyobbak', () => {
-    const caps = ([[2, 400], [3, 1200], [4, 2300]] as const).map(([level, mw]) => {
+    const caps = [400, 1200, 2300].map((mw) => {
       const p = new PlantSim();
-      const price = p.settlePrice(mw, level);
-      p.settle(mw, level);
+      const price = p.settlePrice(mw);
+      p.settle(mw);
       expect(price).toBeGreaterThan(0);
-      expect(p.settlePrice(mw * 0.9, level)).toBe(0);
+      expect(p.settlePrice(mw * 0.9)).toBe(0);
       const r = p.report();
       expect(r).toMatchObject({ step: PLANT_STEPS, why: null });
       // Every part can really stand where it is.
       const all = p.parts;
-      for (const q of all) expect(partProblem(all.filter((o) => o !== q), q, 5)).toBeNull();
+      for (const q of all) expect(partProblem(all.filter((o) => o !== q), q)).toBeNull();
       return p.capacity();
     });
     expect(caps[0]).toBeGreaterThan(380);
@@ -327,21 +325,13 @@ describe('az erőmű a játékban', () => {
     expect(alerts(w)).toContain('plant short');
   });
 
-  it('a szintje az adott árammal nő, és nem esik vissza', () => {
-    const grow = (need: number) => {
-      const w = world();
-      w.prod.plant([20, 20]).settle(400);
-      for (let m = 0; m < 8; m++) {
-        w.prod.deliver(w.id, 'ore', 100);
-        days(w, 30, need);
-        w.prod.closeMonth();
-      }
-      return w.prod.industry([20, 20]).level;
-    };
-    expect(grow(80)).toBe(2);
-    expect(grow(350)).toBe(3);
-    // (Also when it is far too small for the city: that is when it has to grow.)
-    expect(grow(3000)).toBe(3);
+  it('a megvett égőkkel a kazán többet bír, és ez megmarad a mentésben', () => {
+    const p = new PlantSim();
+    p.settle(2300);
+    const was = p.capacity();
+    p.buyUpgrade('burners');
+    expect(p.capacity()).toBeGreaterThan(was * 1.1);
+    expect(PlantSim.from(JSON.parse(JSON.stringify(p.exportState()))).capacity()).toBeCloseTo(p.capacity());
   });
 
   it('a régi mentés erőműve kész berendezést kap', () => {
@@ -351,6 +341,5 @@ describe('az erőmű a játékban', () => {
     w.prod.importState({ ...old, power: { '20,20': 900 } });
     days(w, 20, 900);
     expect(w.prod.powerSupply()).toBeGreaterThan(850);
-    expect(w.prod.industry([20, 20]).level).toBe(3);
   });
 });

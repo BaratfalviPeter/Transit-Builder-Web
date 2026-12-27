@@ -8,7 +8,7 @@
 import { createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { alertCenter, findProblems } from './alerts';
 import { ContractBoard, clientOf, type ContractSnapshot } from './contracts';
-import { INDUSTRY_ICON, INDUSTRY_NAME, ITEMS } from './interior';
+import { ITEMS } from './interior';
 import { useCity } from './useCityDevelopment';
 import { useGame } from './useGameState';
 import { useInteriorStore } from './useInterior';
@@ -81,8 +81,6 @@ export function EventDriver(): null {
 
   useEffect(() => {
     let date = game.getSnapshot().dateMs;
-    /** Industry levels at the last month's end (their changes are news). */
-    const levels = new Map<string, number>();
     return game.subscribe(() => {
       const now = game.getSnapshot().dateMs;
       if (now === date) return;
@@ -90,29 +88,10 @@ export function EventDriver(): null {
       // Only the clock running on counts; a jump (a save loaded, a new game) starts over from there.
       const jump = now < date || now - date > 5 * DAY_MS;
       date = now;
-      if (jump) {
-        levels.clear();
-        return;
-      }
+      if (jump) return;
       const map = terrain.getMap();
       board.advance(now);
       if (step === 1) board.closeMonth(now, map);
-      for (const s of map.stations ?? []) {
-        const type = map.cells[s.anchor[0]][s.anchor[1]];
-        const name = INDUSTRY_NAME[type];
-        if (!name || s.kind === 'depot' || s.kind === 'oil' || s.kind === 'refinery') continue;
-        const key = String(s.anchor);
-        const { level } = production.industry(s.anchor);
-        const was = levels.get(key);
-        levels.set(key, level);
-        if (was === undefined || was === level) continue;
-        const at = [s.anchor[0] + 2.5, s.anchor[1] + 2.5] as const;
-        alertCenter.toast(
-          level > was
-            ? { icon: INDUSTRY_ICON[type] ?? '🏭', text: `${name}: ${level}. szint — többet termel`, tone: 'good', at }
-            : { icon: INDUSTRY_ICON[type] ?? '🏭', text: `${name}: visszaesett a(z) ${level}. szintre`, tone: 'warn', at },
-        );
-      }
       alertCenter.update(Math.floor(now / DAY_MS), findProblems({ map, transport, production, city: city.getSnapshot(), town: city.town, history: game.getSnapshot().history }));
     });
   }, [board, game, terrain, transport, production, city]);

@@ -72,3 +72,4 @@ export {
   oilStub,
   oilToWorld,
 } from './oilDepot';
+export * from './upgrades';

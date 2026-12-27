@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CellType, CityDevelopment, GameState, GOAL_POPULATION, START_LEVEL, TerrainStore, type Item } from '../src/sim';
+import { CellType, CityDevelopment, GameState, GOAL_POPULATION, TerrainStore, type Item } from '../src/sim';
 import { Pace } from '../src/sim/pace';
 import { ProductionSim } from '../src/sim/production';
 import { flatWorld, stop } from './helpers/world';
@@ -42,7 +42,7 @@ describe('termelés', () => {
     expect(prod.stationTotal(s.id)).toBe(0);
   });
 
-  it('az ipar szintje nő, ha elviszik, amit termel, és visszaesik, ha nem', () => {
+  it('látszik, mennyit visznek el abból, amit az ipar adni tudna', () => {
     const grow = world(CellType.LumberMill), waste = world(CellType.LumberMill);
     for (let m = 0; m < 8; m++) {
       for (let k = 0; k < 6; k++) {
@@ -53,8 +53,8 @@ describe('termelés', () => {
       grow.prod.closeMonth();
       waste.prod.closeMonth();
     }
-    expect(grow.prod.industry([20, 20]).level).toBeGreaterThan(START_LEVEL);
-    expect(waste.prod.industry([20, 20]).level).toBeLessThan(START_LEVEL);
+    expect(grow.prod.industry([20, 20]).served).toBeGreaterThan(0.9);
+    expect(waste.prod.industry([20, 20]).served).toBe(0);
   });
 
   it('amit a kamion visszatesz, az nem számít elvittnek', () => {
@@ -93,6 +93,72 @@ describe('város', () => {
     expect(fed.growth).toBe('supplied');
     expect(fed.population).toBeGreaterThan(live(18, 0).population * 1.5);
     expect(live(18, 1, 0.3).growth).toBe('nopower');
+  });
+});
+
+describe('mennyi kell a városnak havonta', () => {
+  const DAY1 = Date.UTC(1970, 0, 1);
+  /** A city of 2000, `days` of it with `goods` / `plank` a month coming in loads of 20. */
+  const city = (days: number, goods: number, plank: number) => {
+    const map = new TerrainStore({ seed: 5 }).getMap(), c = new CityDevelopment(map);
+    c.importState({ ...c.exportState(), buildings: Array.from({ length: 10 }, (_, i) => ({ x: i, z: 0, level: 5 })), powerSat: 1 }, map);
+    const due = { goods: 0, plank: 0 };
+    for (let d = 1; d <= days; d++) {
+      for (const [it, n] of [['goods', goods], ['plank', plank]] as const) if ((due[it] += n / 30) >= 20) c.deliver(it, (due[it] -= 20) * 0 + 20);
+      c.setPower(1e5);
+      // (It doesn't grow meanwhile: what it asks for stays the same.)
+      c.advance(1, DAY1 + d * DAY, () => 0);
+    }
+    return c;
+  };
+
+  it('azt mutatja, mennyi érkezik havonta, nem azt, mennyi jött a hónap eleje óta', () => {
+    for (const days of [120, 135, 149]) {
+      const { rate } = city(days, 60, 30).getSnapshot();
+      expect(Math.abs(rate.goods! - 60)).toBeLessThanOrEqual(10);
+      expect(Math.abs(rate.plank! - 30)).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it('amennyit kér a fejlődéshez, annyi elég; ha kevés, megmondja, mennyi hiányzik', () => {
+    const { need } = city(1, 0, 0).getSnapshot();
+    expect(city(200, need.goods! + 10, need.plank! + 10).getSnapshot()).toMatchObject({ growth: 'supplied', missing: null });
+    const few = city(200, need.goods! * 0.4, 0).getSnapshot();
+    expect(few.growth).toBe('stalled');
+    // What is on its card adds up: needed − delivered = missing.
+    for (const it of ['goods', 'plank'] as const) expect(Math.abs(few.need[it]! - few.rate[it]! - few.missing![it]!)).toBeLessThanOrEqual(1);
+    // Plenty of one makes up for the other.
+    expect(city(200, need.goods! * 2 + 10, 0).getSnapshot().growth).toBe('supplied');
+  });
+
+  it('teljes áron annyit vesz, amennyit havonta kér', () => {
+    const c = city(1, 0, 0), most = c.demandOf('goods');
+    expect(c.deliver('goods', most)).toBe(most);
+    expect(c.deliver('goods', 40)).toBe(10);
+  });
+
+  it('a régi mentés ellátottsága megmarad, az új mentés oda-vissza ugyanaz', () => {
+    const map = new TerrainStore({ seed: 5 }).getMap(), c = city(100, 60, 30);
+    const { recent: _, ...old } = c.exportState();
+    const was = new CityDevelopment(map);
+    was.importState({ ...old, satisfaction: { goods: 0.5, plank: 0.3 } }, map);
+    expect(was.getSnapshot().satisfaction!.goods).toBeCloseTo(0.5, 1);
+    const again = new CityDevelopment(map);
+    again.importState(JSON.parse(JSON.stringify(c.exportState())), map);
+    expect(again.getSnapshot().rate).toEqual(c.getSnapshot().rate);
+  });
+});
+
+describe('szintes mentésből', () => {
+  it('amit a szint hozott, az megvett fejlesztésként megmarad', () => {
+    const prod = new ProductionSim();
+    prod.floor([20, 20]).settle(16);
+    const save = JSON.parse(JSON.stringify(prod.exportState()));
+    delete save.floors['20,20'].upgrades;
+    save.industries = { '20,20': { level: 4, served: 1, trend: 0 } };
+    const next = new ProductionSim();
+    next.importState(save);
+    expect([...next.floor([20, 20]).upgrades]).toEqual(['robots']);
   });
 });
 

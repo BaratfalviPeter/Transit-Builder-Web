@@ -94,16 +94,28 @@ function play(seed: number, DAYS: number, start: number): string {
   connect(f1, sCity, 'gyár → város');
   const p1 = stop(plant, mines[0]);
   connect(stop(mines[0], plant), p1, 'bánya → erőmű');
-  /** Inside a mine: the easiest seam first, more with its level, new ground when the coal runs low. */
+  /** Inside a mine: the easiest seam first, more when it is taken away, new ground when the coal runs low. */
   let mineSpent = 0;
   prod.onInside = (e) => {
     if (e.money) game.earn(e.money);
     if ('quiet' in e && e.quiet) return;
     log(e.icon, e.text);
   };
+  /** How big a mine / a mill is to be (0–4): one step more when most of what it gives is taken away. */
+  const sizes = new Map<string, { size: number; since: number }>();
+  const sizeOf = (at: P) => sizes.get(String(at))?.size ?? 1;
+  const judge = () => {
+    for (const at of [...mines, ...mills] as P[]) {
+      const { served } = prod.industry(at), s = sizes.get(String(at)) ?? { size: 1, since: 0 };
+      if (served === null) continue;
+      s.since++;
+      if (s.since >= 3 && s.size < 4 && served >= 0.7) Object.assign(s, { size: s.size + 1, since: 0 });
+      sizes.set(String(at), s);
+    }
+  };
   const mineAt = (at: P) => {
-    const m = prod.mine(terrain.getMap(), at), level = prod.industry(at).level, r = m.report();
-    const want = [12, 18, 26, 34, 45][level - 1], low = (r.months ?? 0) < 2;
+    const m = prod.mine(terrain.getMap(), at), r = m.report();
+    const want = [12, 18, 26, 34, 45][sizeOf(at)], low = r.digging < 2 * r.out || !r.out;
     const digging = [...m.galleries.values()].some((g) => g.miner > 0 && g.len < g.goal);
     if (digging || (r.out >= want * 0.8 && !low)) return;
     if (r.left - r.digging < 100 && game.getMoney() > S.territoryPrice(m.owned) + 4000) {
@@ -112,7 +124,7 @@ function play(seed: number, DAYS: number, start: number): string {
       m.buyTerritory();
       log('új terület a bányában');
     }
-    const goal = low ? want + r.out : want, cost = m.settlePrice(goal, level);
+    const goal = low ? want + r.out : want, cost = m.settlePrice(goal);
     if (cost > game.getMoney()) return;
     game.spend(cost);
     mineSpent += cost;
@@ -122,10 +134,19 @@ function play(seed: number, DAYS: number, start: number): string {
   mineAt(mines[0]);
 
   /** Inside a factory: a line for the planks it gets, a bigger one when they pile up. */
-  let lineSpent = 0;
+  let lineSpent = 0, saving = false;
   const lineAt = (at: P) => {
     const f = prod.floor(at), want = f.pieces.length && prod.planksAt(terrain.getMap(), at) < 60 ? 0 : f.pieces.length ? 32 : 16;
     const cost = f.settlePrice(want);
+    if (want === 32 && !cost)
+      for (const k of ['robots', 'forklift'] as const)
+        if (!saving && !f.upgrades.has(k) && game.getMoney() > S.FACTORY_UPGRADES[k].cost + 2000) {
+          game.spend(S.FACTORY_UPGRADES[k].cost);
+          lineSpent += S.FACTORY_UPGRADES[k].cost;
+          f.buyUpgrade(k);
+          log('fejlesztés a gyárban:', S.FACTORY_UPGRADES[k].label);
+          return;
+        }
     if (!want || cost > game.getMoney()) return;
     if (cost) game.spend(cost);
     lineSpent += cost;
@@ -134,13 +155,13 @@ function play(seed: number, DAYS: number, start: number): string {
   };
   lineAt(factories[0]);
 
-  /** Inside a lumber mill: people, machines and land for its level (more when the wood runs short). */
+  /** Inside a lumber mill: people, machines and land (more when the wood runs short). */
   let millSpent = 0, expansions = 0;
   const millAt = (at: P) => {
-    const m = prod.mill(terrain.getMap(), at), level = prod.industry(at).level, r = m.report();
-    const want = [14, 16, 24, 34, 45][level - 1];
+    const m = prod.mill(terrain.getMap(), at), r = m.report();
+    const want = [14, 16, 24, 34, 45][sizeOf(at)];
     if (r.step === 4 && Math.min(r.cut, r.haul, r.line, r.grow) >= want * 0.95) return;
-    const cost = m.settlePrice(want, level);
+    const cost = m.settlePrice(want);
     // (A bigger one only when what it makes is taken away, and money is left for the trucks.)
     if (cost > game.getMoney() - (r.step === 4 ? 2500 : 0) || lines.some((l) => String(l.from.anchor) === String(at) && prod.stationTotal(l.from.id) > 90)) return;
     if (cost) game.spend(cost);
@@ -152,20 +173,29 @@ function play(seed: number, DAYS: number, start: number): string {
   millsUsed().forEach(millAt);
 
   /** Inside the power plant: a bigger one before the city outgrows it. */
-  let plantSpent = 0, saving = false;
+  let plantSpent = 0;
   const plantAt = (at: P = plant as P) => {
-    const p = prod.plant(at), level = prod.industry(at).level, r = p.report();
+    const p = prod.plant(at), r = p.report();
     let want = Math.max(400, Math.min(3700, (city.powerDemand() * 1.35) / plants.length));
     if (r.step === 5 && r.cap >= want) return;
+    // New burners cost less than the bigger one.
+    const { cost: burn } = S.PLANT_UPGRADES.burners;
+    if (r.cap > 2500 && !p.upgrades.has('burners') && p.settlePrice(want) > burn && game.getMoney() > burn + 1500) {
+      game.spend(burn);
+      plantSpent += burn;
+      p.buyUpgrade('burners');
+      log('fejlesztés az erőműben: bírja', Math.round(p.capacity()), 'MW');
+      return;
+    }
     // (Too dear all at once: a smaller step.)
-    if (want > 2200 && r.cap < 2000 && p.settlePrice(want, level) > game.getMoney() - 1500) want = 2200;
-    const cost = p.settlePrice(want, level);
+    if (want > 2200 && r.cap < 2000 && p.settlePrice(want) > game.getMoney() - 1500) want = 2200;
+    const cost = p.settlePrice(want);
     saving = !!cost && r.step === 5 && r.cap < (city.powerDemand() * 1.05) / plants.length;
     if (!cost || cost > game.getMoney() - (r.step === 5 ? 1500 : 0)) return;
     saving = false;
     game.spend(cost);
     plantSpent += cost;
-    p.settle(want, level);
+    p.settle(want);
     log('erőmű kiépítve', cost, 'bírja', Math.round(p.capacity()), 'MW');
   };
   plantAt();
@@ -221,8 +251,9 @@ function play(seed: number, DAYS: number, start: number): string {
       const pay = city.town.takePay();
       townPay += pay;
       game.earn(pay);
-      mayor.purse = Math.max(0, game.getMoney() - 12000);
-      if (city.town.founded && day % 4 === 0 && game.getMoney() > 8000) mayor.work();
+      // (No line and little else while it saves up for the power plant: without power the city doesn't grow anyway.)
+      mayor.purse = saving ? 0 : Math.max(0, game.getMoney() - 12000);
+      if (city.town.founded && day % 4 === 0 && game.getMoney() > (saving ? 14500 : 8000)) mayor.work();
       if (mayor.spent > townSpent) game.spend(mayor.spent - townSpent);
       townSpent = mayor.spent;
     }
@@ -255,6 +286,7 @@ function play(seed: number, DAYS: number, start: number): string {
     for (const l of sim.getSnapshot().lines) running += lineCost[l.id] = S.runningOf(l, sim.dirtShare(l.id));
     game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep(), running, wages: prod.wages(), power: prod.powerBill(), lineCost });
     prod.closeMonth();
+    judge();
     sim.closeMonth();
     board.closeMonth(now, terrain.getMap());
     const books = game.getSnapshot().lastMonth!;
@@ -275,7 +307,7 @@ function play(seed: number, DAYS: number, start: number): string {
       if (pile > 200 && L.vehicles > 1) sim.setVehicles(l.id, L.vehicles - 1);
       if (pile > 100) continue;
       const dark = l.to === p1 && prod.plant(plant).report().state === 'nocoal';
-      if (prod.stationTotal(l.from.id) >= (dark ? 12 : 40) && L.vehicles < 10 && (S.lineUse(sim.lineStats(l.id).last ?? sim.lineStats(l.id).month)?.held ?? 0) < 0.25 && game.getMoney() > (saving && l.to !== p1 ? 11000 : saving || dark ? 2500 : 6000) && pay(S.TRUCK_PRICE, 'vehicles')) sim.setVehicles(l.id, L.vehicles + 1);
+      if (prod.stationTotal(l.from.id) >= (dark ? 12 : 40) && L.vehicles < 10 && (S.lineUse(sim.lineStats(l.id).last ?? sim.lineStats(l.id).month)?.held ?? 0) < 0.25 && game.getMoney() > (saving && l.to !== p1 ? 14500 : saving || dark ? 2500 : 6000) && pay(S.TRUCK_PRICE, 'vehicles')) sim.setVehicles(l.id, L.vehicles + 1);
     }
     if (!mine2 && c.growth === 'nopower' && game.getMoney() > 10000) {
       mine2 = true;
@@ -297,9 +329,9 @@ function play(seed: number, DAYS: number, start: number): string {
       const sat = Object.fromEntries(Object.entries(c.satisfaction ?? {}).map(([k, v]) => [k, Math.round(v * 100)]));
       log('pénz', Math.round(game.getMoney()), 'lakos', c.population, c.growth, JSON.stringify(sat), 'kamionok', sim.getSnapshot().lines.map((l) => l.vehicles).join(), 'bevétel', books.cat.income, 'költség', Math.round(books.cat.upkeep + books.cat.running));
       const f = prod.floor(factories[0]), r = f.report(prod.planksAt(terrain.getMap(), factories[0]));
-      log('gyár: szint', prod.industry(factories[0]).level, r.state, 'deszka vár', Math.round(prod.planksAt(terrain.getMap(), factories[0])), 'áru vár', f1 ? prod.stationTotal(f1.id) : 0, 'be / ki havonta', Math.round(r.planksIn), Math.round(r.goodsOut), 'bírja', Math.round(r.slow ? r.cap[r.slow] : 0), 'fatelepek szintje', [...used].map((m) => prod.industry(m.split(',').map(Number) as P).level).join());
+      log('gyár:', r.state, 'deszka vár', Math.round(prod.planksAt(terrain.getMap(), factories[0])), 'áru vár', f1 ? prod.stationTotal(f1.id) : 0, 'be / ki havonta', Math.round(r.planksIn), Math.round(r.goodsOut), 'bírja', Math.round(r.slow ? r.cap[r.slow] : 0), 'fatelepek szintje', [...used].map((m) => prod.industry(m.split(',').map(Number) as P).level).join());
       const e = prod.plant(plant).report();
-      log('erőmű: szint', prod.industry(plant).level, e.state, Math.round(e.mw), '/', Math.round(e.need), 'MW, bírja', Math.round(e.cap), 'szén / hó', Math.round(e.coal), 'készlet', p1 ? Math.round(prod.inboundStock(p1.id).ore ?? 0) : 0);
+      log('erőmű:', e.state, Math.round(e.mw), '/', Math.round(e.need), 'MW, bírja', Math.round(e.cap), 'szén / hó', Math.round(e.coal), 'készlet', p1 ? Math.round(prod.inboundStock(p1.id).ore ?? 0) : 0);
       const town = city.town.report();
       if (city.town.founded) log('a város belseje:', town.state, 'célba ér', Math.round(town.flow * 100), '%, bezárt', town.shut, 'költött', townSpent, 'hozott', Math.round(townPay));
       log('kihasználtság', sim.getSnapshot().lines.map((l) => { const u = S.lineUse(sim.lineStats(l.id).last ?? sim.lineStats(l.id).month); return u ? `${l.id}: ${[u.load, u.loaded, u.wait, u.held].map((v) => Math.round(v * 100)).join('/')}` : `${l.id}: –`; }).join('  '));

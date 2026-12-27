@@ -9,11 +9,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
-  CREW_LEVEL,
   CellType,
   DRILL_PRICE,
   GEAR,
-  MAX_INDUSTRY_LEVEL,
   ODDS,
   PLACED,
   REST,
@@ -21,7 +19,6 @@ import {
   SOON,
   TERRITORY,
   THEME_NAME,
-  liftLimit,
   liftPrice,
   liftRate,
   territoryCoal,
@@ -51,6 +48,8 @@ import { MineStage } from './MineStage';
 import { CH, S, clamp, ease, floorOf, mix, placeAt, xAt } from './ground';
 import { useMineSound } from './useMineSound';
 import '../factory/factory.css';
+import { MINE_UPGRADES } from '../sim/upgrades';
+import { Upgrades } from '../factory/Upgrades';
 import './mine.css';
 
 type Tool = 'dig' | PlacedKind | 'drill' | null;
@@ -248,9 +247,6 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
   const depth = useRef<HTMLDivElement>(null), deep = useRef<HTMLDivElement>(null);
   const [viewed, setViewed] = useState(0);
 
-  const level = prod.industry(anchor).level;
-  // (It may have been opened before its first step in time.)
-  mine.setLevel(level);
   const hasStops = (map.stations ?? []).some((s) => s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
   const report = mine.report();
   const sel = picked ? (mine.galleries.get(picked) ?? null) : null;
@@ -359,7 +355,7 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
     setPicked(null);
     setTool((was) => (was === t ? null : t));
   };
-  const nextLift = liftPrice(mine.lift + 1), liftMax = mine.lift >= liftLimit(level);
+  const nextLift = liftPrice(mine.lift + 1);
   const ground = territoryPrice(mine.owned);
   const buyGround = () =>
     pay(ground, () => {
@@ -369,14 +365,14 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
   const dock: Array<{ id: string; icon: string; label: string; cost: string; hint: string; tool?: Tool; act?: () => void; off?: boolean; next?: boolean }> = [
     { id: 'dig', tool: 'dig', icon: '⛏️', label: 'Járat', cost: 'húzd', hint: 'Járat ásása az aknától a telepig (az akna magától mélyül hozzá)', next: report.step === 0 },
     ...PLACED.map((k) => {
-      const d = GEAR[k], n = mine.store[k] ?? 0, locked = level < (d.level ?? 1);
+      const d = GEAR[k], n = mine.store[k] ?? 0;
       return {
-        id: k, tool: k as Tool, icon: k === 'miner' ? '👷' : d.icon, label: d.label, hint: d.hint, off: locked,
-        cost: locked ? `${d.level}. szinttől` : n ? `${n} raktárban` : money(d.cost),
+        id: k, tool: k as Tool, icon: k === 'miner' ? '👷' : d.icon, label: d.label, hint: d.hint,
+        cost: n ? `${n} raktárban` : money(d.cost),
         next: (report.step === 1 && k === 'miner') || (report.step === 2 && k === 'cart'),
       };
     }),
-    { id: 'lift', icon: '🛗', label: mine.lift ? `Kas (${mine.lift}.)` : 'Kas', cost: liftMax ? `${level + 1}. szinttől` : money(nextLift), hint: `Felhozza a szenet az aknán${mine.lift ? ` · most max. ${Math.round(report.lift)}, erősebb kassal ${Math.round(liftRate(mine.lift + 1, 1) * (report.lift / liftRate(mine.lift, 1)))} / hó` : ''}`, act: () => pay(nextLift, () => mine.raiseLift()), off: liftMax, next: report.step === 3 },
+    { id: 'lift', icon: '🛗', label: mine.lift ? `Kas (${mine.lift}.)` : 'Kas', cost: money(nextLift), hint: `Felhozza a szenet az aknán${mine.lift ? ` · most max. ${Math.round(report.lift)}, erősebb kassal ${Math.round(liftRate(mine.lift + 1, 1) * (report.lift / liftRate(mine.lift, 1)))} / hó` : ''}`, act: () => pay(nextLift, () => mine.raiseLift()), next: report.step === 3 },
     { id: 'pump', icon: '💧', label: `Szivattyú${mine.pumps ? ` (${mine.pumps})` : ''}`, cost: mine.store.pump ? `${mine.store.pump} raktárban` : money(GEAR.pump.cost), hint: `${GEAR.pump.hint} Most ${mine.pumpsNeeded()} kell a szárazon tartáshoz.`, act: () => pay(mine.priceOf('pump'), () => mine.addPump()), next: report.state === 'flood' || (report.state === 'alarm' && !mine.pumps) },
     { id: 'rest', icon: REST.icon, label: REST.label, cost: mine.rest ? 'kész' : money(REST.cost), hint: REST.hint, act: () => pay(REST.cost, () => mine.addRest()), off: mine.rest },
     { id: 'drill', tool: 'drill', icon: '🔩', label: 'Próbafúrás', cost: money(DRILL_PRICE), hint: 'Megmondja, mire van esély egy ismeretlen üregben (❓), mielőtt beleásol' },
@@ -487,10 +483,6 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
 
       <div className="ui-card fv-top">
         <b>⛏️ A bánya mélye</b>
-        <span className="fv-level" title="A bánya szintje: nő, ha elviszed, amit felhoz. Magasabb szinten jobb gépek jönnek.">
-          <i>{'●'.repeat(level)}</i>
-          {'●'.repeat(MAX_INDUSTRY_LEVEL - level)}
-        </span>
         <span className={`fv-money${snap.money < 0 ? ' is-minus' : ''}`}>{money(snap.money)}</span>
         <span className="fv-speed">
           {([[0, '⏸', 'Szünet (Szóköz)'], [1, '▶', 'Normál'], [3, '▶▶', 'Gyors (T)']] as Array<[GameSpeed, string, string]>).map(([s, label, title]) => (
@@ -526,7 +518,7 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
         </div>
       )}
 
-      <Report r={report} mine={mine} level={level} hasStops={hasStops} />
+      <Report r={report} mine={mine} hasStops={hasStops} />
 
       <div className="fv-bottom">
         <div className={`fv-hint${hint.startsWith('⛔') ? ' is-bad' : ''}`}>{hint}</div>
@@ -663,20 +655,15 @@ const STEPS = [
   ['Csille', 'Kell egy 🛒 csille, ami az aknához viszi a szenet.'],
   ['Kas', 'Vedd meg a 🛗 kast: az hozza fel a szenet.'],
 ] as const;
-const PERKS = [
-  [3, '🚂 mozdony (2× annyi csille)'],
-  [4, '🚜 fejtőgép'],
-  [CREW_LEVEL, '⭐ tapasztalt csapat (+15%)'],
-] as const;
 
-function Report({ r, mine, level, hasStops }: { r: MineReport; mine: MineSim; level: number; hasStops: boolean }) {
+function Report({ r, mine, hasStops }: { r: MineReport; mine: MineSim; hasStops: boolean }) {
   const [open, setOpen] = useState(true);
   const bars = [
     ['cut', '👷 Fejtés', r.cut],
     ['haul', '🛒 Csillék', r.haul],
     ['lift', '🛗 Kas', r.lift],
   ] as const;
-  const top = Math.max(r.cut, r.haul, r.lift, 1), next = PERKS.find(([l]) => l > level);
+  const top = Math.max(r.cut, r.haul, r.lift, 1);
   const stored = PLACED.filter((k) => mine.store[k]).map((k) => `${mine.store[k]} ${GEAR[k].label.toLowerCase()}`);
   const setup = r.state === 'setup';
   return (
@@ -713,21 +700,35 @@ function Report({ r, mine, level, hasStops }: { r: MineReport; mine: MineSim; le
                 <span>
                   💵 bér, gépek: {money(r.wages)} / hó
                 </span>
-                <b>🪨 {Math.round(r.out)} / hó</b>
+                <b title="Ennyit tud most a bánya, ha mind elviszed">🪨 {Math.round(r.out)} / hó</b>
               </div>
+              <Lasts r={r} />
               <Advice r={r} mine={mine} />
             </>
           )}
           {stored.length > 0 && <p className="fv-dim">📦 Raktárban, ingyen lerakható: {stored.join(', ')}</p>}
           {!hasStops && <p className="fv-tip is-bad">⚠️ A bányának nincs megállója: építs mellé rakodót vagy vasútállomást.</p>}
-          {next && !setup && (
-            <p className="fv-dim">
-              {next[0]}. szinttől: {next[1]}
-            </p>
-          )}
+          {!setup && <Upgrades all={MINE_UPGRADES} has={mine.upgrades} buy={(k) => mine.buyUpgrade(k)} />}
         </>
       )}
     </div>
+  );
+}
+
+/** What is taken away, and how long the seams last by that. */
+function Lasts({ r }: { r: MineReport }) {
+  return (
+    <>
+      <div className="fv-sum" title="Az utolsó kb. 3 hónap átlaga">
+        <span>🚚 Elszállítva</span>
+        <b>{r.hauled === null ? 'még semmi' : `${Math.round(Math.min(r.hauled, r.out))} / hó`}</b>
+      </div>
+      <div className="fv-sum" title="A mostani elszállítással számolva. Amit nem visznek el, az a földben marad.">
+        <span>🪨 A fejtett telepek ({Math.round(r.digging)} szén)</span>
+        <b>{r.months === null ? '–' : months(r.months)}</b>
+      </div>
+      {r.waiting >= 1 && <p className="fv-dim">➕ {Math.round(r.waiting)} szén vár még kiásva: küldj oda bányászt és csillét.</p>}
+    </>
   );
 }
 
@@ -735,18 +736,18 @@ function Advice({ r, mine }: { r: MineReport; mine: MineSim }) {
   if (r.state === 'alarm') return <p className="fv-tip is-bad">🌊 Riadó! {mine.pumps ? `${mine.pumps} szivattyú dolgozik: többel hamarabb kész.` : 'Vegyél szivattyút, addig áll a munka.'}</p>;
   if (r.state === 'flood') return <p className="fv-tip is-bad">💧 Emelkedik a víz: {r.pumpsNeeded} szivattyú kell, most {mine.pumps} van.</p>;
   if (r.state === 'nostop') return null;
-  if (r.state === 'full') return <p className="fv-tip is-bad">⚠️ Tele a rakodó: küldj érte több járművet.</p>;
+  if (r.state === 'full') return <p className="fv-tip is-bad">⚠️ Tele a rakodó, ezért áll a fejtés: küldj érte több járművet. A szén addig a földben marad.</p>;
   if (r.digging < 1) return r.coming ? <p className="fv-tip">⛏️ Ássák az utat a telephez.</p> : <p className="fv-tip is-bad">⚠️ Most sehol nem fejtenek szenet: áss egy új telephez{r.left < 1 ? ', előbb vegyél új területet' : ''}.</p>;
   if (r.months !== null && r.months < SOON)
     return (
       <p className="fv-tip is-bad">
-        ⏳ A fejtett telepek {months(r.months)}ra elegendők. {r.left - r.digging > 50 ? 'Kezdj el ásni a következőhöz.' : 'Nincs több telep: vegyél új területet lent.'}
+        ⏳ Hamarosan elfogynak a fejtett telepek. {r.left - r.digging > 50 ? 'Kezdj el ásni a következőhöz.' : 'Nincs több telep: vegyél új területet lent.'}
       </p>
     );
   const more = { lift: 'erősebb kassal', haul: 'több csillével', cut: 'több bányásszal' }[r.slow];
   return (
     <p className="fv-tip">
-      💡 Többet adna {more}.{r.months !== null && ` A fejtett telepek még ${months(r.months)}ig tartanak.`}
+      💡 Többet adna {more}.
     </p>
   );
 }

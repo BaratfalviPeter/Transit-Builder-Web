@@ -22,6 +22,8 @@
  * The money is the caller's business: every order has its price asked first.
  */
 
+import { MILL_UPGRADES, savedUpgrades } from './upgrades';
+
 /** Seconds in a month (production.ts). */
 const MONTH = 30;
 
@@ -245,12 +247,10 @@ export const MACHINE: Record<MachineId, { label: string; icon: string; cost: num
 export const machineRate = (k: number) => (k ? 20 * k ** 1.15 : 0);
 export const machinePrice = (id: MachineId, k: number) => Math.round((MACHINE[id].cost * k ** 1.15) / 10) * 10;
 export const machineWage = (k: number) => 6 * k;
-/** The biggest machine an industry level allows. */
-export const machineLimit = (level: number) => (level >= 5 ? 6 : level + 1);
-/** From this level on the mill has its big hall / an experienced crew. */
-export const HALL_LEVEL = 3;
+/** The biggest a machine gets. */
+export const BIGGEST = 6;
+/** What the big hall / the skilled people bring. */
 export const HALL_BONUS = 1.15;
-export const SKILL_LEVEL = 5;
 export const SKILL_BONUS = 1.15;
 
 /** Money for the giant tree. */
@@ -373,6 +373,10 @@ export interface MillSave {
   cash: number;
   seeds: number;
   made: number;
+  /** Bought upgrades (not in saves from when the level brought them). */
+  upgrades?: string[];
+  /** Share of the last months without room for the planks. */
+  idle?: number;
 }
 
 function random(seed: number): () => number {
@@ -431,6 +435,8 @@ export class MillSim {
 
   private readonly rnd: () => number;
   private carry = 0;
+  /** Share of the last three months spent waiting for room at the stops. */
+  private idle = 0;
   /** Planks made a month, lately. */
   private made = 0;
   /** Seconds until the next storm. */
@@ -442,7 +448,8 @@ export class MillSim {
   private seeding = 0;
   private stops = true;
   private room = true;
-  private level = 2;
+  /** Bought for good (upgrades.ts). */
+  upgrades = new Set<keyof typeof MILL_UPGRADES>();
   private nextId = 1;
   private version = 0;
   private nextNews = 1;
@@ -537,7 +544,7 @@ export class MillSim {
   }
   machineProblem(id: MachineId): string | null {
     const k = this.machines[id] + 1;
-    return k > machineLimit(6) ? 'Ennél nagyobb nincs' : k > machineLimit(this.level) ? `A fatelep ${k - 1}. szintjétől` : null;
+    return k > BIGGEST ? 'Ennél nagyobb nincs' : null;
   }
   upgrade(id: MachineId): boolean {
     if (this.machineProblem(id)) return false;
@@ -569,11 +576,11 @@ export class MillSim {
   // ------------------------------------------------------------ how it goes
 
   private skill(): number {
-    return this.level >= SKILL_LEVEL ? SKILL_BONUS : 1;
+    return this.upgrades.has('skill') ? SKILL_BONUS : 1;
   }
   /** Logs a month the line saws. */
   lineRate(): number {
-    return Math.min(...MACHINES.map((m) => machineRate(this.machines[m]))) * (this.level >= HALL_LEVEL ? HALL_BONUS : 1);
+    return Math.min(...MACHINES.map((m) => machineRate(this.machines[m]))) * (this.upgrades.has('hall') ? HALL_BONUS : 1);
   }
   /** Something can fetch the logs of a plot. */
   reached(p: Plot): boolean {
@@ -658,7 +665,8 @@ export class MillSim {
     const share = logs > 0 ? river / logs : 0;
     const haul = share > 0.95 ? 999 : share > 0 ? Math.min(999, carried > 0 ? carried / (1 - share) : river) : carried;
     const line = this.lineRate(), can = Math.min(cut, haul, line);
-    const short = can > 0 ? this.runsShort(can, plant > 0) : null;
+    // (While the stops are full nothing is sawn: only what is taken away counts.)
+    const short = can > 0 ? this.runsShort(can * (1 - this.idle), plant > 0) : null;
     const step = !crew.cutter ? 0 : haul <= 0 ? 1 : line <= 0 ? 2 : !crew.planter ? 3 : 4;
     const waiting = this.pond >= 1 || this.rafts.length > 0 || mine.some((p) => p.logs >= 1 && this.reached(p)) || this.haulers.some((h) => h.n > 0);
     return {
@@ -731,11 +739,11 @@ export class MillSim {
    * `dt` seconds go by. `stops`: somebody can take the planks; `room`: they
    * have place for them. Returns the whole units made.
    */
-  tick(dt: number, level: number, stops: boolean, room: boolean): number {
-    this.level = level;
+  tick(dt: number, stops: boolean, room: boolean): number {
     this.stops = stops;
     this.room = room;
     if (this.empty) return 0;
+    this.idle += ((room ? 0 : 1) - this.idle) * Math.min(1, dt / (3 * MONTH));
     this.clock += dt;
     // (Slow things: twice a second.)
     this.slowT += dt;
@@ -1006,7 +1014,7 @@ export class MillSim {
       this.hire(k);
     };
     for (const m of MACHINES)
-      while (machineRate(this.machines[m]) * (this.level >= HALL_LEVEL ? HALL_BONUS : 1) < want - 0.5 && !this.machineProblem(m)) {
+      while (machineRate(this.machines[m]) * (this.upgrades.has('hall') ? HALL_BONUS : 1) < want - 0.5 && !this.machineProblem(m)) {
         cost += machinePrice(m, this.machines[m] + 1);
         this.upgrade(m);
       }
@@ -1033,9 +1041,8 @@ export class MillSim {
     return cost;
   }
   /** The price of `settle(want)`, without doing it. */
-  settlePrice(want: number, level: number): number {
+  settlePrice(want: number): number {
     const m = MillSim.from(this.exportState());
-    m.level = level;
     return m.settle(want);
   }
 
@@ -1069,10 +1076,14 @@ export class MillSim {
       cash: r2(this.cash),
       seeds: this.seeds,
       made: r2(this.made),
+      idle: r2(this.idle),
+      upgrades: [...this.upgrades],
     };
   }
-  static from(s: MillSave): MillSim {
+  /** (`level`: the industry's, in a save from when there were levels.) */
+  static from(s: MillSave, level = 1): MillSim {
     const m = new MillSim(s.seed);
+    m.upgrades = savedUpgrades(MILL_UPGRADES, s.upgrades, level, { hall: 3, skill: 5 });
     for (const q of s.plots) {
       const p = m.plots[q.id];
       if (!p) continue;
@@ -1094,20 +1105,18 @@ export class MillSim {
     m.cash = s.cash;
     m.seeds = s.seeds;
     m.made = s.made;
+    m.idle = s.idle ?? 0;
     m.staff();
     return m;
   }
 
-  /** The industry's level (its machines depend on it). */
-  setLevel(level: number): void {
-    this.level = level;
-  }
-  getLevel(): number {
-    return this.level;
+  buyUpgrade(k: keyof typeof MILL_UPGRADES): void {
+    this.upgrades.add(k);
+    this.touch();
   }
   /** Nothing has been set up yet. */
   get empty(): boolean {
-    return !this.bridge && CREW_KINDS.every((k) => !this.crew[k] && !this.store[k]) && MACHINES.every((m) => !this.machines[m]) && this.owned.length <= FIRST_PLOTS.length;
+    return !this.bridge && !this.upgrades.size && CREW_KINDS.every((k) => !this.crew[k] && !this.store[k]) && MACHINES.every((m) => !this.machines[m]) && this.owned.length <= FIRST_PLOTS.length;
   }
 
   getVersion = (): number => this.version;

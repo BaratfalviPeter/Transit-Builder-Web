@@ -24,6 +24,7 @@
 
 import { ROT_DIR, type Rot } from './interior';
 import { LaidOut, footprint } from './layout';
+import { REFINERY_UPGRADES, savedUpgrades } from './upgrades';
 import { bits, joined, opposite, piping } from './piping';
 
 export const HALL_W = 18;
@@ -43,7 +44,6 @@ export interface PartDef {
   cost: number;
   /** Tiles along its direction, and across it. */
   size: readonly [number, number];
-  level?: number;
   /** As many as may stand here. */
   max?: number;
   hint: string;
@@ -54,9 +54,9 @@ export const PARTS: Record<PartKind, PartDef> = {
   furnace: { label: 'Kemence', icon: '🔥', cost: 2500, size: [3, 2], max: 3, hint: 'Felforrósítja az olajat. Az egyik végén kéri, a másikon adja tovább a toronynak.' },
   tower: { label: 'Lepárlótorony', icon: '🗼', cost: 2000, size: [3, 3], max: 1, hint: 'Itt válik szét a forró olaj. Emeletenként építed: minél magasabb, annál több benzin lesz ugyanannyi olajból.' },
   tank: { label: 'Tartály', icon: '🛢️', cost: 800, size: [2, 2], hint: 'A torony csapjaiból ide folyik minden. Mindegy, melyik oldalán mész be.' },
-  mixer: { label: 'Keverő', icon: '🥣', cost: 3000, size: [3, 3], level: 2, max: 1, hint: 'A benzinhez egy kis középpárlatot is kever, így több lesz belőle. Később jobb benzint is készít.' },
-  cracker: { label: 'Krakkoló', icon: '♨️', cost: 8000, size: [3, 3], level: 4, max: 2, hint: 'A maradékból és a középpárlatból is benzint csinál. Ez kell a jobb benzinhez.' },
-  lab: { label: 'Labor', icon: '🧪', cost: 1500, size: [3, 2], level: 3, max: 1, hint: 'Pontosabb lepárlás: egy kicsivel több benzin. Nélküle nincs jó és prémium benzin.' },
+  mixer: { label: 'Keverő', icon: '🥣', cost: 3000, size: [3, 3], max: 1, hint: 'A benzinhez egy kis középpárlatot is kever, így több lesz belőle. Később jobb benzint is készít.' },
+  cracker: { label: 'Krakkoló', icon: '♨️', cost: 8000, size: [3, 3], max: 2, hint: 'A maradékból és a középpárlatból is benzint csinál. Ez kell a jobb benzinhez.' },
+  lab: { label: 'Labor', icon: '🧪', cost: 1500, size: [3, 2], max: 1, hint: 'Pontosabb lepárlás: egy kicsivel több benzin. Nélküle nincs jó és prémium benzin.' },
   sofa: { label: 'Pihenősarok', icon: '🛋️', cost: 200, size: [2, 2], hint: 'Egy pihenősarok 5%-kal gyorsítja a kemencéket (a többi már csak szép).' },
   plant: { label: 'Növény', icon: '🪴', cost: 20, size: [1, 1], hint: 'Csak a hangulat miatt.' },
   crude: pipe('Olajcső', '⚫'),
@@ -93,17 +93,14 @@ export type Placed = Omit<Part, 'id'>;
 
 /** Oil a second a furnace heats. */
 export const FURNACE_RATE = 0.8;
-/** From this level on the furnaces have new burners. */
-export const BURNER_LEVEL = 5;
 export const BURNER_GAIN = 1.25;
 export const SOFA_SPEED = 1.05;
 /** Share of the heat lost on every tile of the hot pipe after the first two. */
 const COOLS = 0.02;
 
-/** The tower: the fewest floors it works with, and the most by the refinery's level. */
+/** The tower: the fewest floors it works with, and the most it can get. */
 export const MIN_FLOORS = 3;
-const TALLEST = [4, 5, 6, 7, 8];
-export const maxFloors = (level: number): number => TALLEST[Math.min(TALLEST.length, Math.max(1, level)) - 1];
+export const MAX_FLOORS = 8;
 export const FLOOR_COST = 1500;
 export const TAP_COST = 300;
 /** Of 100 oil: petrol / middle distillate / residue by the number of floors (from MIN_FLOORS on); the rest is gas. */
@@ -138,10 +135,10 @@ const DRAIN = 14;
 
 /** Grades of petrol: how much better they are paid, and what goes into them (cracked petrol at least, middle distillate at most). */
 export type Grade = 'plain' | 'good' | 'premium';
-export const GRADES: Record<Grade, { label: string; pay: number; cracked: number; mid: number; level: number; hint: string }> = {
-  plain: { label: 'Sima', pay: 1, cracked: 0, mid: 0.15, level: 1, hint: 'Bármiből elkészül: ebből lesz a legtöbb.' },
-  good: { label: 'Jó', pay: 1.2, cracked: 0.1, mid: 0.1, level: 4, hint: 'Legalább 10% krakkolt benzin kell bele.' },
-  premium: { label: 'Prémium', pay: 1.4, cracked: 0.25, mid: 0, level: 5, hint: 'Legalább 25% krakkolt benzin kell bele, és nem kerülhet bele középpárlat.' },
+export const GRADES: Record<Grade, { label: string; pay: number; cracked: number; mid: number; hint: string }> = {
+  plain: { label: 'Sima', pay: 1, cracked: 0, mid: 0.15, hint: 'Bármiből elkészül: ebből lesz a legtöbb.' },
+  good: { label: 'Jó', pay: 1.2, cracked: 0.1, mid: 0.1, hint: 'Legalább 10% krakkolt benzin kell bele.' },
+  premium: { label: 'Prémium', pay: 1.4, cracked: 0.25, mid: 0, hint: 'Legalább 25% krakkolt benzin kell bele, és nem kerülhet bele középpárlat.' },
 };
 /** What the mixer makes of what it has: the chosen grade as far as the cracked petrol goes, plain petrol of the rest. */
 export function mix(have: { petrol: number; cracked: number; mid: number }, grade: Grade): { petrol: number; cracked: number; mid: number; best: number; plain: number } {
@@ -158,9 +155,6 @@ export function mix(have: { petrol: number; cracked: number; mid: number }, grad
   return { petrol: have.petrol, cracked: have.cracked, mid: mid + m, best, plain: rest + m };
 }
 
-/** To reach the next level: petrol a month taken away, on average (index: the level now). */
-export const REFINERY_LEVEL_FUEL = [0, 8, 14, 22, 36] as const;
-const TOP_LEVEL = 5;
 
 // ---- layout
 
@@ -211,9 +205,8 @@ const clash = (a: PartKind, b: PartKind) => !isPipe(a) || !isPipe(b) || a === b;
 const replaces = (a: PartKind, b: PartKind) => isPipe(b) && (!isPipe(a) || a === b);
 
 /** Why a part can't stand there (for the player), or null. */
-export function partProblem(parts: readonly Part[], p: Placed, level: number): string | null {
-  const def = PARTS[p.kind], need = def.level ?? 1;
-  if (level < need) return `A finomító ${need}. szintjétől`;
+export function partProblem(parts: readonly Part[], p: Placed): string | null {
+  const def = PARTS[p.kind];
   if (def.max && parts.filter((q) => q.kind === p.kind).length >= def.max) return def.max > 1 ? `Legfeljebb ${def.max} fér a csarnokba` : 'Egy elég belőle';
   const tiles = partTiles(p);
   if (tiles.some(([x, z]) => !inside(x, z))) return 'Kilóg a csarnokból';
@@ -355,7 +348,7 @@ export interface Flow {
   a: [number, number];
   b: [number, number];
 }
-/** What the layout is good for (worked out anew when it or the level changes). */
+/** What the layout is good for (worked out anew when it or its upgrades change). */
 interface Net {
   tower: Part | null;
   /** Oil a second the furnaces send up the tower. */
@@ -381,12 +374,14 @@ interface Net {
 
 export interface RefinerySave {
   parts: Placed[];
-  level: number;
+  /** Bought upgrades. */
+  upgrades?: string[];
+  /** (From when there were levels.) */
+  level?: number;
   grade: Grade;
   stock: Record<Cut | 'cracked', number>;
-  /** Petrol taken away a month, on average, and the months since the level changed. */
+  /** Petrol taken away a month, on average. */
   sent: number;
-  months: number;
   /** How much better than plain the petrol waiting for the lorries is paid. */
   pay: number;
 }
@@ -441,7 +436,8 @@ const none = (): Record<Cut | 'cracked', number> => ({ petrol: 0, mid: 0, heavy:
 export class RefinerySim extends LaidOut<Placed, Part> {
   private net: Net | null = null;
   private chosen: Grade = 'plain';
-  private level = 1;
+  /** Bought for good (upgrades.ts). */
+  upgrades = new Set<keyof typeof REFINERY_UPGRADES>();
   private stock = none();
   /** Smoothed: oil used, petrol made, burned on the flare, going through the crackers (a second). */
   private now = { oil: 0, fuel: 0, lost: 0, crack: 0 };
@@ -450,11 +446,8 @@ export class RefinerySim extends LaidOut<Placed, Part> {
   private spilt: Record<Cut, number> = { petrol: 0, mid: 0, heavy: 0 };
   private sentNow = 0;
   private sent = 0;
-  private months = 0;
   /** See RefinerySave. */
   pay = 1;
-  /** The level went up at the last month's end. */
-  trend = 0;
 
   // ---------------------------------------------------------------- layout
 
@@ -466,7 +459,7 @@ export class RefinerySim extends LaidOut<Placed, Part> {
     return partTiles(b).some(([x, z]) => mine.has(key(x, z)));
   }
   get empty(): boolean {
-    return !this.list.length;
+    return !this.list.length && !this.upgrades.size;
   }
   get grade(): Grade {
     return this.chosen;
@@ -479,7 +472,7 @@ export class RefinerySim extends LaidOut<Placed, Part> {
   turned(p: Part): Part[] | null {
     const [ax, az] = partCorner(p.kind, 0, 0, p.rot), rot = ((p.rot + 1) % 4) as Rot;
     const [x, z] = partCorner(p.kind, p.x - ax, p.z - az, rot), next: Placed = { ...bare(p), x, z, rot };
-    if (partProblem(this.list.filter((q) => q.id !== p.id), next, Infinity)) return null;
+    if (partProblem(this.list.filter((q) => q.id !== p.id), next)) return null;
     return this.with([next]).filter((q) => q.id !== p.id);
   }
   /** The layout with the tower changed. */
@@ -490,8 +483,8 @@ export class RefinerySim extends LaidOut<Placed, Part> {
   floorProblem(): string | null {
     const t = this.tower;
     if (!t) return 'Előbb tedd le a tornyot';
-    if ((t.floors ?? 1) < maxFloors(this.level)) return null;
-    return this.level < TOP_LEVEL ? `Ennél magasabb a ${this.level + 1}. szinttől lehet` : 'Ennél magasabb nem lehet';
+    if ((t.floors ?? 1) < MAX_FLOORS) return null;
+    return 'Ennél magasabb nem lehet';
   }
   withFloor(): Part[] {
     return this.towered((t) => ({ floors: (t.floors ?? 1) + 1 }));
@@ -510,14 +503,15 @@ export class RefinerySim extends LaidOut<Placed, Part> {
   }
   /** Why this grade can't be made here, or null. */
   gradeProblem(g: Grade): string | null {
-    if (this.level < GRADES[g].level) return `${GRADES[g].level}. szinttől`;
     if (g === 'plain') return null;
     const n = this.work();
     if (!n.lab) return 'Labor kell hozzá';
     return n.crackers ? null : 'Működő krakkoló kell hozzá';
   }
-  getLevel(): number {
-    return this.level;
+  buyUpgrade(k: keyof typeof REFINERY_UPGRADES): void {
+    this.upgrades.add(k);
+    this.net = null;
+    this.tell();
   }
   /** Petrol was taken away (negative: brought back). */
   took(n: number): void {
@@ -583,7 +577,7 @@ export class RefinerySim extends LaidOut<Placed, Part> {
     const crude = this.walk('crude', [INLET], flows);
     // The hot oil, from each furnace on its own (its way counts: it cools).
     let heat = 0;
-    const speed = FURNACE_RATE * (this.level >= BURNER_LEVEL ? BURNER_GAIN : 1) * (of('sofa').length ? SOFA_SPEED : 1);
+    const speed = FURNACE_RATE * (this.upgrades.has('burners') ? BURNER_GAIN : 1) * (of('sofa').length ? SOFA_SPEED : 1);
     const hot = furnaces.filter((f) => {
       const seen: Flow[] = [], way = this.walk('hot', outs([f], 'hot'), seen).into.get(tower?.id ?? -1);
       const fed = crude.into.has(f.id);
@@ -725,15 +719,6 @@ export class RefinerySim extends LaidOut<Placed, Part> {
   closeMonth(): void {
     this.sent += (this.sentNow - this.sent) / 3;
     this.sentNow = 0;
-    this.months++;
-    this.trend = 0;
-    if (this.level < TOP_LEVEL && this.months >= 2 && this.sent >= REFINERY_LEVEL_FUEL[this.level]) {
-      this.level++;
-      this.months = 0;
-      this.trend = 1;
-      this.net = null;
-      this.tell();
-    }
   }
 
   /** What 100 oil turn into in the long run, with this grade. */
@@ -817,7 +802,6 @@ export class RefinerySim extends LaidOut<Placed, Part> {
 
   /** `size` 1: a small one (petrol only), 2: with the mixer, 3: with the cracker and three furnaces. */
   settle(size: 1 | 2 | 3): void {
-    this.level = Math.max(this.level, [2, 3, 4][size - 1]);
     if (size < 3) this.list = this.with0(size === 1 ? SMALL : MEDIUM);
     else this.list = this.with0([...BIG, ...FURNACES[2]]);
     this.past = [];
@@ -836,23 +820,22 @@ export class RefinerySim extends LaidOut<Placed, Part> {
   // ---------------------------------------------------------------- saving
 
   exportState(): RefinerySave {
-    return { parts: this.list.map(bare), level: this.level, grade: this.chosen, stock: { ...this.stock }, sent: this.sent, months: this.months, pay: this.pay };
+    return { parts: this.list.map(bare), upgrades: [...this.upgrades], grade: this.chosen, stock: { ...this.stock }, sent: this.sent, pay: this.pay };
   }
   static from(s: RefinerySave): RefinerySim {
     const r = new RefinerySim(), num = (v: unknown, a: number, b: number, or: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : or);
     // (Only what can really stand there: a save may come from another version.)
     const ok: Part[] = [];
     for (const q of s.parts ?? []) {
-      if (!(q.kind in PARTS) || partProblem(ok, q, Infinity)) continue;
-      const p = q.kind === 'tower' ? { ...bare(q), floors: Math.round(num(q.floors, 1, maxFloors(TOP_LEVEL), 1)), taps: CUTS.filter((c) => q.taps?.includes(c)) } : bare(q);
+      if (!(q.kind in PARTS) || partProblem(ok, q)) continue;
+      const p = q.kind === 'tower' ? { ...bare(q), floors: Math.round(num(q.floors, 1, MAX_FLOORS, 1)), taps: CUTS.filter((c) => q.taps?.includes(c)) } : bare(q);
       ok.push({ ...p, id: r.nextId++ });
     }
     r.list = ok;
-    r.level = Math.round(num(s.level, 1, TOP_LEVEL, 1));
+    r.upgrades = savedUpgrades(REFINERY_UPGRADES, s.upgrades, num(s.level, 1, 5, 1), { burners: 5 });
     r.chosen = s.grade in GRADES ? s.grade : 'plain';
     for (const c of [...CUTS, 'cracked'] as const) r.stock[c] = num(s.stock?.[c], 0, 9 * TANK_HOLDS, 0);
     r.sent = num(s.sent, 0, 1e4, 0);
-    r.months = num(s.months, 0, 1e4, 0);
     r.pay = num(s.pay, 1, 2, 1);
     return r;
   }

@@ -8,7 +8,7 @@
  */
 
 import * as THREE from 'three';
-import { BAY, FLOOR_D, FLOOR_W, FORKLIFT_LEVEL, INTAKE, MACHINES, PIECES, PORT, ROBOT_LEVEL, beltPoint, isMachine, portOf, sizeOf, tilesOf, type FactoryFloor, type MachineKind, type Piece } from '../sim/factory';
+import { BAY, FLOOR_D, FLOOR_W, INTAKE, MACHINES, PIECES, PORT, beltPoint, isMachine, portOf, sizeOf, tilesOf, type FactoryFloor, type MachineKind, type Piece } from '../sim/factory';
 import { rnd, type Geoms, type Slot, type V3 } from '../render/modelKit';
 import { H, LAMPS, LANE_X, PALLET_Z, ROOFS, SUN, T, X0, Z0, Z1, hallGeoms, kit, sunbeams } from './hall';
 import * as M from './pieces';
@@ -189,7 +189,6 @@ export interface Watch {
   /** Planks waiting at the factory, goods waiting at its stops. */
   planks: number;
   goods: number;
-  level: number;
 }
 
 export class FactoryStage {
@@ -223,7 +222,8 @@ export class FactoryStage {
   private pn = 0;
   private t = 0;
   private goodsWas = -1;
-  private level = 0;
+  /** Its upgrades, as last drawn (null: nothing has been drawn). */
+  private upgrades: ReadonlySet<string> | null = null;
 
   /** `light`: for weak machines — smaller shadows, no light from the lamps. */
   constructor(private readonly floor: FactoryFloor, light = false) {
@@ -346,13 +346,13 @@ export class FactoryStage {
 
   // ---------------------------------------------------------------- layout → models
 
-  private sync(level: number): void {
-    const { pieces } = this.floor;
-    if (pieces === this.pieces && level === this.level) return;
-    const first = this.level === 0;
+  private sync(): void {
+    const { pieces, upgrades } = this.floor;
+    if (pieces === this.pieces && upgrades === this.upgrades) return;
+    const first = !this.upgrades;
     this.pieces = pieces;
-    this.level = level;
-    const robotic = level >= ROBOT_LEVEL;
+    this.upgrades = upgrades;
+    const robotic = upgrades.has('robots'), lift = upgrades.has('forklift');
     const ids = new Map(pieces.map((p) => [p.id, p]));
     for (const [id, s] of this.shown) {
       const p = ids.get(id);
@@ -374,13 +374,13 @@ export class FactoryStage {
     }
     for (const s of Object.values(this.belts)) s.done();
     this.pipes();
-    this.strings.visible = level >= 3;
+    this.strings.visible = upgrades.size > 0;
     if (robotic && !this.bayRobot) this.bayRobot = new Robot(this.bayRobotO, PORT_X - 0.35, PORT_Z + 1.62, '#4f8fb0', 1.12);
     this.bayRobotO.visible = robotic;
     // (With the robot there, the worker only has the pallet truck to push.)
-    this.bayWorker.o.visible = level < FORKLIFT_LEVEL;
-    this.forkBody.visible = level >= FORKLIFT_LEVEL;
-    this.truckBody.visible = level < FORKLIFT_LEVEL;
+    this.bayWorker.o.visible = !lift;
+    this.forkBody.visible = lift;
+    this.truckBody.visible = !lift;
   }
 
   private make(p: Piece, robotic: boolean, still: boolean): Shown {
@@ -444,7 +444,7 @@ export class FactoryStage {
   frame(dt: number, speed: number, open: number, w: Watch): void {
     const d = Math.min(dt, 0.1) * speed;
     this.t += d;
-    this.sync(w.level);
+    this.sync();
     for (const s of this.goods.values()) s.clear();
     this.pn = 0;
     this.moveBelts();
@@ -582,7 +582,7 @@ export class FactoryStage {
     // Loading.
     if (!bay.move && bay.queue.length && bay.trip === null && bay.done.length < SLOTS) bay.move = { fine: bay.queue.shift() as boolean, u: 0 };
     let hand: V3 = [PORT_X, BY + 0.75, PORT_Z];
-    const robotic = this.level >= ROBOT_LEVEL;
+    const robotic = this.floor.upgrades.has('robots');
     let go = 0, holds = false;
     if (bay.move) {
       const m = bay.move, [sx, sy, sz] = slotAt(bay.done.length);

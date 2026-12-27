@@ -52,17 +52,17 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 
 - Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát, a fatelepet, a gyárat, az erőművet és a finomítót előbb belül is ki kell építeni.
 - Egy térképen több is van a legtöbb iparból; a helyüket a térkép adja, te a szállítást építed.
-- **Szintek (1–5):** ha elviszed, amit termel, fejlődik; ha nem, visszaesik.
+- **Mennyit termel?** Amennyit bent kiépítettél. Az épület fölött 🚚 % mutatja, ennek mekkora részét viszed el; ami nem fér a megállóba, azt meg sem termeli.
 - Szállításkor a **mennyiség, a távolság és a menetidő** számít: a lassú út kevesebbet ér.
 
 ### A bánya belseje
 
 - Kijelölés → bányára kattintva **„Belépés a bányába”**. A bánya **üresen indul, és csak azt adja, amit bent kiépítesz**: járat a szénig → bányász → csille → kas.
 - A leggyengébb láncszem dönt (fejtés, csillék, kas); a kártya mutatja, melyik az.
-- **A telepek elfogynak** (kiírja, mennyi szén van még, és kb. hány hónapra elég; 🔔 előre szól). Lefelé nincs vége: területenként lehet tovább venni, a föld véletlenszerű.
+- **A telepek elfogynak** (kiírja, mennyi szén van még, és a tényleges elszállítással kb. hány hónapra elég; 🔔 előre szól). Amit nem visznek el, az a földben marad. Lefelé nincs vége: területenként lehet tovább venni, a föld véletlenszerű.
 - Amit egyszer megvettél, az a raktárba kerül, és **ingyen újra lerakható**.
 - **Víz és kockázat:** mélyebben több szivattyú kell. Az ismeretlen üregben (❓) kristály, őslény, víz vagy semmi lehet; a próbafúrás megmondja az esélyeket. Vízbetöréskor áll a munka, amíg ki nem szivattyúzzák.
-- Távoli járatba szellőző kell. A bányászok havi bért kapnak, a gépek is havonta kerülnek pénzbe; a pihenő 10%-kal gyorsítja a munkát. Szinttel nyílik a mozdony (3), a fejtőgép (4) és a tapasztalt csapat (5).
+- Távoli járatba szellőző kell. A bányászok havi bért kapnak, a gépek is havonta kerülnek pénzbe; a pihenő 10%-kal gyorsítja a munkát. Később jöhet mozdony, fejtőgép és egy tapasztalt csapat (+15%).
 - Kész berendezés nincs, minden bányát neked kell kiépítened. Csak régi mentésben kapnak ilyet a már használt bányák.
 
 ### A fatelep belseje
@@ -72,7 +72,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - Parcellánként beállítható, **mit ültessenek** (fenyő; nyár: gyors, vízpartra; tölgy: lassú, sokat ér), **mikor vágják ki**, és legyen-e ritkítás. Bármikor „Vágd ki most” vagy „Pihenjen”.
 - **20 parcella** vehető egymás mellett, az út magától épül hozzájuk. A vízparti rönk ingyen leúszik a folyón, a távoliakhoz faszállító autó kell, a túlpartra fahíd. Van öreg tölgyes és egy óriásfa is: kivágod a pénzért, vagy hagyod, hogy magot szórjon.
 - Ritkán **vihar** dönt ki fákat: szedd össze őket, mielőtt elkorhadnak.
-- A gépek a telep szintjével nőhetnek; 3. szinttől nagy csarnok, 5.-től gyakorlott csapat. Régi mentésben a már használt fatelepek működő telepet kapnak.
+- A gépek 6 méretig nőhetnek; pénzért nagy csarnok és gyakorlott csapat is jár (+15%). Régi mentésben a már használt fatelepek működő telepet kapnak.
 
 ### A gyár belseje
 
@@ -80,7 +80,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - **2 deszkából 3 áru** lesz, festve (festőkabin a csomagoló előtt) 4.
 - Egy egyszerű sor havi 16 deszkát bír, nagyjából egy kezdő fatelepét. A kártya mutatja, melyik gép a leglassabb: tegyél mellé még egyet, elosztóval. Amit a sor nem bír, az a rakodónál gyűlik.
 - Ha a gyárnak van megállója, de nincs kész a sora, a 🔔 szól. Régi mentésben a már használt gyárak kész sort kapnak; amit te építettél, az marad.
-- A gyár szintjével nyílik a festőkabin (3), a robotok (4) és a targonca (5). Bontáskor minden visszajár.
+- Festőkabinnal többet ér a deszka; pénzért robotok (az összeszerelés 1,5×) és targonca (minden gép +25%) is vehető. Bontáskor minden visszajár.
 
 ### Az erőmű belseje
 
@@ -89,7 +89,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - **Csövek:** csak ott kapcsolódnak, ahová húzod őket, egymás mellett is elférnek. Csővel a kézben nyíl mutatja, hol hiányzik még; a piros sapka nyitott véget jelent.
 - **Számít az elrendezés:** a szénhez közel gyorsabban etetnek, a hosszú gőzcső kihűl, egy cső pedig csak egy kazán gőzét viszi el. A kártya megmondja, mi a szűk keresztmetszet.
 - **Télen kb. 30%-kal több áram kell.** A gőztartály a felesleget teszi el ilyenkorra. Fűtés: Takarék / Közepes / Teljes.
-- Az erőmű szintje azzal nő, hogy sok áramot ad: 3. szinttől turbina (kétszer annyi áram ugyanabból a szénből) és vastag cső, 4.-től szénszalag és hűtőtorony, 5.-től jobb égők. Bontáskor minden visszajár.
+- Nagyobb erőműhöz: turbina (kétszer annyi áram ugyanabból a szénből), vastag cső, szénszalag, hűtőtorony, jobb égők. Bármelyiket megveheted, ha van rá pénzed. Bontáskor minden visszajár.
 - **A város havonta fizet az áramért.** Régi mentésben a már használt erőművek kész berendezést kapnak.
 
 ### A finomító belseje
@@ -99,7 +99,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - **Csövek:** egy eszköz van, a színes nyíltól húzd odáig, ahová menjen; amiben indul, azt viszi. Csak az azonos színűek kötődnek össze.
 - **Ne vesszen kárba:** aminek nincs helye, a **fáklyán** ég el. A **keverő** a középpárlatot is a benzinbe teszi, a **krakkoló** a maradékból is benzint csinál.
 - **Sima / jó / prémium benzin:** a jobbért többet fizet a város, de krakkolt benzin kell bele.
-- A szintje azzal nő, hogy sok benzint visznek el: 2. szinttől keverő, 3.-tól labor, 4.-től krakkoló és jó benzin, 5.-től új égők és prémium. Régi mentésben a meglévő finomító kész berendezést kap.
+- Tovább is bővíthető: keverő, labor, krakkoló, új égők. A jó és a prémium benzinhez keverő és krakkoló kell. Régi mentésben a meglévő finomító kész berendezést kap.
 
 ### A város belseje
 
@@ -155,7 +155,7 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 - **Kihasználtság és forgalom:** járatonként látszik, mennyire van tele, mennyit vár és áll dugóban, tanáccsal együtt. A „Forgalom” nézet zöldtől pirosig színezett vonallal mutatja a dugókat az utakon.
 - **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
 - **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Hat mínuszos hónap után csőd.
-- **Város:** árut, deszkát és benzint kér. Kb. 1600 lakosig magától nő, fölötte csak akkor, ha kap elég árut és deszkát, és az áramigényének legalább 80%-a megvan. 2000 lakostól a belső közlekedés is számít. 5000 lakos fölött a kereslet és az áramigény már lassabban nő. A benzin gyorsítja. Ami több a havi keresletnél, azért csak a negyed ár jár.
+- **Város:** árut, deszkát és benzint kér. Kb. 1600 lakosig magától nő, fölötte csak akkor, ha kap elég árut és deszkát, és az áramigényének legalább 80%-a megvan. 2000 lakostól a belső közlekedés is számít. 5000 lakos fölött a kereslet és az áramigény már lassabban nő. A benzin gyorsítja. A kártyája **havonta** számol (az utolsó két hónap átlaga): mennyi érkezik most, mennyi kell a fejlődéshez, és mennyi hiányzik még. Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
 - **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen. A 💬 gombbal visszajelzést küldhetsz.
 - **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is.

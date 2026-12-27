@@ -162,7 +162,7 @@ const PAGES: Page[] = [
           A <b>gyár</b> is üresen indul: bent te rakod össze a <b>gyártósort</b> (fűrész → összeszerelő → csomagoló → rakodó, szalaggal). Amíg nincs kész, a deszka csak gyűlik.
         </p>
         <p>
-          Az iparágak <b>fejlődnek</b> (●●○○○): ha (az utolsó hónapok átlagában) elviszed, amit termelnek, nő a termelésük; ha nem, visszaesnek. Szintváltás után 3 hónapig nem változnak.
+          Hogy egy hely mennyit termel, azon múlik, <b>mit építettél benne</b>: bent bármikor bővítheted. Ami nem fér a megállóba, azt meg sem termeli, ezért vidd el (🚚 % az épület fölött: ennyit viszel el).
         </p>
         <p>
           Tipp: a Járatok panelen a <b>„Csak tele induljon”</b> beállítással a jármű megvárja, amíg megtelik.
@@ -335,7 +335,7 @@ export function Checklist({ done, onDone, onClose }: { done: string[]; onDone: (
 
   const stops = (map.stations ?? []).length;
   const industryStop = (map.stations ?? []).some((s) => map.cells[s.anchor[0]][s.anchor[1]] !== CellType.CityCenter);
-  const delivered = Object.values(city.delivered).some((v) => (v ?? 0) > 0) || Object.values(city.satisfaction ?? {}).some((v) => (v ?? 0) > 0);
+  const delivered = city.satisfaction !== null;
   const live: Record<string, boolean> = {
     stop: industryStop,
     stop2: stops >= 2,

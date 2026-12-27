@@ -28,14 +28,12 @@ import {
   type Station,
 } from '../sim';
 import {
-  BURNER_LEVEL,
   CUTS,
   FLOOR_COST,
   GRADES,
   MIN_FLOORS,
   PARTS,
   PIPE_COST,
-  REFINERY_LEVEL_FUEL,
   TAP_COST,
   cutOf,
   drawPipe,
@@ -64,6 +62,8 @@ import { FLARE_AT, OIL_AT, RefineryStage, floorAt, labelOver, nextFloorAt, openi
 import { PAINT, Y } from './models';
 import { useRefinerySound } from './useRefinerySound';
 import '../plant/plant.css';
+import { REFINERY_UPGRADES } from '../sim/upgrades';
+import { Upgrades } from '../factory/Upgrades';
 import './refinery.css';
 
 type Tool = UnitKind | 'floor' | 'tap' | 'pipe' | 'remove' | null;
@@ -113,7 +113,6 @@ function Hall({ st }: { st: Station }) {
   const [picked, setPicked] = useState<number | null>(null);
   const { leaving, close } = useLeaving();
 
-  const level = plant.getLevel();
   const oil = Math.floor(prod.inboundStock(st.id).oil ?? 0), fuel = Math.floor(prod.stationStock(st.id).fuel ?? 0);
   const report = plant.report();
   const sel = parts.find((p) => p.id === picked) ?? null;
@@ -139,7 +138,7 @@ function Hall({ st }: { st: Station }) {
     const [x, z] = partCorner(tool, tile[0], tile[1], rot);
     const p: Placed = { kind: tool, x, z, rot, ...(tool === 'tower' ? { floors: 1, taps: [] } : {}) };
     const cost = partsCost(plant.with([p])) - partsCost(plant.parts);
-    return { ps: [p], cost, why: partProblem(plant.parts, p, level) ?? (cost > 0 && !game.canAfford(cost) ? 'Nincs rá elég pénz' : null) };
+    return { ps: [p], cost, why: partProblem(plant.parts, p) ?? (cost > 0 && !game.canAfford(cost) ? 'Nincs rá elég pénz' : null) };
   };
   const draft = draftAt(hover);
   const shown = draft && (tool !== 'pipe' || path) ? draft : null;
@@ -173,7 +172,7 @@ function Hall({ st }: { st: Station }) {
       if (tool === 'pipe') {
         const drawn = now(), carries = inHand.current;
         if (drawn && carries && tile) {
-          const next = dragTo(drawn, tile, (x, z) => !partProblem(plant.parts, { kind: carries, x, z, rot: 0 }, level));
+          const next = dragTo(drawn, tile, (x, z) => !partProblem(plant.parts, { kind: carries, x, z, rot: 0 }));
           if (next !== drawn) setPath(next);
         } else if (!drawn) setStuff(part && isPipe(part.kind) ? part.kind : tile ? stuffAt(plant.parts, ...tile) : null);
       }
@@ -252,7 +251,6 @@ function Hall({ st }: { st: Station }) {
     else close();
   };
   const rotate = () => (sel && !tool ? turn(sel) : setRot(((rot + 1) % 4) as Rot));
-  const locked = (t: (typeof TOOLS)[number]) => (isUnit(t) && level < (PARTS[t].level ?? 1) ? (PARTS[t].level as number) : 0);
   const keys = useHallKeys({
     undo,
     back,
@@ -260,7 +258,7 @@ function Hall({ st }: { st: Station }) {
     clear: () => pick('remove'),
     select: () => pick(null),
     removePicked: () => sel && remove(sel),
-    tool: (n) => !locked(TOOLS[n]) && pick(TOOLS[n]),
+    tool: (n) => pick(TOOLS[n]),
   });
 
   /** The tool to take next, while it isn't ready. */
@@ -307,8 +305,6 @@ function Hall({ st }: { st: Station }) {
   return (
     <HallFrame
       title="🗼 A finomító belseje"
-      level={level}
-      levelTitle="A finomító szintje: azzal nő, hogy sok benzint visznek el innen"
       leaving={leaving}
       close={close}
       scene={{ stage, view: VIEW, onFrame, pins, keys, building: tool !== null, seek, onTile, height: path && stuff ? Y[stuff] : undefined }}
@@ -343,14 +339,13 @@ function Hall({ st }: { st: Station }) {
       hint={say}
       bad={!!(draft?.why || tight || noFloor)}
       tools={TOOLS.map((k, i) => {
-        const d = isUnit(k) ? PARTS[k] : EXTRA[k], shut = locked(k);
+        const d = isUnit(k) ? PARTS[k] : EXTRA[k];
         return {
           key: k,
           icon: d.icon,
           name: (isUnit(k) && SHORT[k]) || d.label,
           title: `${d.label}${i < 9 ? ` (${i + 1})` : ''}: ${d.hint}`,
-          cost: shut ? `${shut}. szinttől` : `$${d.cost}${k === 'pipe' ? ' / mező' : ''}`,
-          locked: !!shut,
+          cost: `$${d.cost}${k === 'pipe' ? ' / mező' : ''}`,
           mark: tool === k ? 'on' : next === k ? 'next' : null,
           pick: () => pick(k),
         };
@@ -361,7 +356,7 @@ function Hall({ st }: { st: Station }) {
       removing={tool === 'remove'}
       onRemove={() => pick('remove')}
     >
-      <Report r={report} plant={plant} level={level} oil={oil} fuel={fuel} at={next} />
+      <Report r={report} plant={plant} oil={oil} fuel={fuel} at={next} />
     </HallFrame>
   );
 }
@@ -428,17 +423,11 @@ const STEPS = [
   ['Benzintartály', 'Kell egy 🚰 csap a torony sárga emeletére, és onnan cső egy 🛢️ tartályba.'],
   ['A kamionokhoz', 'A tartály másik oldalától húzz csövet a jobb fal csonkjáig: onnan viszik el a benzint.'],
 ] as const;
-const PERKS = [
-  [2, '🥣 keverő, 5. emelet'],
-  [3, '🧪 labor, 6. emelet'],
-  [4, '♨️ krakkoló, jó benzin, 7. emelet'],
-  [5, '🔥 új égők, prémium benzin, 8. emelet'],
-] as const;
 
-function Report({ r, plant, level, oil, fuel, at }: { r: RefineryReport; plant: RefinerySim; level: number; oil: number; fuel: number; at: Tool }) {
+function Report({ r, plant, oil, fuel, at }: { r: RefineryReport; plant: RefinerySim; oil: number; fuel: number; at: Tool }) {
   const [open, setOpen] = useState(true);
   const ready = r.step >= REFINERY_STEPS;
-  const next = PERKS.find(([l]) => l > level), o = r.outcome, price = ITEMS.fuel.value;
+  const o = r.outcome, price = ITEMS.fuel.value;
   const mixer = plant.parts.find((p) => p.kind === 'mixer'), mixes = !!mixer && plant.unit(mixer).works;
   return (
     <div className={`ui-card fv-report${open ? '' : ' is-shut'}`}>
@@ -523,21 +512,16 @@ function Report({ r, plant, level, oil, fuel, at }: { r: RefineryReport; plant: 
             <span>Kárba megy</span>
             <b className={o.lost > 30 ? 'is-bad' : ''}>{Math.round(o.lost)}%</b>
           </div>
-          <Advice r={r} plant={plant} level={level} fuel={fuel} waiting={oil} />
+          <Advice r={r} plant={plant} fuel={fuel} waiting={oil} />
         </>
       )}
-      {open && next && (
-        <p className="fv-dim">
-          {next[0]}. szinttől: {next[1]}. Szintlépéshez néhány hónapig átlag {REFINERY_LEVEL_FUEL[level]} benzint vigyenek el havonta.
-        </p>
-      )}
-      {open && level >= BURNER_LEVEL && <p className="fv-dim">🔥 Új égők: a kemencék 25%-kal többet bírnak.</p>}
+      {open && ready && <Upgrades all={REFINERY_UPGRADES} has={plant.upgrades} buy={(k) => plant.buyUpgrade(k)} />}
     </div>
   );
 }
 
 /** The one thing most worth doing now. */
-function Advice({ r, plant, level, fuel, waiting }: { r: RefineryReport; plant: RefinerySim; level: number; fuel: number; waiting: number }) {
+function Advice({ r, plant, fuel, waiting }: { r: RefineryReport; plant: RefinerySim; fuel: number; waiting: number }) {
   if (r.state === 'full') return <p className="fv-tip is-bad">⚠️ Tele a benzin ({fuel} / {OIL_DEPOT_CAPACITY}): küldj több járművet, ami a városba viszi.</p>;
   if (r.state === 'nooil') return <p className="fv-tip is-bad">⚠️ Nincs olaj: hozz ide az olajdepóból.</p>;
   const { taps = [] } = plant.tower ?? {}, has = (k: PartKind) => plant.parts.some((p) => p.kind === k);
@@ -545,7 +529,7 @@ function Advice({ r, plant, level, fuel, waiting }: { r: RefineryReport; plant: 
   if (r.why) return null;
   if (high) return <p className="fv-tip">🧱 Rakhatsz még egy emeletet a toronyra: {pct(yieldOf(n).petrol)} helyett {pct(yieldOf(n + 1).petrol)} benzin.</p>;
   if (waiting > 60 && r.oil > r.cap * 0.97 && plant.parts.filter((p) => p.kind === 'furnace').length < PARTS.furnace.max!) return <p className="fv-tip">🔥 Gyűlik az olaj, a kemence nem bír többet: tegyél mellé még egyet.</p>;
-  if (level >= PARTS.mixer.level! && !(has('mixer') && taps.includes('mid'))) return <p className="fv-tip">🥣 A középpárlat elég: egy keverővel az is a benzinbe megy.</p>;
-  if (level >= PARTS.cracker.level! && !(has('cracker') && taps.includes('heavy'))) return <p className="fv-tip">♨️ A maradék elég: egy krakkoló ebből is benzint csinál.</p>;
+  if (!(has('mixer') && taps.includes('mid'))) return <p className="fv-tip">🥣 A középpárlat elég: egy keverővel az is a benzinbe megy.</p>;
+  if (!(has('cracker') && taps.includes('heavy'))) return <p className="fv-tip">♨️ A maradék elég: egy krakkoló ebből is benzint csinál.</p>;
   return <p className="fv-tip">✅ Jól megy.</p>;
 }

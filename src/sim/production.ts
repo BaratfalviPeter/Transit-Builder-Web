@@ -2,7 +2,7 @@
  * ProductionSim — what the industries make, use up and keep:
  *
  *   - every industry with a stop runs on FIXED production (see
- *     FIXED_PRODUCTION below), scaled by its level;
+ *     FIXED_PRODUCTION below);
  *   - a mine, a lumber mill, a factory, a power plant and a refinery give what the
  *     player has built inside them (mine.ts, mill.ts, factory.ts, plant.ts, refinery.ts),
  *     nothing else;
@@ -30,6 +30,8 @@ export const STATION_CAPACITY = 100;
 export const INBOUND_CAPACITY = 300;
 /** The price of petrol follows the grade of what was loaded over about this many units. */
 const GRADE_UNITS = 60;
+/** Oil a second from the rig. */
+const OIL_RATE = 2;
 /**
  * Production, per game second:
  *   - `makes`: an extractor puts `rate` units of its product into its stops;
@@ -44,7 +46,8 @@ export const FIXED_PRODUCTION: Partial<
   [CellType.Mine]: { makes: 'ore', rate: 0.5 },
   // (From inside, too: mill.ts.)
   [CellType.LumberMill]: { makes: 'plank', rate: 0.5 },
-  [CellType.OilRig]: { makes: 'oil', rate: 0.8 },
+  // (The only one without an inside.)
+  [CellType.OilRig]: { makes: 'oil', rate: OIL_RATE },
   // (What it makes, and how fast, comes from its line: factory.ts.)
   [CellType.Factory]: { turns: { from: 'plank', to: 'goods' }, rate: 1 },
   [CellType.PowerPlant]: { burns: true, rate: 0 },
@@ -54,48 +57,28 @@ export const FIXED_PRODUCTION: Partial<
  * POWER: a power plant burns as much coal as the city asks power for, as far as
  * what is built inside it can (plant.ts); the city gets all the plants' power
  * automatically (no lines). See CityDevelopment (POWER_PER_POP) for what it needs.
- *
- * A plant's LEVEL grows with what it gives the city (not with how well that
- * covers the need: a small plant couldn't outgrow itself): on average
- * PLANT_LEVEL_MW[level] MW. It never shrinks.
  */
-export const PLANT_LEVEL_MW = [0, 0, 220, 650, 1300];
 /** What the city pays for a MW all month long ($). */
 export const POWER_PRICE = 1.2;
 
-/**
- * Industry LEVELS (fixed production): an industry's output is its base rate ×
- * LEVEL_RATE[level − 1]. Every month it is judged by how much of what it
- * offered was taken away — running means over ~LEVEL_WINDOW months (`served`
- * — a long round trip that leaves the stock waiting over a month's end still
- * counts): well served (≥ LEVEL_UP) it grows a level, neglected (< LEVEL_DOWN)
- * it shrinks; after a change it is judged again only after LEVEL_MIN_MONTHS.
- */
-export const LEVEL_RATE = [0.5, 1, 1.5, 2, 3];
-export const MAX_INDUSTRY_LEVEL = LEVEL_RATE.length;
-export const START_LEVEL = 2;
-const LEVEL_UP = 0.7;
-const LEVEL_DOWN = 0.3;
 /** Months the running means of offered / taken remember (≈). */
-const LEVEL_WINDOW = 4;
-/** Months judged before a level can change (again). */
-const LEVEL_MIN_MONTHS = 3;
+const SERVED_WINDOW = 4;
 
-/** An industry's level and how well it is served (for the UI). */
+/** How well an industry is served (for the UI). */
 export interface IndustryState {
-  level: number;
-  /** Share of its output taken away, smoothed (null before its first judged month). */
+  /** Share of what it could give taken away, smoothed (null before its first month's end). */
   served: number | null;
-  /** Last change: +1 grew / −1 shrank / 0 (at the last month's end). */
-  trend: number;
-  /** Running means of offered / taken a month (over ~LEVEL_WINDOW months). */
+  /** Running means of offered / taken a month (over ~SERVED_WINDOW months). */
   offAvg?: number;
   takenAvg?: number;
-  /** Judged months since the last change. */
-  months?: number;
+  /** (Only in saves from when the industries had levels: see upgrades.ts.) */
+  level?: number;
 }
+const UNSERVED: IndustryState = { served: null };
+/** What a level gave of the basic rate, in old saves (see `furnish`). */
+const OLD_RATE = [0.5, 1, 1.5, 2, 3];
 
-/** The saved stop stocks (station id → items) and the industries' levels. */
+/** The saved stop stocks (station id → items) and how well the industries are served. */
 export interface ProductionSave {
   stock: Record<string, Partial<Record<Item, number>>>;
   inbound: Record<string, Partial<Record<Item, number>>>;
@@ -143,7 +126,7 @@ export class ProductionSim {
   private carry = new Map<string, number>();
   /** Depot stock load times (see `store`). */
   private since = new Map<number, Partial<Record<Item, number>>>();
-  /** Industry (anchor key) → level / service. */
+  /** Industry (anchor key) → how well it is served. */
   private industries = new Map<string, IndustryState>();
   /** This month, per industry: units offered (it would have made) / taken away from its stops. */
   private offered = new Map<string, number>();
@@ -196,7 +179,7 @@ export class ProductionSim {
       since: obj(this.since),
       power: Object.fromEntries(this.power),
       industries: Object.fromEntries([...this.industries].map(([k, v]) => [k, { ...v }])),
-      floors: Object.fromEntries([...this.floors].filter(([, f]) => f.pieces.length).map(([k, f]) => [k, f.exportState()])),
+      floors: Object.fromEntries([...this.floors].filter(([, f]) => f.pieces.length || f.upgrades.size).map(([k, f]) => [k, f.exportState()])),
       // (An old save not run yet stays an old save.)
       ...(this.oldFloors ? {} : { handmade: true as const }),
       ...(this.oldMines ? {} : { mines: Object.fromEntries([...this.mines].filter(([, m]) => !m.empty).map(([k, m]) => [k, m.exportState()])) }),
@@ -220,10 +203,12 @@ export class ProductionSim {
     this.industries = new Map(Object.entries(s?.industries ?? {}).map(([k, v]) => [k, { ...v }]));
     this.offered.clear();
     this.taken.clear();
-    this.floors = new Map(Object.entries(s?.floors ?? {}).map(([k, v]) => [k, FactoryFloor.from(v)]));
-    this.mines = new Map(Object.entries(s?.mines ?? {}).map(([k, v]) => [k, this.heard(k, MineSim.from(v))]));
-    this.mills = new Map(Object.entries(s?.mills ?? {}).map(([k, v]) => [k, this.heard(k, MillSim.from(v))]));
-    this.plants = new Map(Object.entries(s?.plants ?? {}).map(([k, v]) => [k, PlantSim.from(v)]));
+    // (A save from the time of the levels: what they brought stays.)
+    const lv = (k: string) => this.industries.get(k)?.level ?? 1;
+    this.floors = new Map(Object.entries(s?.floors ?? {}).map(([k, v]) => [k, FactoryFloor.from(v, lv(k))]));
+    this.mines = new Map(Object.entries(s?.mines ?? {}).map(([k, v]) => [k, this.heard(k, MineSim.from(v, lv(k)))]));
+    this.mills = new Map(Object.entries(s?.mills ?? {}).map(([k, v]) => [k, this.heard(k, MillSim.from(v, lv(k)))]));
+    this.plants = new Map(Object.entries(s?.plants ?? {}).map(([k, v]) => [k, PlantSim.from(v, lv(k))]));
     this.oldPlants = !!s && !s.plants;
     this.refineries = new Map(Object.entries(s?.refineries ?? {}).map(([k, v]) => [Number(k), RefinerySim.from(v)]));
     this.oldRefineries = !!s && !s.refineries;
@@ -250,7 +235,6 @@ export class ProductionSim {
     const key = `${anchor[0]},${anchor[1]}`;
     let m = this.mines.get(key);
     if (!m) this.mines.set(key, (m = this.heard(key, new MineSim(seedAt(map, anchor)))));
-    m.setLevel(this.industry(anchor).level);
     return m;
   }
   /** The inside of the lumber mill at `anchor` (an empty one the first time). */
@@ -258,7 +242,6 @@ export class ProductionSim {
     const key = `${anchor[0]},${anchor[1]}`;
     let m = this.mills.get(key);
     if (!m) this.mills.set(key, (m = this.heard(key, new MillSim(seedAt(map, anchor)))));
-    m.setLevel(this.industry(anchor).level);
     return m;
   }
   /** The inside of the power plant at `anchor` (an empty one the first time). */
@@ -266,7 +249,6 @@ export class ProductionSim {
     const key = `${anchor[0]},${anchor[1]}`;
     let p = this.plants.get(key);
     if (!p) this.plants.set(key, (p = new PlantSim()));
-    p.setLevel(this.industry(anchor).level);
     return p;
   }
   /** The inside of refinery `id` (an empty one the first time). */
@@ -342,6 +324,7 @@ export class ProductionSim {
       s[item] = (s[item] ?? 0) - k;
       const key = this.stopIndustry.get(id), refinery = item === 'fuel' ? this.refineries.get(id) : undefined;
       if (key) this.taken.set(key, (this.taken.get(key) ?? 0) + k);
+      if (key) this.mines.get(key)?.took(k);
       if (refinery) {
         refinery.took(k);
         this.fuelGrade += (refinery.pay - this.fuelGrade) * Math.min(1, k / GRADE_UNITS);
@@ -410,6 +393,7 @@ export class ProductionSim {
     if (item === 'fuel') this.refineries.get(id)?.took(-n);
     const key = this.stopIndustry.get(id);
     if (key) this.taken.set(key, Math.max(0, (this.taken.get(key) ?? 0) - n));
+    if (key) this.mines.get(key)?.took(-n);
   }
 
   /** Throw away a depot's stock of `item` above `keep`. */
@@ -443,43 +427,22 @@ export class ProductionSim {
     return this.power.get(`${anchor[0]},${anchor[1]}`) ?? 0;
   }
 
-  /** An industry's level / service (by its anchor). */
+  /** How well an industry is served (by its anchor). */
   industry(anchor: readonly [number, number]): IndustryState {
-    return this.industries.get(`${anchor[0]},${anchor[1]}`) ?? { level: START_LEVEL, served: null, trend: 0 };
+    return this.industries.get(`${anchor[0]},${anchor[1]}`) ?? UNSERVED;
   }
 
-  /**
-   * A month is over: judge every industry that offered something by the share
-   * of it taken away, and move its level up / down.
-   */
+  /** A month is over: how much of what each industry offered was taken away. */
   closeMonth(): void {
     for (const [key, off] of this.offered) {
       if (off < 1) continue;
-      const st = this.industries.get(key) ?? { level: START_LEVEL, served: null, trend: 0 };
-      // Offered and taken, each a running mean over ~LEVEL_WINDOW months: a
+      const st = this.industries.get(key) ?? UNSERVED, tk = this.taken.get(key) ?? 0;
+      // Offered and taken, each a running mean over ~SERVED_WINDOW months: a
       // long round trip that leaves the stock waiting over a month's end (and
       // takes it all later) still counts in full.
-      const a = 1 / LEVEL_WINDOW;
-      const tk = this.taken.get(key) ?? 0;
-      st.offAvg = st.offAvg === undefined ? off : st.offAvg + (off - st.offAvg) * a;
-      st.takenAvg = st.takenAvg === undefined ? tk : st.takenAvg + (tk - st.takenAvg) * a;
-      st.served = Math.min(1, st.takenAvg / st.offAvg);
-      st.months = (st.months ?? 0) + 1;
-      st.trend = 0;
-      // Judged only LEVEL_MIN_MONTHS after the last change (a new stop / line,
-      // a new level: the trucks need time to catch up).
-      if (st.months >= LEVEL_MIN_MONTHS) {
-        const plant = this.plants.has(key);
-        if ((plant ? st.takenAvg / 30 >= PLANT_LEVEL_MW[st.level] : st.served >= LEVEL_UP) && st.level < MAX_INDUSTRY_LEVEL) {
-          st.level++;
-          st.trend = 1;
-        } else if (st.served < LEVEL_DOWN && st.level > 1 && !plant) {
-          st.level--;
-          st.trend = -1;
-        }
-        if (st.trend) st.months = 0;
-      }
-      this.industries.set(key, st);
+      const mean = (was: number | undefined, now: number) => (was === undefined ? now : was + (now - was) / SERVED_WINDOW);
+      const offAvg = mean(st.offAvg, off), takenAvg = mean(st.takenAvg, tk);
+      this.industries.set(key, { served: Math.min(1, takenAvg / offAvg), offAvg, takenAvg });
     }
     for (const m of [...this.mills.values(), ...this.plants.values(), ...this.refineries.values()]) m.closeMonth();
     this.offered.clear();
@@ -508,7 +471,7 @@ export class ProductionSim {
 
   /**
    * The oil rig pumps into the oil depots its pipeline reaches (see pipes.ts):
-   * like an industry's output stops, levelled the same way; the oil's pay
+   * like an industry's output stops,  the oil's pay
    * distance starts at the shore point nearest the rig.
    */
   private tickPipes(map: TerrainMap, dt: number): void {
@@ -520,8 +483,7 @@ export class ProductionSim {
     const p = FIXED_PRODUCTION[CellType.OilRig];
     if (!p?.makes) return;
     for (const id of depots) this.stopIndustry.set(id, key);
-    const level = this.industries.get(key)?.level ?? START_LEVEL;
-    const budget = (this.carry.get(key) ?? 0) + p.rate * LEVEL_RATE[level - 1] * dt;
+    const budget = (this.carry.get(key) ?? 0) + p.rate * dt;
     const units = Math.floor(budget);
     this.carry.set(key, budget - units);
     if (units <= 0) return;
@@ -584,25 +546,25 @@ export class ProductionSim {
 
   /**
    * A mine: what its inside brings up goes to its stops. `offered` counts what
-   * it could give, also while the stops are full (nobody takes it: the level).
+   * it could give, also while the stops are full.
    */
   private tickMine(key: string, mine: MineSim, stops: Station[], dt: number): void {
     for (const st of stops) this.stopIndustry.set(st.id, key);
     const outs = stops.filter(stopGivesOut);
-    const units = mine.tick(dt, this.industries.get(key)?.level ?? START_LEVEL, outs.length > 0, this.roomIn(outs) >= 1);
+    const units = mine.tick(dt, outs.length > 0, this.roomIn(outs) >= 1);
     if (outs.length) this.offered.set(key, (this.offered.get(key) ?? 0) + mine.pace() * dt);
     for (let i = 0; i < units; i++) if (!this.putOut(outs, 'ore')) break;
   }
 
   /**
    * A lumber mill: the planks of its saw line. While there is no room for them,
-   * what it could make counts as offered (nobody takes it: the level).
+   * what it could make counts as offered.
    */
   private tickMill(key: string, mill: MillSim, stops: Station[], dt: number): void {
     if (mill.empty) return;
     for (const st of stops) this.stopIndustry.set(st.id, key);
     const outs = stops.filter(stopGivesOut), room = this.roomIn(outs) >= 1;
-    const units = mill.tick(dt, this.industries.get(key)?.level ?? START_LEVEL, outs.length > 0, room);
+    const units = mill.tick(dt, outs.length > 0, room);
     const more = outs.length && !room ? mill.pace() * dt : units;
     if (more > 0) this.offered.set(key, (this.offered.get(key) ?? 0) + more);
     for (let i = 0; i < units; i++) if (!this.putOut(outs, 'plank')) break;
@@ -610,8 +572,7 @@ export class ProductionSim {
 
   /**
    * A power plant: burns the coal at its stops for its share of the city's need
-   * (the plants share it by what they can give). What it was asked for counts as
-   * offered, what it gave as taken (the level).
+   * (the plants share it by what they can give).
    */
   private tickPlant(key: string, plant: PlantSim, stops: Station[], all: number, dt: number): void {
     if (!stops.length) {
@@ -635,29 +596,22 @@ export class ProductionSim {
           }
         },
       },
-      this.industries.get(key)?.level ?? START_LEVEL,
     );
     const mw = plant.power();
     this.power.set(key, mw);
     this.sold += Math.min(mw, need ?? 0) * dt;
-    if (need !== null && plant.capacity() > 0) {
-      this.offered.set(key, (this.offered.get(key) ?? 0) + need * dt);
-      this.taken.set(key, (this.taken.get(key) ?? 0) + mw * dt);
-    }
   }
 
   /** Mines, mills, factories and power plants of an old save, in use: a ready inside that gives about what they gave (a factory the player built in keeps their line). */
   private furnish(map: TerrainMap, used: ReadonlyMap<string, Station[]>): void {
-    for (const [key, [st]] of used) {
-      const type = map.cells[st.anchor[0]][st.anchor[1]], level = this.industry(st.anchor).level;
-      if (type === CellType.Mine && this.oldMines) this.mine(map, st.anchor).settle(0.5 * LEVEL_RATE[level - 1] * 30, true);
-      else if (type === CellType.LumberMill && this.oldMills) this.mill(map, st.anchor).settle(0.5 * LEVEL_RATE[level - 1] * 30, true);
-      else if (type === CellType.Factory && this.oldFloors && !this.floor(st.anchor).pieces.length) this.floor(st.anchor).settle(LEVEL_RATE[level - 1] * 30);
+    for (const [st] of used.values()) {
+      const type = map.cells[st.anchor[0]][st.anchor[1]], level = this.industry(st.anchor).level ?? 2;
+      if (type === CellType.Mine && this.oldMines) this.mine(map, st.anchor).settle(0.5 * OLD_RATE[level - 1] * 30, true);
+      else if (type === CellType.LumberMill && this.oldMills) this.mill(map, st.anchor).settle(0.5 * OLD_RATE[level - 1] * 30, true);
+      else if (type === CellType.Factory && this.oldFloors && !this.floor(st.anchor).pieces.length) this.floor(st.anchor).settle(OLD_RATE[level - 1] * 30);
       else if (type === CellType.PowerPlant && this.oldPlants) {
-        // (They had no levels, and burned whatever was brought.)
-        const mw = Math.max(400, 1.4 * this.plantPower(st.anchor)), l = mw <= 400 ? 2 : mw <= 1500 ? 3 : 4;
-        this.industries.set(key, { ...this.industry(st.anchor), level: Math.max(level, l) });
-        this.plant(st.anchor).settle(mw);
+        // (They burned whatever was brought.)
+        this.plant(st.anchor).settle(Math.max(400, 1.4 * this.plantPower(st.anchor)));
       }
     }
     this.oldPlants = this.oldMines = this.oldMills = this.oldFloors = false;
@@ -689,8 +643,7 @@ export class ProductionSim {
       const p = FIXED_PRODUCTION[map.cells[ax][az]];
       if (!p || p.burns || map.cells[ax][az] === CellType.Mine || map.cells[ax][az] === CellType.LumberMill) continue;
       for (const st of stops) this.stopIndustry.set(st.id, key);
-      const level = this.industries.get(key)?.level ?? START_LEVEL;
-      const budget = (this.carry.get(key) ?? 0) + p.rate * LEVEL_RATE[level - 1] * dt;
+      const budget = (this.carry.get(key) ?? 0) + p.rate * dt;
       const units = Math.floor(budget);
       this.carry.set(key, budget - units);
       const outs = stops.filter(stopGivesOut);
@@ -698,7 +651,7 @@ export class ProductionSim {
       if (p.turns) {
         const floor = this.floors.get(key);
         if (!floor) continue;
-        floor.tick(dt, this.hostOf(key, stops, outs), level);
+        floor.tick(dt, this.hostOf(key, stops, outs));
         this.offered.set(key, (this.offered.get(key) ?? 0) + (outs.length ? floor.heldBack() * dt : 0));
         continue;
       }

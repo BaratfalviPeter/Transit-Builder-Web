@@ -4,7 +4,7 @@
  * sound.
  *
  *   - building: the terrain store's edits, by the active tool;
- *   - money, industry levels, goal, going broke; clicks on buttons;
+ *   - money, goal, going broke; clicks on buttons;
  *   - vehicles: engines of the nearest trucks / trains, brakes, reversing
  *     beep, rail joints, horn and bell at level crossings;
  *   - surroundings: wind (more from high up), birds by forests, water, the
@@ -188,7 +188,6 @@ export function SoundDriver({ cellSize }: { cellSize: number }): null {
       closed: new Set<number>(),
       nextWork: 0,
       nextBird: 0,
-      levels: new Map<string, number>(),
       seed: NaN,
       right: new THREE.Vector3(),
       at: new THREE.Vector3(),
@@ -228,13 +227,12 @@ export function SoundDriver({ cellSize }: { cellSize: number }): null {
       return { gain: 1 / (1 + (d / NEAR) ** 2), pan: (0.8 * mem.at.dot(mem.right)) / Math.max(4, d) };
     };
 
-    // A new map: forget the vehicles and levels of the old one.
+    // A new map: forget the vehicles of the old one.
     if (mem.seed !== map.seed) {
       mem.seed = map.seed;
       mem.moving.clear();
       mem.train.clear();
       mem.closed.clear();
-      mem.levels.clear();
       mem.look = 0;
     }
 
@@ -308,13 +306,6 @@ export function SoundDriver({ cellSize }: { cellSize: number }): null {
     if ((mem.look -= step) <= 0) {
       mem.look = 0.5;
       mem.around = lookAround(map, tx, tz);
-      // Industries moving up / down a level.
-      if (map.stations)
-        for (const s of map.stations) {
-          const key = s.anchor.join(), lv = production.industry(s.anchor).level, was = mem.levels.get(key);
-          mem.levels.set(key, lv);
-          if (was !== undefined && was !== lv) play(lv > was ? 'levelUp' : 'levelDown', { gain: 0.6, gap: 1 });
-        }
     }
     const a = mem.around;
     v.wind.place(0.08 + 0.2 * (1 - low), 0, 0.6);

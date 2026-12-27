@@ -24,6 +24,8 @@
  * money is the caller's business: every order has its price asked first.
  */
 
+import { MINE_UPGRADES, savedUpgrades } from './upgrades';
+
 export type MineSide = 'L' | 'R';
 /** Cells from the shaft to the edge of the ground. */
 export const REACH: Record<MineSide, number> = { L: 8, R: 12 };
@@ -44,8 +46,6 @@ export interface GearDef {
   cost: number;
   /** A month, while it works for the mine. */
   wage: number;
-  /** From this industry level on. */
-  level?: number;
   hint: string;
 }
 export const GEAR: Record<GearKind, GearDef> = {
@@ -53,8 +53,8 @@ export const GEAR: Record<GearKind, GearDef> = {
   cart: { label: 'Csille', icon: '🛒', cost: 250, wage: 4, hint: 'Az aknához viszi a szenet. Hosszú járatba több kell.' },
   fan: { label: 'Szellőző', icon: '🌬️', cost: 500, wage: 12, hint: 'Levegőt visz a távoli járatba: enélkül ott alig bírnak dolgozni.' },
   pump: { label: 'Szivattyú', icon: '💧', cost: 600, wage: 15, hint: 'Kiszivattyúzza a vizet. Mélyebben több kell.' },
-  engine: { label: 'Mozdony', icon: '🚂', cost: 1200, wage: 18, level: 3, hint: 'Húzza a csilléket: ott kétszer annyit visznek.' },
-  cutter: { label: 'Fejtőgép', icon: '🚜', cost: 2500, wage: 45, level: 4, hint: 'Több mint három bányász munkáját végzi el.' },
+  engine: { label: 'Mozdony', icon: '🚂', cost: 1200, wage: 18, hint: 'Húzza a csilléket: ott kétszer annyit visznek.' },
+  cutter: { label: 'Fejtőgép', icon: '🚜', cost: 2500, wage: 45, hint: 'Több mint három bányász munkáját végzi el.' },
 };
 export const REST = { label: 'Pihenő', icon: '🛏️', cost: 700, wage: 10, hint: 'Egy meleg szoba: mindenki 10%-kal gyorsabban dolgozik.' } as const;
 export const DRILL_PRICE = 250;
@@ -65,8 +65,6 @@ export const REPAIR = 1 / 3;
 export const MINER_RATE = 6;
 export const CUTTER_RATE = 20;
 export const REST_SPEED = 1.1;
-/** From level 5 on the crew is an experienced one. */
-export const CREW_LEVEL = 5;
 export const CREW_SPEED = 1.15;
 /** Miners' places in a gallery (a cutting machine takes two). */
 export const FACE_ROOM = 4;
@@ -80,6 +78,10 @@ const WATER_IN = 0.006;
 const WATER_OUT = 0.06;
 /** Machines are ruined after this long under water (s = days). */
 export const DROWN_TIME = 10;
+/** What is taken away a month is a mean over about this long (s): three months. */
+const SENT_OVER = 90;
+/** Less than this a month taken away: as good as nobody comes. */
+const HARDLY = 0.5;
 
 /** Months left when the player is told (alerts.ts). */
 export const SOON = 6;
@@ -91,8 +93,6 @@ export const sinkPrice = (row: number) => 120 + 12 * row;
 export const liftPrice = (k: number) => 400 + 800 * k;
 export const liftWage = (k: number) => 20 * k;
 export const liftRate = (k: number, row: number) => (24 * k ** 1.2) / (1 + row / 30);
-/** The strongest lift an industry level allows (from level 5 on: any). */
-export const liftLimit = (level: number) => (level >= 5 ? Infinity : level + 1);
 export const territoryPrice = (t: number) => 3500 + 1500 * t;
 /** Coal in a territory (the first one holds the starting seam). */
 export const territoryCoal = (t: number) => (t === 0 ? 1100 : 1100 + 400 * t);
@@ -236,6 +236,10 @@ export interface MineSave {
   alarm: boolean;
   wet: number;
   mined: number;
+  /** Bought upgrades (not in saves from when the level brought them). */
+  upgrades?: string[];
+  /** Taken away lately: the sum, over how many seconds. */
+  sent?: [number, number];
 }
 
 /** News from below. */
@@ -258,7 +262,7 @@ export interface GalleryReport {
   /** What it digs now: the seam at its end. */
   seam: Feature | null;
   left: number;
-  /** Months until the seam runs out at the present pace (null: not being dug). */
+  /** Months until the seam runs out, by what is really taken away (null: not being dug, or nobody comes for it). */
   months: number | null;
   flooded: boolean;
   /** Why it does less than it could. */
@@ -279,7 +283,11 @@ export interface MineReport {
   /** Coal left in the seams being dug / in all the seams of the bought ground. */
   digging: number;
   left: number;
-  /** Months the seams being dug last (null: none is dug). */
+  /** Coal in seams a gallery has reached, but nobody works there. */
+  waiting: number;
+  /** Units a month really taken away lately (null: nobody has come yet). */
+  hauled: number | null;
+  /** Months the seams being dug last, by what is really taken away (null: none is dug, or nobody comes for it). */
   months: number | null;
   /** A gallery with a crew is on its way to a seam. */
   coming: boolean;
@@ -323,7 +331,11 @@ export class MineSim {
   private wet = 0;
   private stops = true;
   private room = true;
-  private level = 2;
+  /** Bought for good (upgrades.ts). */
+  upgrades = new Set<keyof typeof MINE_UPGRADES>();
+  /** Taken away, a decaying sum (see `hauled`), and for how long it has been counted (s; null: nobody has come yet). */
+  private sent = 0;
+  private sentFor: number | null = null;
   private version = 0;
   private nextNews = 1;
   private readonly listeners = new Set<Listener>();
@@ -443,7 +455,6 @@ export class MineSim {
   }
   /** Why it can't go into this gallery, or null. */
   addProblem(kind: PlacedKind, g: Gallery): string | null {
-    if (this.level < (GEAR[kind].level ?? 1)) return `A bánya ${GEAR[kind].level}. szintjétől`;
     if ((kind === 'miner' || kind === 'cutter') && g.miner + g.cutter * 2 + (kind === 'cutter' ? 2 : 1) > FACE_ROOM) return 'Itt már nem fér el több';
     if ((kind === 'cutter' || kind === 'engine') && g[kind]) return 'Egy járatba egy elég';
     if (kind === 'fan' ? g.fan >= 4 : kind === 'cart' && g.cart >= 6) return 'Itt már nem fér el több';
@@ -511,7 +522,7 @@ export class MineSim {
     return this.waterRow() < g.row + 0.75;
   }
   private speed(): number {
-    return (this.rest ? REST_SPEED : 1) * (this.level >= CREW_LEVEL ? CREW_SPEED : 1);
+    return (this.rest ? REST_SPEED : 1) * (this.upgrades.has('crew') ? CREW_SPEED : 1);
   }
 
   galleryReport(g: Gallery): GalleryReport {
@@ -536,10 +547,17 @@ export class MineSim {
                 : air < 1
                   ? `Kevés a levegő: kell ${fansNeeded > 1 ? `${fansNeeded} szellőző` : 'egy szellőző'}`
                   : null;
-    return { cut, haul, fansNeeded, seam, left, months: pace > 0 ? left / pace : null, flooded, why };
+    return { cut, haul, fansNeeded, seam, left, months: this.lasts(left, pace), flooded, why };
   }
 
-  /** Units a month a gallery really gives, its share of the lift taken into account. */
+  /** Months `coal` lasts where `pace` a month could come out: while the stops are full nobody digs, so only what is taken away counts. */
+  private lasts(coal: number, pace: number): number | null {
+    const { sum, lift } = this.flow(), out = Math.min(sum, lift), sent = this.hauled();
+    if (pace <= 0 || out <= 0 || sent === null || sent < HARDLY) return null;
+    return coal / (pace * Math.min(1, sent / out));
+  }
+
+  /** Units a month a gallery can give, its share of the lift taken into account. */
   private paceOf(cut: number, haul: number): number {
     const { sum, lift } = this.flow();
     const own = Math.min(cut, haul);
@@ -566,9 +584,14 @@ export class MineSim {
 
   report(): MineReport {
     const { parts, cut, sum, lift } = this.flow();
-    let haul = 0, digging = 0, left = 0;
+    let haul = 0, digging = 0, waiting = 0, left = 0;
     const gs = [...this.galleries.values()];
-    for (const g of gs) if (this.face(g)) haul += this.galleryReport(g).haul;
+    for (const g of gs) {
+      const seam = this.face(g);
+      if (!seam) continue;
+      haul += this.galleryReport(g).haul;
+      if (!parts.some((p) => p.g === g)) waiting += this.left(seam);
+    }
     for (const p of parts) digging += this.left(p.seam);
     for (let t = 0; t < this.owned; t++) for (const f of this.ground(t).features) left += this.left(f);
     const out = Math.min(sum, lift);
@@ -584,7 +607,9 @@ export class MineSim {
       slow: lift < sum - 0.01 ? 'lift' : sum < cut * 0.98 ? 'haul' : 'cut',
       digging,
       left,
-      months: out > 0 ? digging / out : null,
+      waiting,
+      hauled: this.hauled(),
+      months: this.lasts(digging, out),
       coming: gs.some((g) => g.miner + g.cutter > 0 && !this.face(g) && !!this.target(g)),
       pumpsNeeded: this.pumpsNeeded(),
       wages: this.wages(),
@@ -604,8 +629,11 @@ export class MineSim {
    * `dt` seconds go by. `stops`: somebody can take the coal; `room`: they have
    * place for it. Returns the whole units that came up.
    */
-  tick(dt: number, level: number, stops: boolean, room: boolean): number {
-    this.level = level;
+  tick(dt: number, stops: boolean, room: boolean): number {
+    if (this.sentFor !== null) {
+      this.sent *= Math.exp(-dt / SENT_OVER);
+      this.sentFor += dt;
+    }
     this.stops = stops;
     this.room = room;
     let changed = false;
@@ -745,7 +773,7 @@ export class MineSim {
       }
       const g = this.gallery(f.side, f.row);
       if (!g) continue;
-      if (this.level >= 4 && want - planned().own > MINER_RATE * 3 && !this.addProblem('cutter', g)) {
+      if (want - planned().own > MINER_RATE * 3 && !this.addProblem('cutter', g)) {
         buy('cutter');
         this.add('cutter', g);
       }
@@ -767,16 +795,15 @@ export class MineSim {
       buy('pump');
       this.addPump();
     }
-    for (let p = planned(); this.lift < liftLimit(this.level) && (!this.lift || liftRate(this.lift, p.row) < Math.min(p.own, want) - 0.5); p = planned()) {
+    for (let p = planned(); (!this.lift || liftRate(this.lift, p.row) < Math.min(p.own, want) - 0.5); p = planned()) {
       cost += liftPrice(this.lift + 1);
       this.raiseLift();
     }
     return cost;
   }
   /** The price of `settle(want)`, without doing it. */
-  settlePrice(want: number, level: number): number {
+  settlePrice(want: number): number {
     const m = MineSim.from(this.exportState());
-    m.level = level;
     return m.settle(want);
   }
 
@@ -800,10 +827,15 @@ export class MineSim {
       alarm: this.alarm,
       wet: this.wet,
       mined: this.mined,
+      upgrades: [...this.upgrades],
+      ...(this.sentFor === null ? {} : { sent: [this.sent, this.sentFor] as [number, number] }),
     };
   }
-  static from(s: MineSave): MineSim {
+  /** (`level`: the industry's, in a save from when there were levels.) */
+  static from(s: MineSave, level = 1): MineSim {
     const m = new MineSim(s.seed);
+    m.upgrades = savedUpgrades(MINE_UPGRADES, s.upgrades, level, { crew: 5 });
+    if (s.sent) [m.sent, m.sentFor] = s.sent;
     m.owned = s.owned;
     m.shaft = s.shaft;
     m.shaftGoal = s.shaftGoal;
@@ -822,13 +854,24 @@ export class MineSim {
     return m;
   }
 
-  /** The industry's level (its tools and lifts depend on it). */
-  setLevel(level: number): void {
-    this.level = level;
+  buyUpgrade(k: keyof typeof MINE_UPGRADES): void {
+    this.upgrades.add(k);
+    this.touch();
+  }
+  /** Coal was taken away from the mine's stops (negative: brought back). */
+  took(n: number): void {
+    this.sent = Math.max(0, this.sent + n);
+    this.sentFor ??= 0;
+  }
+  /** Coal really taken away a month, over the last few (null: nobody has come for it yet). */
+  hauled(): number | null {
+    if (this.sentFor === null) return null;
+    // (The first loads count over a month at least.)
+    return (this.sent / (SENT_OVER * (1 - Math.exp(-Math.max(MONTH, this.sentFor) / SENT_OVER)))) * MONTH;
   }
   /** Nothing has been built yet. */
   get empty(): boolean {
-    return !this.galleries.size && !this.lift && !this.pumps && !this.rest && this.owned === 1;
+    return !this.galleries.size && !this.lift && !this.pumps && !this.rest && this.owned === 1 && !this.upgrades.size;
   }
 
   getVersion = (): number => this.version;

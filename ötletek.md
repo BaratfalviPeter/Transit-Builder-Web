@@ -82,7 +82,7 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 - **Üresen indul:** kazán → gőzcső → gőzgép → generátor, vízcső vissza, fűtők. A csöveket a játékos húzza; hosszú cső kihűl, a cső átmérője korlátoz, kevés a hely.
 - **Magától szabályoz** (a felhasználó: percenként ránézni a nyomásra „nem lenne túl jó”): nincs időre nyomkodott gomb, nincs robbanás; a mérő csak a szűk keresztmetszetet mutatja, a jelzések ritkák és előre szólnak.
-- Télen több áram kell (gőztartály); turbina, szénszalag, hűtőtorony a szinttel nyílik. A város fizet az áramért.
+- Télen több áram kell (gőztartály); turbina, szénszalag, hűtőtorony pénzért. A város fizet az áramért.
 - **Később:** a kinti modell mutassa, mekkora az erőmű bent; esti hangulat; olaj / nehézolaj tüzelés; a hamu eladása.
 
 ## A finomító belseje (2026-12, látványterv alapján; az első változat kész)
@@ -102,7 +102,7 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 ## Fejlesztések és bővülő épületek (javaslat, még nincs eldöntve)
 
 - **Fejlesztések pénzért / teljesítményért:** főút, autópálya, hosszabb vonat, finomító megnyitása; később automatizálás. Évszámhoz ne legyen kötve (a felhasználó kérte).
-- **Az ipari épületek szintenként (1–5) láthatóan bővüljenek** a saját telkükön. A rakodó külön marad, mert az oldalát és a számát a játékos választja.
+- **Az ipari épületek láthatóan bővüljenek** a saját telkükön aszerint, mit építettek bent (az ipari szintek 2026-12-27-én megszűntek). A rakodó külön marad, mert az oldalát és a számát a játékos választja.
 
 ## További irányok (a megbeszélt sorrend után)
 
@@ -235,7 +235,7 @@ Gond: a 6 széles gyár mellé tett 12 hosszú peron furán néz ki. Körzetes (
 - Kiegészítésnek később: futószalag / csővezeték egy szabadon lerakott állomáshoz (nagy hálózatokhoz).
 - **Bővíthető rakodó** (a felhasználó ötlete, jóváhagyva): 1. szinten 1 garat / töltőcső = egyszerre
   1 kocsi; pénzért 2–3 garat egymás mellett = ennyi kocsi tölt egyszerre (kamionnál 1–3 rakodóállás).
-  A rakodó a TÖLTÉS sebessége, az ipari szint a TERMELÉS — két külön fejlesztés. Nyitott: a garatsor a
+  A rakodó a TÖLTÉS sebessége, az épület belseje a TERMELÉS — két külön fejlesztés. Nyitott: a garatsor a
   telken belül marad (max. 3) vagy kilóghat.
 - **Rakodótábla**: a vonat úgy áll meg, hogy az első kocsi a garat alá kerüljön, onnan kocsinként
   gördül tovább. Előbb automatikusan (a rakodó része); később lerakható tábla, ha egy vonalon több

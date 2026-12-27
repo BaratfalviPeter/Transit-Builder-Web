@@ -39,7 +39,7 @@ describe('a new town', () => {
     const terrain = new TerrainStore({ seed: 5 }), date = Date.UTC(1971, 0, 1);
     const grown = (sides: boolean) => {
       const city = new CityDevelopment(terrain.getMap());
-      city.importState({ ...city.exportState(), buildings: Array.from({ length: 10 }, (_, i) => ({ x: i, z: 0, level: 5 })), satisfaction: { goods: 1, plank: 1 }, powerSat: 1 }, terrain.getMap());
+      city.importState({ ...city.exportState(), buildings: Array.from({ length: 10 }, (_, i) => ({ x: i, z: 0, level: 5 })), recent: undefined, satisfaction: { goods: 1, plank: 1 }, powerSat: 1 }, terrain.getMap());
       if (sides) city.setSides(['N']);
       city.advance(1, date);
       return city;

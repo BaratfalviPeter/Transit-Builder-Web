@@ -19,8 +19,8 @@ import {
   type PlantSim,
   type Rot,
 } from '../sim';
-import { BURNER_LEVEL, FIRES, PARTS, STOKER, TOWER, coalWay, drawPipe, isDriver, isLine, partCorner, partProblem, partsCost, portShut, type Bottleneck, type Fire, type Part, type PartKind, type Placed } from '../sim/plant';
-import { PLANT_LEVEL_MW, POWER_PRICE } from '../sim/production';
+import { FIRES, PARTS, STOKER, TOWER, coalWay, drawPipe, isDriver, isLine, partCorner, partProblem, partsCost, portShut, type Bottleneck, type Fire, type Part, type PartKind, type Placed } from '../sim/plant';
+import { POWER_PRICE } from '../sim/production';
 import { play } from '../audio/engine';
 import { HallFrame, Steps, dragTo, money, useHallKeys, type HallCamera, type OnTile, type Tile } from '../factory/hallView';
 import { useQuality } from '../render/quality';
@@ -29,6 +29,8 @@ import { Pin, type Pins } from '../ui/Pin';
 import { COAL_AT, PlantStage, TOWN_AT, labelOver, partOn, worldAt } from './PlantStage';
 import { Y_STEAM } from './models';
 import { usePlantSound } from './usePlantSound';
+import { PLANT_UPGRADES } from '../sim/upgrades';
+import { Upgrades } from '../factory/Upgrades';
 import './plant.css';
 
 type Tool = PartKind | 'remove' | null;
@@ -69,8 +71,6 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   const { leaving, close } = useLeaving();
 
   const map = terrain.getMap();
-  const level = prod.industry(anchor).level;
-  plant.setLevel(level);
   const stops = (map.stations ?? []).filter((s) => s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
   const coal = Math.floor(stops.reduce((a, s) => a + (prod.inboundStock(s.id).ore ?? 0), 0));
   const report = plant.report();
@@ -88,7 +88,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
       ps = [{ kind: tool, x, z, rot }];
     }
     const cost = partsCost(plant.with(ps)) - partsCost(plant.parts);
-    const why = ps.map((p) => partProblem(plant.parts, p, level)).find(Boolean) ?? (cost > 0 && !game.canAfford(cost) ? 'Nincs rá elég pénz' : null);
+    const why = ps.map((p) => partProblem(plant.parts, p)).find(Boolean) ?? (cost > 0 && !game.canAfford(cost) ? 'Nincs rá elég pénz' : null);
     return { ps, why, cost };
   })();
   const draftKey = draft ? JSON.stringify([draft.ps, draft.why]) : '';
@@ -111,7 +111,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
       setOver(part?.id ?? null);
       const drawn = now();
       if (drawn && tile && tool && tool !== 'remove') {
-        const next = dragTo(drawn, tile, (x, z) => !partProblem(plant.parts, { kind: tool, x, z, rot: 0 }, level));
+        const next = dragTo(drawn, tile, (x, z) => !partProblem(plant.parts, { kind: tool, x, z, rot: 0 }));
         if (next !== drawn) setPath(next);
       }
       if (part && wiping.current === part.kind) remove(part);
@@ -122,7 +122,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
         if (!part) return;
         wiping.current = isLine(part.kind) ? part.kind : null;
         remove(part);
-      } else if (tile && tool && isLine(tool) && !partProblem(plant.parts, { kind: tool, x: tile[0], z: tile[1], rot: 0 }, level)) setPath([tile]);
+      } else if (tile && tool && isLine(tool) && !partProblem(plant.parts, { kind: tool, x: tile[0], z: tile[1], rot: 0 })) setPath([tile]);
       return;
     }
     if (!tool) setPicked(part?.id ?? null);
@@ -169,7 +169,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
     clear: () => pick('remove'),
     select: () => pick(null),
     removePicked: () => sel && remove(sel),
-    tool: (n) => level >= (PARTS[TOOLS[n]].level ?? 1) && pick(TOOLS[n]),
+    tool: (n) => pick(TOOLS[n]),
   });
 
   /** What the round needs next (while it isn't closed): the tool to take. */
@@ -195,8 +195,6 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   return (
     <HallFrame
       title="⚡ Az erőmű belseje"
-      level={level}
-      levelTitle="Az erőmű szintje: azzal nő, hogy sok áramot ad a városnak"
       leaving={leaving}
       close={close}
       scene={{ stage, view: VIEW, onFrame, pins, keys, building: tool !== null, seek: !tool || tool === 'remove' ? seek : null, onTile, height: tool === 'steam' || tool === 'thick' ? Y_STEAM : undefined }}
@@ -221,14 +219,13 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
       hint={hint}
       bad={!!(draft?.why || tight)}
       tools={TOOLS.map((k, i) => {
-        const d = PARTS[k], locked = level < (d.level ?? 1);
+        const d = PARTS[k];
         return {
           key: k,
           icon: isLine(k) && k !== 'belt' ? <i className={`pw-pipe is-${k}`} /> : d.icon,
           name: SHORT[k] ?? d.label,
           title: `${d.label}${i < 9 ? ` (${i + 1})` : ''}: ${d.hint}`,
-          cost: locked ? `${d.level}. szinttől` : `$${d.cost}${isLine(k) ? ' / mező' : ''}`,
-          locked,
+          cost: `$${d.cost}${isLine(k) ? ' / mező' : ''}`,
           mark: tool === k ? 'on' : next === k ? 'next' : null,
           pick: () => pick(k),
         };
@@ -242,7 +239,6 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
       <Report
         r={report}
         plant={plant}
-        level={level}
         hasStops={stops.length > 0}
         onHire={(n) => (n < 0 || pay(STOKER.cost)) && plant.hire(n)}
         onTower={() => pay(TOWER.cost) && (plant.buildTower(), play('build'))}
@@ -291,11 +287,6 @@ const STEPS = [
   ['Vízcső', 'A gép oldalától (kék nyíl) vidd vissza a kék vízcsövet a kazán hátuljához: így zárul be a kör.'],
   ['Fűtők', 'Vegyél fel 👷 fűtőket, ők lapátolják a szenet. Egy kazánhoz 2–3 kell.'],
 ] as const;
-const PERKS = [
-  [3, '🌀 turbina, vastag gőzcső'],
-  [4, '🪨 szénszalag, 🗼 hűtőtorony'],
-  [5, '🔥 új égők (a kazánok +25%)'],
-] as const;
 const TIP: Record<Bottleneck, string> = {
   coal: 'Nincs elég szén: küldj több járatot a bányából.',
   stoker: 'A kazán többet bírna, de lassan etetik: vegyél fel még egy fűtőt, vagy tedd közelebb a szénhez.',
@@ -327,16 +318,14 @@ function Gauge({ p }: { p: number }) {
 interface ReportProps {
   r: PlantReport;
   plant: PlantSim;
-  level: number;
   hasStops: boolean;
   onHire: (n: number) => void;
   onTower: () => void;
   canPay: (n: number) => boolean;
 }
-function Report({ r, plant, level, hasStops, onHire, onTower, canPay }: ReportProps) {
+function Report({ r, plant, hasStops, onHire, onTower, canPay }: ReportProps) {
   const [open, setOpen] = useState(true);
   const ready = r.step >= PLANT_STEPS;
-  const next = PERKS.find(([l]) => l > level);
   const top = Math.max(r.need, r.cap, 1);
   const people = (
     <div className="pw-row">
@@ -410,31 +399,24 @@ function Report({ r, plant, level, hasStops, onHire, onTower, canPay }: ReportPr
               ))}
             </span>
           </div>
-          {level >= TOWER.level && (
-            <div className="pw-row">
-              <span title={`A turbinák ${Math.round((TOWER.gain - 1) * 100)}%-kal több áramot adnak`}>🗼 Hűtőtorony</span>
-              {plant.tower ? (
-                <i>kész (+{Math.round((TOWER.gain - 1) * 100)}%)</i>
-              ) : (
-                <span className="pw-btns">
-                  <button type="button" disabled={!canPay(TOWER.cost)} onClick={onTower}>
-                    + {money(TOWER.cost)}
-                  </button>
-                </span>
-              )}
-            </div>
-          )}
+          <div className="pw-row">
+            <span title={`A turbinák ${Math.round((TOWER.gain - 1) * 100)}%-kal több áramot adnak`}>🗼 Hűtőtorony</span>
+            {plant.tower ? (
+              <i>kész (+{Math.round((TOWER.gain - 1) * 100)}%)</i>
+            ) : (
+              <span className="pw-btns">
+                <button type="button" disabled={!canPay(TOWER.cost)} onClick={onTower}>
+                  + {money(TOWER.cost)}
+                </button>
+              </span>
+            )}
+          </div>
         </>
       )}
       {open && (
         <>
           {!hasStops && <p className="fv-tip is-bad">⚠️ Az erőműnek nincs megállója: építs rakodót vagy vasútállomást az oldalára, és hozz szenet a bányából.</p>}
-          {next && (
-            <p className="fv-dim">
-              {next[0]}. szinttől: {next[1]}. Szintlépéshez néhány hónapig átlag {mw(PLANT_LEVEL_MW[level])} áramot adj.
-            </p>
-          )}
-          {level >= BURNER_LEVEL && <p className="fv-dim">🔥 Új égők: a kazánok 25%-kal többet bírnak.</p>}
+          {ready && <Upgrades all={PLANT_UPGRADES} has={plant.upgrades} buy={(k) => plant.buyUpgrade(k)} />}
         </>
       )}
     </div>

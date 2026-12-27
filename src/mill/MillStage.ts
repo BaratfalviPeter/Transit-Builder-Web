@@ -625,7 +625,7 @@ export class MillStage {
   }
 
   private drawLine(dt: number): void {
-    const { mill, t } = this, all = MACHINES.every((m) => mill.machines[m] > 0), big = mill.getLevel() >= 3;
+    const { mill, t } = this, all = MACHINES.every((m) => mill.machines[m] > 0), big = mill.upgrades.has('hall');
     this.halls.big.visible = big;
     this.halls.shed.visible = !big;
     this.conveyor.visible = mill.machines.peel + mill.machines.saw + mill.machines.tie > 0;

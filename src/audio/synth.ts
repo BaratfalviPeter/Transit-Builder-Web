@@ -125,7 +125,6 @@ export const SOUNDS = {
     }
   },
   levelUp: (c, o, t) => [523, 659, 784, 1047].forEach((f, i) => tone(c, o, t + i * 0.09, { f, type: 'triangle', g: 0.17, d: 0.4 })),
-  levelDown: (c, o, t) => [440, 349].forEach((f, i) => tone(c, o, t + i * 0.16, { f, type: 'triangle', g: 0.17, d: 0.4 })),
   warn: (c, o, t) => [330, 247, 196].forEach((f, i) => tone(c, o, t + i * 0.22, { f, type: 'sawtooth', lp: 900, g: 0.17, hold: 0.08, d: 0.3 })),
   goal: (c, o, t) =>
     [[523, 0], [523, 0.15], [523, 0.3], [698, 0.45], [880, 0.65], [1047, 0.85]].forEach(([f, dt], i) => {

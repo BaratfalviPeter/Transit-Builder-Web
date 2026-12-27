@@ -22,6 +22,7 @@
 
 import { ROT_DIR, type Rot } from './interior';
 import { LaidOut, footprint } from './layout';
+import { PLANT_UPGRADES, savedUpgrades } from './upgrades';
 import { headed, joined, opposite, piping } from './piping';
 
 export const HALL_W = 18;
@@ -39,18 +40,17 @@ export interface PartDef {
   /** Tiles along its direction, and across it. */
   size: readonly [number, number];
   layer: Layer;
-  level?: number;
   hint: string;
 }
 export const PARTS: Record<PartKind, PartDef> = {
   boiler: { label: 'Kazán', icon: '🔥', cost: 2500, size: [2, 3], layer: 'floor', hint: 'Szénből gőzt csinál. Hátul kéri a vizet, elöl adja a gőzt. A szénhez közel gyorsabban etetik.' },
   engine: { label: 'Gőzgép', icon: '⚙️', cost: 1800, size: [2, 3], layer: 'floor', hint: 'A gőz hajtja: egy kazánnyit bír. Elöl forog a tengelye: oda kell a generátor.' },
-  turbine: { label: 'Turbina', icon: '🌀', cost: 7000, size: [3, 3], layer: 'floor', level: 3, hint: 'Ugyanannyi szénből kétszer annyi áram, és két kazánnyi gőzt elbír.' },
+  turbine: { label: 'Turbina', icon: '🌀', cost: 7000, size: [3, 3], layer: 'floor', hint: 'Ugyanannyi szénből kétszer annyi áram, és két kazánnyi gőzt elbír.' },
   generator: { label: 'Generátor', icon: '⚡', cost: 900, size: [2, 3], layer: 'floor', hint: 'Áramot csinál. Tedd közvetlenül a gép tengelyéhez, egy vonalba vele.' },
   steam: { label: 'Gőzcső', icon: '🟠', cost: 30, size: [1, 1], layer: 'steam', hint: 'Húzd a kazántól a gépig. Egy kazán gőzét viszi el; hosszú úton kihűl.' },
-  thick: { label: 'Vastag gőzcső', icon: '🟤', cost: 80, size: [1, 1], layer: 'steam', level: 3, hint: 'Két kazán gőzét is elviszi, és kevésbé hűl.' },
+  thick: { label: 'Vastag gőzcső', icon: '🟤', cost: 80, size: [1, 1], layer: 'steam', hint: 'Két kazán gőzét is elviszi, és kevésbé hűl.' },
   water: { label: 'Vízcső', icon: '🔵', cost: 20, size: [1, 1], layer: 'water', hint: 'A gép oldalától vidd vissza a vizet a kazán hátuljához: így zárul be a kör.' },
-  belt: { label: 'Szénszalag', icon: '🪨', cost: 120, size: [1, 1], layer: 'belt', level: 4, hint: 'A szénkupactól húzd el a kazánok mellett: azokhoz nem kell fűtő.' },
+  belt: { label: 'Szénszalag', icon: '🪨', cost: 120, size: [1, 1], layer: 'belt', hint: 'A szénkupactól húzd el a kazánok mellett: azokhoz nem kell fűtő.' },
   tank: { label: 'Gőztartály', icon: '🛢️', cost: 3000, size: [2, 2], layer: 'floor', hint: 'Tartalék a télre: ami gőz fölösleges, azt elteszi. Tedd egy gőzcső mellé.' },
   sofa: { label: 'Pihenősarok', icon: '🛋️', cost: 200, size: [2, 2], layer: 'floor', hint: 'Egy pihenősarok 10%-kal gyorsítja a fűtőket (a többi már csak szép).' },
   plant: { label: 'Növény', icon: '🪴', cost: 20, size: [1, 1], layer: 'floor', hint: 'Csak a hangulat miatt.' },
@@ -94,9 +94,7 @@ const LOW_FIRE = 0.15;
 /** Steam a tank holds (MW · seconds it is good for). */
 export const TANK_HOLDS = 12_000;
 /** Cooling tower in the yard: turbines give more. */
-export const TOWER = { label: 'Hűtőtorony', icon: '🗼', cost: 6000, level: 4, gain: 1.15 } as const;
-/** From this level on the boilers have new burners. */
-export const BURNER_LEVEL = 5;
+export const TOWER = { label: 'Hűtőtorony', icon: '🗼', cost: 6000, gain: 1.15 } as const;
 export const BURNER_GAIN = 1.25;
 
 /** Heating: how much of the city's need it covers, and how full it keeps the tanks. */
@@ -159,9 +157,7 @@ const replaces = (a: PartKind, b: PartKind) => (isLine(b) ? !isLine(a) || layerO
 const clash = (a: PartKind, b: PartKind) => layerOf(a) === layerOf(b) || !isLine(a) || !isLine(b);
 
 /** Why a part can't stand there (for the player), or null. */
-export function partProblem(parts: readonly Part[], p: Placed, level: number): string | null {
-  const need = PARTS[p.kind].level ?? 1;
-  if (level < need) return `Az erőmű ${need}. szintjétől`;
+export function partProblem(parts: readonly Part[], p: Placed): string | null {
   const tiles = partTiles(p);
   if (tiles.some(([x, z]) => !inside(x, z))) return 'Kilóg a csarnokból';
   if (tiles.some(([x, z]) => inBunker(x, z))) return 'Itt áll a szén';
@@ -263,7 +259,7 @@ interface Drive {
   mw: number;
 }
 
-/** What the layout is good for (worked out anew when it, the crew or the level changes). */
+/** What the layout is good for (worked out anew when it, the crew or its upgrades change). */
 interface Net {
   drives: Drive[];
   /** Most power (MW), and the steam for it. */
@@ -295,6 +291,8 @@ export interface PlantSave {
   tower: boolean;
   /** City need at the last months' ends (for the outlook). */
   needs: number[];
+  /** Bought upgrades (not in saves from when the level brought them). */
+  upgrades?: string[];
 }
 /** What the plant gets from outside. */
 export interface PlantHost {
@@ -345,7 +343,8 @@ export class PlantSim extends LaidOut<Placed, Part> {
   private crew = 0;
   private firing: Fire = 'mid';
   private cooler = false;
-  private level = 1;
+  /** Bought for good (upgrades.ts). */
+  upgrades = new Set<keyof typeof PLANT_UPGRADES>();
   /** Steam in the tanks (MW · s). */
   private stored = 0;
   private mw = 0;
@@ -370,7 +369,7 @@ export class PlantSim extends LaidOut<Placed, Part> {
     return partTiles(b).some(([x, z]) => mine.has(key(x, z)));
   }
   get empty(): boolean {
-    return !this.list.length && !this.crew && !this.cooler;
+    return !this.list.length && !this.crew && !this.cooler && !this.upgrades.size;
   }
   get stokers(): number {
     return this.crew;
@@ -394,7 +393,7 @@ export class PlantSim extends LaidOut<Placed, Part> {
   moved(p: Part, x: number, z: number, rot: Rot): Part[] | null {
     const [cx, cz] = partCorner(p.kind, x, z, rot), next = { kind: p.kind, x: cx, z: cz, rot };
     const rest = this.list.filter((q) => q.id !== p.id);
-    if (partProblem(rest, next, Infinity)) return null;
+    if (partProblem(rest, next)) return null;
     return [...this.with([next]).filter((q) => q.id !== p.id)];
   }
   /** The layout with `p` turned a quarter about its middle (null: no room). */
@@ -427,13 +426,10 @@ export class PlantSim extends LaidOut<Placed, Part> {
     this.net = null;
     this.tell();
   }
-  setLevel(level: number): void {
-    if (level === this.level) return;
-    this.level = level;
+  buyUpgrade(k: keyof typeof PLANT_UPGRADES): void {
+    this.upgrades.add(k);
     this.net = null;
-  }
-  getLevel(): number {
-    return this.level;
+    this.tell();
   }
   wages(): number {
     return this.crew * STOKER.wage;
@@ -559,7 +555,7 @@ export class PlantSim extends LaidOut<Placed, Part> {
     for (let i = 0; i <= BUNKER[3]; i++) starts.push([BUNKER[2] + 1, i]);
     for (let i = 0; i <= BUNKER[2]; i++) starts.push([i, BUNKER[3] + 1]);
     const belt = this.reach('belt', starts);
-    const rate = BOILER_RATE * (this.level >= BURNER_LEVEL ? BURNER_GAIN : 1);
+    const rate = BOILER_RATE * (this.upgrades.has('burners') ? BURNER_GAIN : 1);
     const pace = STOKER_RATE * (list.some((p) => p.kind === 'sofa') ? SOFA_SPEED : 1);
     const fed = new Map<number, number>(), byBelt: Array<[number, Part]> = [];
     let hands = this.crew;
@@ -675,9 +671,8 @@ export class PlantSim extends LaidOut<Placed, Part> {
 
   // ---------------------------------------------------------------- running
 
-  tick(dt: number, host: PlantHost, level: number): void {
+  tick(dt: number, host: PlantHost): void {
     if (dt <= 0) return;
-    this.setLevel(level);
     this.time += dt;
     const n = this.work();
     const { coal } = host;
@@ -793,7 +788,7 @@ export class PlantSim extends LaidOut<Placed, Part> {
   }
   /** Coal a second a boiler gets (0: nobody feeds it), and the most it could burn. */
   fed(id: number): { now: number; most: number } {
-    return { now: this.work().fed.get(id) ?? 0, most: BOILER_RATE * (this.level >= BURNER_LEVEL ? BURNER_GAIN : 1) };
+    return { now: this.work().fed.get(id) ?? 0, most: BOILER_RATE * (this.upgrades.has('burners') ? BURNER_GAIN : 1) };
   }
   /** Most MW an engine can make here. */
   best(id: number): number {
@@ -816,22 +811,19 @@ export class PlantSim extends LaidOut<Placed, Part> {
     if (this.work().cap >= mw) return null;
     const best = this.work().cap;
     if (mw <= 400 && best < 390) return { parts: SMALL, stokers: 3, tower: false };
-    if (this.level < 3) return best < 780 ? { parts: DOUBLE, stokers: 8, tower: false } : null;
-    if ((mw <= 1500 || this.level < 4) && best < 1500) return { parts: MEDIUM, stokers: 6, tower: false };
-    if (this.level < 4) return null;
+    if (mw <= 780 && best < 780) return { parts: DOUBLE, stokers: 8, tower: false };
+    if (mw <= 1500 && best < 1500) return { parts: MEDIUM, stokers: 6, tower: false };
     // (Without its tank and cooling tower first.)
     if (mw <= 2200 && best < 2000) return { parts: BIG.filter((p) => p.kind !== 'tank'), stokers: 0, tower: false };
     return this.cooler ? null : { parts: BIG, stokers: 0, tower: true };
   }
   /** What a ready plant for `mw` would cost more than what stands here. */
-  settlePrice(mw: number, level = this.level): number {
-    this.setLevel(level);
+  settlePrice(mw: number): number {
     const p = this.plan(mw);
     if (!p) return 0;
     return Math.max(0, partsCost(p.parts) - partsCost(this.list)) + Math.max(0, p.stokers - this.crew) * STOKER.cost + (p.tower && !this.cooler ? TOWER.cost : 0);
   }
-  settle(mw: number, level = this.level): void {
-    this.setLevel(level);
+  settle(mw: number): void {
     const p = this.plan(mw);
     if (!p) return;
     this.list = [];
@@ -846,13 +838,15 @@ export class PlantSim extends LaidOut<Placed, Part> {
   // ---------------------------------------------------------------- saving
 
   exportState(): PlantSave {
-    return { parts: this.list.map(bare), stokers: this.crew, fire: this.firing, stored: this.stored, tower: this.cooler, needs: [...this.needs] };
+    return { parts: this.list.map(bare), stokers: this.crew, fire: this.firing, stored: this.stored, tower: this.cooler, needs: [...this.needs], upgrades: [...this.upgrades] };
   }
-  static from(s: PlantSave): PlantSim {
+  /** (`level`: the industry's, in a save from when there were levels.) */
+  static from(s: PlantSave, level = 1): PlantSim {
     const p = new PlantSim();
+    p.upgrades = savedUpgrades(PLANT_UPGRADES, s.upgrades, level, { burners: 5 });
     // (Only what can really stand there: a save may come from another version.)
     const ok: Part[] = [];
-    for (const q of s.parts ?? []) if (q.kind in PARTS && !partProblem(ok, q, Infinity)) ok.push({ ...bare(q), id: p.nextId++ });
+    for (const q of s.parts ?? []) if (q.kind in PARTS && !partProblem(ok, q)) ok.push({ ...bare(q), id: p.nextId++ });
     p.list = ok;
     p.changed();
     p.crew = Math.max(0, Math.floor(s.stokers) || 0);

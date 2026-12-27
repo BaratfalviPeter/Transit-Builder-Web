@@ -150,6 +150,8 @@ export interface TransportSnapshot {
   draft: readonly number[] | null;
   /** What kind of line the draft is. */
   draftKind: LineKind;
+  /** The line picked out on the network view (the others fade), or null. */
+  focus: number | null;
   /** Rail lines whose trains have been waiting long for the track (it's taken). */
   stalled: readonly number[];
   /** Lines whose trucks find no road between two stops. */
@@ -900,7 +902,7 @@ function poseOnLane(l: Lane, s: number, lat = 0): TruckPose {
 // ---------------------------------------------------------------- sim
 
 export class TransportSim {
-  private snap: TransportSnapshot = { lines: [], view: false, traffic: false, draft: null, draftKind: 'truck', noRoute: [], stalled: [], fleet: 0 };
+  private snap: TransportSnapshot = { lines: [], view: false, traffic: false, draft: null, draftKind: 'truck', focus: null, noRoute: [], stalled: [], fleet: 0 };
   private trucks: Truck[] = [];
   private trains: Train[] = [];
   private nextLine = 1;
@@ -1024,7 +1026,12 @@ export class TransportSim {
 
   setView(on: boolean): void {
     if (this.snap.view === on) return;
-    this.set({ view: on, draft: on ? this.snap.draft : null });
+    this.set({ view: on, draft: on ? this.snap.draft : null, focus: on ? this.snap.focus : null });
+  }
+
+  /** Pick a line out on the network view (null: none). */
+  setFocus(id: number | null): void {
+    if (this.snap.focus !== id) this.set({ focus: id });
   }
 
   /** The network view shows the traffic / the lines. */
@@ -1033,7 +1040,7 @@ export class TransportSim {
   }
 
   startDraft(kind: LineKind = 'truck'): void {
-    this.set({ draft: [], draftKind: kind, traffic: false });
+    this.set({ draft: [], draftKind: kind, traffic: false, focus: null });
   }
 
   cancelDraft(): void {
@@ -1070,7 +1077,7 @@ export class TransportSim {
     this.heldCells.clear();
     this.busyCells.clear();
     this.nextLine = lines.reduce((m, l) => Math.max(m, l.id), 0) + 1;
-    this.set({ lines: lines.slice(), view: false, draft: null, noRoute: [], stalled: [], fleet: this.snap.fleet + 1 });
+    this.set({ lines: lines.slice(), view: false, draft: null, focus: null, noRoute: [], stalled: [], fleet: this.snap.fleet + 1 });
   }
 
   /** Turn the draft into a line (with one truck). Returns it, or null. */

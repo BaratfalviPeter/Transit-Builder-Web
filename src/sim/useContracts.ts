@@ -8,6 +8,7 @@
 import { createContext, createElement, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { alertCenter, findProblems } from './alerts';
 import { ContractBoard, clientOf, type ContractSnapshot } from './contracts';
+import { guide } from './guide';
 import { ITEMS } from './interior';
 import { useCity } from './useCityDevelopment';
 import { useGame } from './useGameState';
@@ -51,6 +52,7 @@ export function EventDriver(): null {
     transport.onDeliver = (item, n, to) => {
       const client = clientOf(terrain.getMap(), to, item);
       if (client) board.delivered(item, n, client);
+      if (client === 'city') guide.delivered(item, n);
     };
     board.onSettle = (c, ok) => {
       game.settleContract(ok ? c.reward : -c.penalty);
@@ -91,8 +93,9 @@ export function EventDriver(): null {
       if (jump) return;
       const map = terrain.getMap();
       board.advance(now);
-      if (step === 1) board.closeMonth(now, map);
-      alertCenter.update(Math.floor(now / DAY_MS), findProblems({ map, transport, production, city: city.getSnapshot(), town: city.town, history: game.getSnapshot().history }));
+      // (No contracts during the first chapters.)
+      if (step === 1 && guide.over) board.closeMonth(now, map);
+      alertCenter.update(Math.floor(now / DAY_MS), findProblems({ map, transport, production, city: city.getSnapshot(), town: city.town, history: game.getSnapshot().history }).filter((p) => !guide.hushes(p.key)));
     });
   }, [board, game, terrain, transport, production, city]);
   return null;

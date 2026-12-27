@@ -126,3 +126,38 @@
   font-size: 12px;
   opacity: 0.88;
 }
+
+/* The lines at a stop. */
+.ind__lines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+}
+.ind__lines button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: none;
+  cursor: pointer;
+}
+.ind__lines button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.ind__lines i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.ind__roles .ind__start {
+  background: rgba(90, 162, 255, 0.2);
+  border-color: rgba(90, 162, 255, 0.55);
+  font-weight: 600;
+}
+.ind__roles .ind__start:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

@@ -7,6 +7,7 @@
 
 import { useEffect } from 'react';
 import { runningOf, upkeepOf } from './economy';
+import { guide } from './guide';
 import { useGame } from './useGameState';
 import { useInteriorStore } from './useInterior';
 import { useCity } from './useCityDevelopment';
@@ -42,7 +43,7 @@ export function FinanceDriver(): null {
         lineCost[l.id] = c;
         running += c;
       }
-      game.closeMonth({ upkeep, running, wages: production.wages(), power: production.powerBill(), lineCost });
+      game.closeMonth({ upkeep, running, wages: production.wages(), power: production.powerBill(), lineCost, learning: !guide.over });
       // Industries grow / shrink by how well they were served; line figures roll over.
       production.closeMonth();
       transport.closeMonth();

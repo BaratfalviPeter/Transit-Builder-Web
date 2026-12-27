@@ -8,6 +8,7 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { clearSave, keepBrokenSave, mapOf, readSave, writeSave } from './save';
 import { alertCenter } from './alerts';
+import { guide } from './guide';
 import { useContracts } from './useContracts';
 import { useCity } from './useCityDevelopment';
 import { useGame } from './useGameState';
@@ -47,6 +48,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       city: city.exportState(),
       production: interiors.production.exportState(),
       contracts: contracts.exportState(),
+      guide: guide.exportState(),
     });
     if (ok) setLastSaved(Date.now());
     return ok;
@@ -61,6 +63,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     game.importState(null);
     interiors.production.importState(null);
     contracts.importState(null);
+    guide.reset();
     alertCenter.reset();
     selection.set(null);
     setLastSaved(null);
@@ -77,6 +80,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       game.importState(s.game);
       interiors.production.importState(s.production);
       contracts.importState(s.contracts);
+      guide.importState(s.guide);
       setLastSaved(s.savedAt);
     } catch (e) {
       // A broken save: drop it and start fresh rather than not starting at all.

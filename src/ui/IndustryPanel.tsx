@@ -8,6 +8,8 @@
 import { useSyncExternalStore } from 'react';
 import {
   CellType,
+  guide,
+  useGuide,
   TOWN_OPENS,
   useCity,
   useCitySnapshot,
@@ -46,6 +48,7 @@ import {
   useTerrainMap,
   useTerrainStore,
   type Item,
+  type LineKind,
   type Side,
   type Station,
   type StopRole,
@@ -66,18 +69,74 @@ const stockText = (stock: Partial<Record<Item, number>>) =>
     .map((k) => `${ITEMS[k].icon} ${Math.floor(stock[k] ?? 0)}`)
     .join('  ');
 
-export function IndustryPanel({ anchor }: { anchor: readonly [number, number] }) {
+/** Lines calling at this stop (a click shows them), and starting a new one from here. */
+function StopLines({ st, onLines }: { st: Station; onLines: () => void }) {
+  const map = useTerrainMap();
+  const sim = useTransport();
+  const { lines } = useTransportSnapshot();
+  const here = lines.filter((l) => l.stops.includes(st.id));
+  const start = (kind: LineKind) => {
+    sim.startDraft(kind);
+    sim.addDraftStop(st.id);
+    onLines();
+  };
+  const kinds: LineKind[] = isOilLot(st) || isDepot(st) ? ['truck', 'rail'] : [stopKind(st) === 'rail' ? 'rail' : 'truck'];
+  return (
+    <>
+      <div className="ind__lines">
+        {here.map((l) => (
+          <button
+            key={l.id}
+            type="button"
+            title="Megmutatja a járatot"
+            onClick={() => {
+              sim.setFocus(l.id);
+              onLines();
+            }}
+          >
+            <i style={{ background: l.color }} /> {l.name}
+          </button>
+        ))}
+        {!here.length && <span className="ind__dim">Még nem jár ide járat.</span>}
+      </div>
+      <div className="ind__roles">
+        {kinds.map((k) => {
+          const other = (map.stations ?? []).some((s) => s.id !== st.id && (isDepot(s) || isOilLot(s) || (stopKind(s) === 'rail') === (k === 'rail')));
+          return (
+            <button key={k} type="button" className="ind__start" disabled={!other} title={other ? '' : 'Előbb építs egy másik megállót oda, ahova vinnéd'} onClick={() => start(k)}>
+              {k === 'truck' ? '🚚 Kamionjárat innen' : '🚆 Vonatjárat innen'}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** `onLines`: opens the lines' panel. */
+export function IndustryPanel({ anchor, onLines }: { anchor: readonly [number, number]; onLines: () => void }) {
   const map = useTerrainMap();
   const terrain = useTerrainStore();
   const interiors = useInteriorStore();
   const prod = interiors.production;
   useProductionVersion();
+  useGuide();
   const oil = (map.stations ?? []).find((s) => isOilLot(s) && s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
-  if (oil) return <OilDepotPanel st={oil} />;
+  if (oil) return <OilDepotPanel st={oil} onLines={onLines} />;
   const depot = (map.stations ?? []).find((s) => isDepot(s) && s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
-  if (depot) return <DepotPanel st={depot} />;
+  if (depot) return <DepotPanel st={depot} onLines={onLines} />;
   const type = map.cells[anchor[0]][anchor[1]];
   if (type === CellType.CityCenter) return <CityPanel anchor={anchor} />;
+  const locked = guide.lockText(type);
+  if (locked)
+    return (
+      <div className="ind">
+        <div className="ind__title">
+          {INDUSTRY_ICON[type]} {INDUSTRY_NAME[type] ?? 'Épület'}
+        </div>
+        <div className="panel__hint">{locked}. Addig a bal oldali feladatok visznek tovább.</div>
+      </div>
+    );
   const fixed = FIXED_PRODUCTION[type];
   const makes = fixed?.makes ?? fixed?.turns?.to;
   const takes = ACCEPTS[type] ?? [];
@@ -193,7 +252,7 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
       )}
 
       <div className="ind__head">Megállók</div>
-      {stops.length === 0 && <div className="panel__hint">Még nincs megállója: rakj le kamionrakodót (4) vagy vasútállomást (3) az épület valamelyik oldalára.</div>}
+      {stops.length === 0 && <div className="panel__hint">Még nincs megállója: rakj le kamionrakodót (4){guide.allows('station') && ' vagy vasútállomást (3)'} az épület valamelyik oldalára.</div>}
       {stops.map((s) => {
         const role = stopRole(s);
         const out = prod.stationStock(s.id);
@@ -221,6 +280,7 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
               {stockText(out) && <span title="Elszállításra vár">⬆ {stockText(out)}</span>}
               {stockText(inb) && <span title="Leszállítva, felhasználásra vár">⬇ {stockText(inb)}</span>}
             </div>
+            <StopLines st={s} onLines={onLines} />
           </div>
         );
       })}
@@ -274,7 +334,7 @@ function CityPanel({ anchor }: { anchor: readonly [number, number] }) {
  * A freight depot's panel: what's in it, and how much of each kind it takes at
  * most (so that one kind can't fill the room the others share).
  */
-function DepotPanel({ st }: { st: Station }) {
+function DepotPanel({ st, onLines }: { st: Station; onLines: () => void }) {
   const map = useTerrainMap();
   const terrain = useTerrainStore();
   const prod = useInteriorStore().production;
@@ -305,6 +365,10 @@ function DepotPanel({ st }: { st: Station }) {
       {total >= DEPOT_CAPACITY && <div className="ind__warn">⛔ Tele van: több járat kell, ami elviszi az árut.</div>}
       {total < DEPOT_CAPACITY && waiting && <div className="ind__warn">❗ Van jármű, ami nem tudta mindenét lerakni.</div>}
 
+      <div className="ind__head">Járatok</div>
+      <div className="ind__stop">
+        <StopLines st={st} onLines={onLines} />
+      </div>
       <div className="ind__head">Miből mennyi lehet?</div>
       {items.length === 0 && <div className="panel__hint">Még nem jár ide járat. Ha indítasz egyet, itt állíthatod, miből mennyi férjen be.</div>}
       {items.map((i) => {
@@ -353,7 +417,7 @@ function DepotPanel({ st }: { st: Station }) {
  * bay / rail loading track at a time (the model is swapped for a bigger one;
  * the lot widens, so there must be free flat land beside it).
  */
-function OilDepotPanel({ st }: { st: Station }) {
+function OilDepotPanel({ st, onLines }: { st: Station; onLines: () => void }) {
   const map = useTerrainMap();
   const terrain = useTerrainStore();
   const game = useGame();
@@ -426,6 +490,10 @@ function OilDepotPanel({ st }: { st: Station }) {
           </span>
         </div>
       )}
+      <div className="ind__head">Járatok</div>
+      <div className="ind__stop">
+        <StopLines st={st} onLines={onLines} />
+      </div>
       <div className="ind__head">Bővítés</div>
       {rows.map((r) => {
         const full = r.n >= r.max;

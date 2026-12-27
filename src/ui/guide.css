@@ -1,0 +1,233 @@
+/* The first chapters (Guide.tsx). */
+.gd-welcome.ui-over__box {
+  max-width: 560px;
+}
+.gd-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.ui-over__box button.gd-way {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 14px;
+  text-align: left;
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.4;
+  background: rgba(255, 255, 255, 0.07);
+}
+.ui-over__box button.gd-way.is-main {
+  background: rgba(59, 130, 246, 0.32);
+  border-color: rgba(96, 165, 250, 0.9);
+}
+.ui-over__box button.gd-way:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+.ui-over__box button.gd-way.is-main:hover {
+  background: rgba(59, 130, 246, 0.5);
+}
+.gd-way b {
+  font-size: 16px;
+}
+.gd-way em {
+  margin-top: auto;
+  font-style: normal;
+  font-weight: 700;
+  color: #ffd25e;
+}
+
+/* The task, under the top-left bar. */
+.gd-card {
+  position: absolute;
+  top: calc(var(--hud-top, 56px) + 8px);
+  left: 14px;
+  width: min(300px, calc(100% - 28px));
+  max-height: calc(100% - var(--hud-top, 56px) - var(--hud-bottom, 140px) - 16px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 10px 12px 12px;
+  pointer-events: auto;
+  color: #eef0f4;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.gd-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gd-head b {
+  flex: 1;
+}
+.gd-dim {
+  color: var(--ui-dim);
+}
+.gd-steps {
+  display: flex;
+  gap: 4px;
+  margin: 8px 0 10px;
+}
+.gd-steps i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.gd-steps i.is-done {
+  background: #6cc36a;
+}
+.gd-steps i.is-now {
+  background: #ffd25e;
+}
+.gd-task {
+  animation: gd-in 0.35s ease-out;
+}
+.gd-task > b {
+  font-size: 15px;
+}
+.gd-task p {
+  margin: 5px 0 0;
+  color: #c8cdd8;
+}
+.gd-task .gd-poor {
+  color: #ffd9a0;
+}
+@keyframes gd-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+.gd-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.gd-count > span {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.gd-count i {
+  display: block;
+  height: 100%;
+  background: #6cc36a;
+  transition: width 0.4s;
+}
+.gd-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.gd-foot .tut-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.gd-skip {
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ui-dim);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.gd-sure {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-line);
+}
+.gd-sure .tut-btn {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+/* What to use for it: glows until it is picked. */
+.ui-group.is-next,
+.ui-tool.is-next,
+.ui-menu__btn.is-next {
+  animation: gd-next 0.9s ease-in-out infinite alternate;
+}
+@keyframes gd-next {
+  from {
+    box-shadow: inset 0 0 0 2px rgba(255, 210, 94, 0.35);
+  }
+  to {
+    box-shadow:
+      inset 0 0 0 2px #ffd25e,
+      0 0 14px rgba(255, 210, 94, 0.5);
+  }
+}
+
+/* A chapter done: over the insides of the industries too. */
+.ui.gd-front {
+  z-index: 60;
+}
+.gd-win.ui-over__box {
+  position: relative;
+  overflow: hidden;
+  width: min(400px, calc(100vw - 32px));
+  box-sizing: border-box;
+  animation: gd-pop 0.4s cubic-bezier(0.2, 1.5, 0.5, 1);
+}
+@keyframes gd-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+.gd-win__icon {
+  font-size: 52px;
+  line-height: 1.2;
+}
+.gd-win__money {
+  margin: 8px 0;
+  font-size: 34px;
+  font-weight: 800;
+  color: #86efac;
+  font-variant-numeric: tabular-nums;
+}
+.gd-confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.gd-confetti i {
+  position: absolute;
+  top: -12px;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  animation: gd-fall 2.6s linear both;
+}
+@keyframes gd-fall {
+  to {
+    transform: translateY(620px) rotate(700deg);
+    opacity: 0.2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gd-confetti {
+    display: none;
+  }
+}

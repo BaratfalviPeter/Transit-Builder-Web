@@ -2,7 +2,8 @@
  * An automatic player for checking the balance: builds a usual network
  * (mill → factory → city, a second mill → city, mine → power plant) with the
  * game's own tools and prices, then buys trucks / expands month by month.
- *   npm run bot -- <seeds, e.g. 3,4,5> [days] [starting money] [quiet] [nocontracts] [notown]
+ *   npm run bot -- <seeds, e.g. 3,4,5> [days] [starting money] [quiet] [nocontracts] [notown] [guide]
+ * With `guide` it plays the first four chapters (guide.ts), building PACE days after each opens, as a newcomer would.
  * From 2000 people it plays the inside of the city too (a mayor who joins everything; with `notown` it never opens)
  */
 import * as S from '../src/sim';
@@ -12,6 +13,8 @@ type P = [number, number];
 const [seeds = '3,4,5', days = '900', money = '50000', ...flags] = process.argv.slice(2);
 const quiet = flags.includes('quiet');
 const { CellType } = S;
+/** Days (= seconds at the normal speed) a newcomer takes to build what a chapter asks for. */
+const PACE = 300;
 const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 function play(seed: number, DAYS: number, start: number): string {
@@ -87,13 +90,25 @@ function play(seed: number, DAYS: number, start: number): string {
     if (m) used.add(String(m));
     return m ?? null;
   };
-  const m1 = mill(factories[0])!;
-  const f1 = stop(factories[0], m1);
-  connect(stop(m1, factories[0]), f1, 'fatelep → gyár');
-  const sCity = cityStop(factories[0]);
-  connect(f1, sCity, 'gyár → város');
-  const p1 = stop(plant, mines[0]);
-  connect(stop(mines[0], plant), p1, 'bánya → erőmű');
+  let f1 = null as S.Station | null, sCity = null as S.Station | null, p1 = null as S.Station | null;
+  let firstMill = null as S.Station | null;
+  const openGoods = () => {
+    // (In the chapters the first mill serves both.)
+    const m1 = (firstMill?.anchor as P | undefined) ?? mill(factories[0])!;
+    f1 = stop(factories[0], m1);
+    connect(firstMill ?? stop(m1, factories[0]), f1, 'fatelep → gyár');
+    sCity ??= cityStop(factories[0]);
+    connect(f1, sCity, 'gyár → város');
+  };
+  const openCoal = () => {
+    p1 = stop(plant, mines[0]);
+    connect(stop(mines[0], plant), p1, 'bánya → erőmű');
+  };
+  const guided = flags.includes('guide'), guide = new S.Guide();
+  if (!guided) {
+    openGoods();
+    openCoal();
+  }
   /** Inside a mine: the easiest seam first, more when it is taken away, new ground when the coal runs low. */
   let mineSpent = 0;
   prod.onInside = (e) => {
@@ -131,7 +146,7 @@ function play(seed: number, DAYS: number, start: number): string {
     m.settle(goal);
     if (cost) log('bánya kiépítve', cost, 'bér / hó', m.wages());
   };
-  mineAt(mines[0]);
+  if (!guided) mineAt(mines[0]);
 
   /** Inside a factory: a line for the planks it gets, a bigger one when they pile up. */
   let lineSpent = 0, saving = false;
@@ -153,7 +168,7 @@ function play(seed: number, DAYS: number, start: number): string {
     f.settle(want);
     if (cost) log('gyártósor', cost);
   };
-  lineAt(factories[0]);
+  if (!guided) lineAt(factories[0]);
 
   /** Inside a lumber mill: people, machines and land (more when the wood runs short). */
   let millSpent = 0, expansions = 0;
@@ -189,6 +204,8 @@ function play(seed: number, DAYS: number, start: number): string {
     }
     // (Too dear all at once: a smaller step.)
     if (want > 2200 && r.cap < 2000 && p.settlePrice(want) > game.getMoney() - 1500) want = 2200;
+    // (A newcomer's first one is the smallest that works.)
+    if (guided && r.step < 5) want = 400;
     const cost = p.settlePrice(want);
     saving = !!cost && r.step === 5 && r.cap < (city.powerDemand() * 1.05) / plants.length;
     if (!cost || cost > game.getMoney() - (r.step === 5 ? 1500 : 0)) return;
@@ -198,11 +215,41 @@ function play(seed: number, DAYS: number, start: number): string {
     p.settle(want);
     log('erőmű kiépítve', cost, 'bírja', Math.round(p.capacity()), 'MW');
   };
-  plantAt();
-
-  const m2 = mill(mid);
-  if (m2) connect(stop(m2, mid), cityStop(m2) ?? sCity, '2. fatelep → város');
-  millsUsed().forEach(millAt);
+  const openPlanks = () => {
+    const m2 = guided ? (guide.placeOf(terrain.getMap(), 'mill') as P) : mill(mid);
+    if (m2) used.add(String(m2));
+    const gate = m2 && (cityStop(m2) ?? sCity);
+    const yard = m2 && stop(m2, mid);
+    connect(yard, gate, 'fatelep → város');
+    if (guided) [sCity, firstMill] = [gate, yard];
+    millsUsed().forEach(millAt);
+  };
+  if (!guided) {
+    plantAt();
+    openPlanks();
+  }
+  // The chapters: what each opens is built at its start.
+  const OPENING = [openPlanks, () => (openGoods(), millsUsed().forEach(millAt), lineAt(factories[0])), () => (openCoal(), mineAt(mines[0]), plantAt()), () => {}];
+  let chapterAt = 0, opened = false;
+  const follow = () => {
+    if (!guided || guide.over) return;
+    city.setLimit(guide.cityLimit());
+    guide.update({ map: terrain.getMap(), transport: sim, production: prod, city: city.getSnapshot(), town: city.town });
+    const g = guide.getSnapshot();
+    if (!opened && day - chapterAt >= PACE) {
+      opened = true;
+      // (The card says so, too: a loan, if it is short of money.)
+      if (g.chapter && game.getMoney() < 7000) game.borrow();
+      OPENING[g.chapter]();
+    }
+    if (!g.won) return;
+    const pays = guide.claim();
+    game.reward(pays);
+    log(`— ${g.chapter + 1}. fejezet kész, jutalom ${pays}, pénz ${Math.round(game.getMoney())}`);
+    chapterAt = day;
+    opened = false;
+    city.setLimit(guide.cityLimit());
+  };
 
   let lastExp = 0, mine2 = false;
   const expand = () => {
@@ -225,6 +272,7 @@ function play(seed: number, DAYS: number, start: number): string {
   sim.onDeliver = (item, n, to) => {
     const c = S.clientOf(terrain.getMap(), to, item);
     if (c) board.delivered(item, n, c);
+    if (c === 'city') guide.delivered(item, n);
   };
   board.onSettle = (c, ok) => {
     const n = ok ? c.reward : -c.penalty;
@@ -245,6 +293,7 @@ function play(seed: number, DAYS: number, start: number): string {
     prod.setNeed(city.powerDemand(), city.winterShare(), now);
     city.setPower(prod.powerSupply());
     if (!flags.includes('notown')) {
+      if (city.town.founded) city.town.welcome();
       const map = terrain.getMap(), sides = (map.stations ?? []).filter((s) => map.cells[s.anchor[0]][s.anchor[1]] === CellType.CityCenter).map((s) => s.side);
       city.setSides([...new Set(sides)] as Parameters<typeof city.setSides>[0]);
       for (let i = 0; i < 10; i++) city.town.tick(0.1);
@@ -259,6 +308,7 @@ function play(seed: number, DAYS: number, start: number): string {
     }
     city.advance(1, now, rng);
     board.advance(now);
+    follow();
     const c = city.getSnapshot();
     if (reached < 0 && c.population >= S.GOAL_POPULATION) reached = day;
     if (half < 0 && c.population >= S.HALF_POPULATION) half = day;
@@ -284,7 +334,7 @@ function play(seed: number, DAYS: number, start: number): string {
     const lineCost: Record<number, number> = {};
     let running = 0;
     for (const l of sim.getSnapshot().lines) running += lineCost[l.id] = S.runningOf(l, sim.dirtShare(l.id));
-    game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep(), running, wages: prod.wages(), power: prod.powerBill(), lineCost });
+    game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep(), running, wages: prod.wages(), power: prod.powerBill(), lineCost, learning: guided && !guide.over });
     prod.closeMonth();
     judge();
     sim.closeMonth();
@@ -295,8 +345,10 @@ function play(seed: number, DAYS: number, start: number): string {
     game.pushHistory({ month: 0, cat: books.cat, money: game.getMoney(), lines: rec, population: c.population, powerSupply: 0, powerDemand: 0, sat: { goods: null, plank: null, power: null } });
     low = Math.min(low, game.getMoney());
 
+    if (guided && !guide.over && !quiet) log(`  ${guide.getSnapshot().chapter + 1}. fejezet, pénz ${Math.round(game.getMoney())} lakos ${c.population} · bevétel ${Math.round(books.cat.income)} · fenntartás ${Math.round(books.cat.upkeep)} jármű ${Math.round(books.cat.running)} bér ${Math.round(books.cat.wages)} építés ${Math.round(books.cat.build + books.cat.vehicles)} · deszka / áru ${Math.round(c.rate.plank ?? 0)} / ${Math.round(c.rate.goods ?? 0)}`);
+
     // ---- the player's month
-    if (!flags.includes('nocontracts')) {
+    if (!flags.includes('nocontracts') && (!guided || guide.over)) {
       const { avg } = board.exportState();
       for (const o of board.getSnapshot().offers) if (o.amount / o.months <= 1.3 * (avg[`${o.item}>${o.to}`] ?? 0)) board.accept(o.id, now);
     }
@@ -321,9 +373,10 @@ function play(seed: number, DAYS: number, start: number): string {
       connect(stop(mines[2], plantB), stop(plantB, mines[2]), 'bánya → 2. erőmű');
       mineAt(mines[2]);
     }
-    for (const p of plants) plantAt(p);
-    lineAt(factories[0]);
+    if (p1) for (const p of plants) plantAt(p);
+    if (f1) lineAt(factories[0]);
     if (expansions > 1) lineAt(factories[1]);
+    if (guided && guide.getSnapshot().chapter < 3) continue;
     if ((c.growth === 'stalled' || c.population > 2500) && day - lastExp > 120 && !saving && game.getMoney() > 12000) expand();
     if (!quiet && Math.round(day / 30) % 4 === 0) {
       const sat = Object.fromEntries(Object.entries(c.satisfaction ?? {}).map(([k, v]) => [k, Math.round(v * 100)]));

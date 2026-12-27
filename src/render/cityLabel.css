@@ -82,3 +82,9 @@
 .citycard__growth--stalled {
   color: #f8b26a;
 }
+
+/* The place of the guide's task. */
+.citycard.is-target {
+  border-color: #ffd25e;
+  box-shadow: 0 0 0 5px rgba(255, 210, 94, 0.35);
+}

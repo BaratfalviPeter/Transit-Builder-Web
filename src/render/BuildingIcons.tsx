@@ -16,6 +16,9 @@ import { Html } from '@react-three/drei';
 import { useMemo } from 'react';
 import {
   CellType,
+  CHAPTERS,
+  guide,
+  useGuide,
   cornerHeightAt,
   FIXED_PRODUCTION,
   useAlerts,
@@ -60,6 +63,9 @@ export function BuildingIcons({ map, cellSize }: BuildingIconsProps) {
   useProductionVersion();
   const stopAt = useMemo(() => new Set((map.stations ?? []).map((s) => `${s.anchor[0]},${s.anchor[1]}`)), [map]);
 
+  // The first chapters: what waits for a later one, and where the task is.
+  const { at: target } = useGuide();
+
   const { alerts } = useAlerts();
   const troubles = new Map(alerts.filter((a) => a.anchor).map((a) => [String(a.anchor), a]));
 
@@ -80,6 +86,7 @@ export function BuildingIcons({ map, cellSize }: BuildingIconsProps) {
         // Float above the building, which rests on the cell's surface top
         // (grass level + the cell's corner height, raised on hills).
         const big = LARGE_INDUSTRY.has(map.cells[x][z]);
+        const lock = guide.lockOf(type), next = target?.[0] === x && target[1] === z;
         const iconY = (FLAT_TOP + cornerHeightAt(map, x, z)) * cellSize + (big ? 3.2 * INDUSTRY_MODEL_SCALE : 1.6) * cellSize;
         return (
         <Html
@@ -92,7 +99,9 @@ export function BuildingIcons({ map, cellSize }: BuildingIconsProps) {
           // always see them.
           occlude={false}
         >
-          <div className={`bicon${SIZE_CLASS[type] ? ` ${SIZE_CLASS[type]}` : ''}`}>
+          <div className={`bicon${SIZE_CLASS[type] ? ` ${SIZE_CLASS[type]}` : ''}${lock !== null ? ' is-locked' : next ? ' is-target' : ''}`}>
+            {lock !== null && <span className="bicon__lvl">🔒 {lock < CHAPTERS.length ? `${lock + 1}. fejezet` : 'később'}</span>}
+            {next && <span className="bicon__here" aria-hidden />}
             <span className="bicon__glyph" role="img" aria-label={type}>
               {ICON[type]}
             </span>

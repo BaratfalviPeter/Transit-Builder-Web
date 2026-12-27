@@ -97,8 +97,8 @@ export interface CitySnapshot {
   pace: number;
   /** Supply (0…1) per item: rate / demand; null before the first delivery. */
   satisfaction: Partial<Record<Item, number>> | null;
-  /** Growing right now: 'free' (small town), 'supplied', 'stalled' (needs supply), 'nopower' or 'traffic' (its streets are jammed or missing). */
-  growth: 'free' | 'supplied' | 'stalled' | 'nopower' | 'traffic';
+  /** Growing right now: 'free' (small town), 'supplied', 'stalled' (needs supply), 'nopower', 'traffic' (its streets are jammed or missing) or 'waiting' (for the next chapter: guide.ts). */
+  growth: 'free' | 'supplied' | 'stalled' | 'nopower' | 'traffic' | 'waiting';
   /** Power: the plants' output now / what the city needs now (MW). */
   power: { supply: number; demand: number };
   /** Power supply (0…1) of the last months, smoothed; null before the first month ends. */
@@ -157,6 +157,8 @@ export class CityDevelopment {
   private powerSum = 0;
   private powerDays = 0;
   private powerSat: number | null = null;
+  /** It grows no bigger than this (levels), and does without power; null: free. */
+  private limit: number | null = null;
 
   // Cached immutable snapshot so React's useSyncExternalStore gets a stable
   // reference between mutations (no re-render loops).
@@ -234,7 +236,9 @@ export class CityDevelopment {
   /** Units of `item` a month it takes at the full price (0 if the city doesn't take it). */
   demandOf(item: Item): number {
     const d = DEMAND[item];
-    return d ? Math.round(d.base + d.perLevel * this.asking(BIG.items)) : 0;
+    // (While it is held back it buys like the whole small town: else what a beginner builds wouldn't pay.)
+    const levels = this.limit === null ? this.asking(BIG.items) : Math.max(this.size, UNSUPPLIED_LEVELS);
+    return d ? Math.round(d.base + d.perLevel * levels) : 0;
   }
 
   /** Units of `item` a month it needs to grow (as much of each; 0: it grows without it). */
@@ -280,6 +284,13 @@ export class CityDevelopment {
     if (this.town.founded) this.town.setGates(sides);
   }
 
+  /** It is to wait at this size (levels; guide.ts), or (null) not any more: its power counts from then on. */
+  setLimit(levels: number | null): void {
+    if (levels === this.limit) return;
+    this.limit = levels;
+    this.emit();
+  }
+
   /** What the city needs now (MW). */
   powerDemand(): number {
     return this.asking(BIG.power) * POP_PER_LEVEL * POWER_PER_POP * this.winter;
@@ -302,8 +313,10 @@ export class CityDevelopment {
     }
     // This month's power: the supply share of each day.
     const need = this.powerDemand();
-    this.powerSum += (need > 0 ? Math.min(1, this.powerNow / need) : 1) * days;
-    this.powerDays += days;
+    if (this.limit === null) {
+      this.powerSum += (need > 0 ? Math.min(1, this.powerNow / need) : 1) * days;
+      this.powerDays += days;
+    }
     const m = monthOf(dateMs);
     if (this.month === null) this.month = m;
     else if (m !== this.month) {
@@ -353,6 +366,7 @@ export class CityDevelopment {
   }
 
   private growthMode(): CitySnapshot['growth'] {
+    if (this.limit !== null && this.size >= this.limit) return 'waiting';
     if (this.size < UNSUPPLIED_LEVELS) return 'free';
     if (this.powerSat !== null && this.powerSat < POWER_MIN) return 'nopower';
     if (this.meanSatisfaction() < SUPPLY_MIN) return 'stalled';
@@ -379,6 +393,7 @@ export class CityDevelopment {
 
   /** Month over: how much of the power it needed it got. */
   private endMonth(): void {
+    if (this.limit !== null) return;
     const p = this.powerDays > 0 ? this.powerSum / this.powerDays : 1;
     this.powerSat = this.powerSat === null ? p : (this.powerSat + p) / 2;
     this.powerSum = 0;

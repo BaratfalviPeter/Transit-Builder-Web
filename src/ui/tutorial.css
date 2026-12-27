@@ -1,4 +1,4 @@
-/* Tutorial (Tutorial.tsx): the intro window and the checklist. */
+/* How the game works, from the help (Tutorial.tsx). */
 .tut-intro {
   position: absolute;
   inset: 0;
@@ -121,90 +121,6 @@
 .tut-btn--ghost {
   background: transparent;
   color: var(--ui-dim);
-}
-
-/* Checklist: under the top-left bar. */
-.tut-list.ui-help__card {
-  position: absolute;
-  top: calc(var(--hud-top, 56px) + 8px);
-  left: 14px;
-  width: min(290px, calc(100% - 28px));
-  max-height: calc(100% - var(--hud-top, 56px) - var(--hud-bottom, 140px) - 16px);
-  box-sizing: border-box;
-  pointer-events: auto;
-  color: #eef0f4;
-  font-size: 13px;
-  padding-bottom: 6px;
-}
-.tut-list__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px 6px;
-}
-.tut-list__toggle,
-.tut-list__close {
-  border: none;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 700;
-  padding: 0;
-}
-.tut-list__close {
-  color: var(--ui-dim);
-}
-.tut-list__count {
-  margin-left: auto;
-  color: var(--ui-dim);
-  font-variant-numeric: tabular-nums;
-}
-.tut-list__bar {
-  height: 4px;
-  margin: 0 10px 6px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.12);
-  overflow: hidden;
-}
-.tut-list__bar span {
-  display: block;
-  height: 100%;
-  background: #6cc36a;
-  transition: width 0.4s;
-}
-.tut-list__items {
-  list-style: none;
-  margin: 0;
-  padding: 0 10px;
-}
-.tut-list__items li {
-  display: flex;
-  gap: 8px;
-  padding: 3px 0;
-  color: var(--ui-dim);
-}
-.tut-list__items li.is-done {
-  color: #8fdc8a;
-}
-.tut-list__items li.is-next {
-  color: #fff;
-  font-weight: 600;
-}
-.tut-list__mark {
-  width: 14px;
-  flex: none;
-  text-align: center;
-}
-.tut-list__hint {
-  display: block;
-  font-weight: 400;
-  font-size: 12px;
-  color: #9ec9ff;
-}
-.tut-list__pop {
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
 }
 
 /* The help's tutorial buttons. */

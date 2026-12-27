@@ -769,8 +769,12 @@ export class TerrainStore {
    * Bulldoze `(x, z)` back to Empty if it holds something removable (road,
    * rail, or forest). Hills, water, city and industry are not bulldozable.
    * Returns true if something was cleared.
+   *
+   * One thing at a time (a click): the lamp or sign first, then the road under
+   * it. A drag along a road (`along` 'road') or a track ('rail') takes that
+   * out whole, with what stands on it, and leaves the one it crosses.
    */
-  bulldoze(x: number, z: number): boolean {
+  bulldoze(x: number, z: number, along?: 'road' | 'rail'): boolean {
     if (!this.inBounds(x, z)) return false;
     const current = this.map.cells[x][z];
     const key = cellKey(this.map.size, x, z);
@@ -778,9 +782,9 @@ export class TerrainStore {
 
     if (this.removeRound(x, z)) return true;
     // A traffic control goes first (the road under it stays).
-    if (this.map.controls?.has(cellIndex(this.map, x, z))) return this.setControl(x, z, null);
+    if (this.map.controls?.has(cellIndex(this.map, x, z)) && this.setControl(x, z, null) && along !== 'road') return true;
     // So does a rail signal (the track stays).
-    if (this.removeSignal(x, z)) return true;
+    if (this.removeSignal(x, z) && along !== 'rail') return true;
 
     // A station's platform or track: the whole station goes.
     const st = stationAt(this.map, x, z);
@@ -796,7 +800,8 @@ export class TerrainStore {
     }
 
     // Track (incl. a level crossing — the road stays): cut it out here.
-    if ((current === CellType.Rail || current === CellType.Road) && hasRailAt(this.map, x, z)) {
+    const crossed = current === CellType.Road && hasRailAt(this.map, x, z);
+    if (crossed ? along !== 'road' : current === CellType.Rail && hasRailAt(this.map, x, z)) {
       const net = cutAtCell(this.map.railNet ?? EMPTY_NET, x, z);
       if (net !== this.map.railNet) {
         this.setRailNet(net, null);
@@ -836,14 +841,6 @@ export class TerrainStore {
       this.emit();
       return true;
     }
-    // A main road goes back to a dirt road first (roads.ts); the next pass takes it.
-    if (current === CellType.Road && !this.map.dirt?.has(key)) {
-      const dirt = new Set(this.map.dirt ?? []);
-      dirt.add(key);
-      this.commit({ dirt }, true);
-      this.emit();
-      return true;
-    }
     if (canBulldoze(current)) {
       // Road / rail / forest → bare ground, and mark it cleared so no fringe
       // tree or rock pops back onto the freshly cleared cell.
@@ -858,7 +855,7 @@ export class TerrainStore {
       }
       // A road/rail on a raised cell goes back to hillside, not flat grass.
       const raised = (current === CellType.Road || current === CellType.Rail) && this.map.heights[x][z] > 0;
-      this.applyCell(x, z, raised ? CellType.Hill : CellType.Empty);
+      this.applyCell(x, z, crossed ? CellType.Rail : raised ? CellType.Hill : CellType.Empty);
       this.emit();
       return true;
     }

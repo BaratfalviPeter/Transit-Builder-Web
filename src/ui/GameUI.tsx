@@ -2,11 +2,10 @@
  * GameUI — the game's overlay UI (replaces the old side panel + HUD):
  *
  *   - top-left bar:   money, date, game speed, the goal, the most urgent contract;
- *   - top-right:      buttons for the side panels (Járatok, Pénzügyek, Dev)
- *                     and the help;
- *   - bottom dock:    the build tools in groups (Terep / Építés / Forgalom),
- *                     each with its price and keyboard shortcut, and a hint
- *                     line for the active tool above it;
+ *   - top-right:      buttons for the side panels, and a menu (☰) for what
+ *                     is needed less often;
+ *   - bottom dock:    the build tools in groups, and a hint line for the
+ *                     active tool (Dock.tsx);
  *   - side panel:     Járatok (opens the network view), Pénzügyek,
  *                     Szerződések, Jelzések, Játék, Dev;
  *   - help:           all keyboard shortcuts (H / ?).
@@ -26,8 +25,7 @@ import {
   BANKRUPT_MONTHS,
   GOAL_POPULATION,
   HALF_POPULATION,
-  isInterchangeTool, TOOLS,
-  DIRT_SPEED,
+  TOOLS,
   useCitySnapshot,
   useGame,
   useSave,
@@ -52,74 +50,20 @@ import { IndustryPanel } from './IndustryPanel';
 import { setSound, useSoundSettings } from '../audio/soundSettings';
 import { StatsWindow } from './StatsWindow';
 import { useHudFit } from './useHudFit';
+import { Dock } from './Dock';
+import { KEYS, TOOL_ICON } from './toolInfo';
 import './financePanel.css';
 import './gameUI.css';
 
 type Panel = 'lines' | 'economy' | 'contracts' | 'alerts' | 'game' | 'dev';
 
-const ICON: Record<ToolId, string> = {
-  select: '🖱️',
-  raise: '⛰️',
-  lower: '🕳️',
-  bulldoze: '🚜',
-  road: '🚗',
-  dirtroad: '🟫',
-  highway: '🛣️',
-  ramp: '↪️',
-  interchange: '🔀',
-  rail: '🚆',
-  station: '🚉',
-  truckstop: '🚚',
-  depot: '🏬',
-  oildepot: '🛢️',
-  refinery: '🏭',
-  pipe: '〰️',
-  signal: '🚥',
-  yield: '🔻',
-  stop: '🛑',
-  light: '🚦',
-  roundabout: '🔄',
-  biground: '🎡',
-  bridge: '🌉',
-  tunnel: '🚇',
-};
-
-/** Tool shortcuts: KeyboardEvent.code → tool, and the label shown. */
-const KEYS: Array<{ code: string; label: string; tool: ToolId }> = [
-  { code: 'KeyV', label: 'V', tool: 'select' },
-  { code: 'KeyR', label: 'R', tool: 'raise' },
-  { code: 'KeyF', label: 'F', tool: 'lower' },
-  { code: 'KeyB', label: 'B', tool: 'bulldoze' },
-  { code: 'KeyE', label: 'E', tool: 'dirtroad' },
-  { code: 'Digit1', label: '1', tool: 'road' },
-  { code: 'KeyX', label: 'X', tool: 'highway' },
-  { code: 'KeyC', label: 'C', tool: 'ramp' },
-  { code: 'KeyL', label: 'L', tool: 'interchange' },
-  { code: 'Digit2', label: '2', tool: 'rail' },
-  { code: 'Digit3', label: '3', tool: 'station' },
-  { code: 'Digit4', label: '4', tool: 'truckstop' },
-  { code: 'Digit5', label: '5', tool: 'yield' },
-  { code: 'Digit6', label: '6', tool: 'stop' },
-  { code: 'Digit7', label: '7', tool: 'light' },
-  { code: 'Digit8', label: '8', tool: 'roundabout' },
-  { code: 'KeyO', label: 'O', tool: 'biground' },
-  { code: 'Digit9', label: '9', tool: 'depot' },
-  { code: 'KeyG', label: 'G', tool: 'signal' },
-  { code: 'KeyN', label: 'N', tool: 'bridge' },
-  { code: 'KeyU', label: 'U', tool: 'tunnel' },
+/** The buttons at the top right (everything else is in MoreMenu). */
+const MAIN_PANELS: Array<{ panel: Panel; title: string; short?: string; icon: string; label?: string }> = [
+  { panel: 'lines', title: 'Járatok', icon: '🗺️', label: 'J' },
+  { panel: 'economy', title: 'Pénzügyek', short: 'Pénz', icon: '💰', label: 'P' },
+  { panel: 'contracts', title: 'Szerződések', icon: '📜', label: 'I' },
+  { panel: 'alerts', title: 'Jelzések', icon: '🔔' },
 ];
-/** Short names for the dock buttons (the full name is in the tooltip). */
-const SHORT: Partial<Record<ToolId, string>> = {
-  station: 'Állomás',
-  signal: 'Jelző',
-  truckstop: 'Rakodó',
-  yield: 'Elsőbbség',
-  stop: 'STOP',
-  biground: 'Nagy körf.',
-  lower: 'Süllyesztés',
-};
-
-const KEY_OF = Object.fromEntries(KEYS.map((k) => [k.tool, k.label])) as Record<ToolId, string>;
 
 /**
  * `key`: also match by the typed character — on a Hungarian keyboard the "0"
@@ -132,42 +76,6 @@ const PANEL_KEYS: Array<{ code: string; key?: string; label: string; panel: Pane
   { code: 'KeyM', label: 'M', panel: 'game', title: 'Játék', icon: '⚙️' },
   { code: 'Digit0', key: '0', label: '0', panel: 'dev', title: 'Dev', icon: '🛠️' },
 ];
-
-const GROUPS: Array<{ title: string; tools: ToolId[] }> = [
-  { title: '', tools: ['select'] },
-  { title: 'Terep', tools: ['raise', 'lower', 'bulldoze'] },
-  { title: 'Építés', tools: ['dirtroad', 'road', 'highway', 'ramp', 'interchange', 'rail', 'bridge', 'tunnel', 'signal', 'station', 'truckstop', 'depot'] },
-  { title: 'Olaj', tools: ['pipe', 'oildepot', 'refinery'] },
-  { title: 'Forgalom', tools: ['yield', 'stop', 'light', 'roundabout', 'biground'] },
-];
-
-/** What to do with the active tool (the hint line above the dock). */
-const HINT: Record<ToolId, string> = {
-  select: 'Kijelölés — kattints egy épületre: megállói (be / ki) · WASD / nyilak: mozgás · jobb húzás: forgatás · görgő: zoom (az egér felé) · H: gyorsbillentyűk',
-  raise: 'Emelés — húzd végig a cellákon (piros), majd Építés',
-  lower: 'Süllyesztés — húzd végig a cellákon (piros), majd Építés',
-  bulldoze: 'Bontás — út, sín, megálló, tábla, fa; húzva is',
-  road: 'Főút (aszfalt) — húzd az egeret a célig: átlósan és ívben is megy, kikerüli az akadályokat, a víz fölé hidat, az autópálya alá aluljárót épít, a fákat kivágja · vagy kattintgatva, darabonként · Q: íves / derékszögű · Shift: egyenesen · földútra húzva felújítja · Ctrl+Z: visszavonás · Esc: mégse',
-  dirtroad: `Földút — olcsó, kis fenntartású, de a kamionok ${Math.round(DIRT_SPEED * 100)}%-os sebességgel mennek rajta és jobban kopnak (drágább üzemeltetés) · Főúttal (1) ráhúzva felújítható · húzd az egeret, vagy kattintgass · Q: íves / derékszögű · Shift: egyenesen · Ctrl+Z: visszavonás · Esc: mégse`,
-  highway: 'Autópálya — húzd végig: széles ívekkel fordul (Q: derékszögű sarkokkal), a vége mindig egyenes · a húzott sor a menetirány, mellette balra a másik irány · víz / völgy fölött magától híd, hegyen át alagút · a végein útvég, oda köss utat · keresztezni aluljáróval lehet, egyenes, nem átlós szakaszon · Esc: mégse',
-  ramp: 'Le- és felhajtó — egy egyenes autópálya-szakasz mellé (13 mező), arra az oldalra, ahol a kurzor van: hosszú lehajtó és felhajtó, kint találkoznak, oda köss utat · csak az egyik irányt szolgálja, a másikhoz a túloldalra is kell · Q: régi, 1 mezős felhajtó · Ctrl+Z: visszavonás',
-  interchange: 'Autópálya-csomópont — egy egyenes autópálya-szakaszra (13 mező, mindkét oldalon 3 szabad mező): mindkét irány le- és felhajtója, aluljáróval összekötve · a két végéhez köss utat · Ctrl+Z: visszavonás',
-  rail: 'Sín — a legrövidebb sín a kurzorig (bármilyen hosszú), oldalra húzva kanyarodik · Shift: csak egyenesen · kattintás: lerakja és folytatod · Esc: vége · végállomáson hurok kell',
-  signal: 'Vasúti jelző — kattints a sínre: arra az oldalra kerül, ahol a kurzor van, és az ott (jobb kéz felől) haladó vonatoknak szól · újra kattintva megfordul · Bontás (B): leszedi · váltótól legyen 1–2 cella távolságra',
-  station: 'Vasútállomás — egy ipar telkének oldalára kattints · Q: peronhossz (6 / 8 / 10 / 12 cella; a hosszú vonatnak) · a vágány mindkét végét bekötheted (pl. hurokba)',
-  truckstop: 'Kamionrakodó — egy ipar telkének oldalára kattints · Q: irány · mint a raktárnál: a behajtóhoz ÉS a kihajtóhoz is köss utat (a két végén)',
-  refinery: 'Finomító — 7×6 sík terület · Q: forgatás · hátul a bejárati út (narancs mező) · kamionnal / vonattal hozz bele olajat, belül rakd össze, a benzint vidd a városba',
-  oildepot: 'Olajdepó — 7×6 sík terület · Q: forgatás · hátul egy kétirányú bejárati út (a narancs mező) — oda kösd az utat · csővel kösd össze az olajfúróval',
-  pipe: 'Olajvezeték — húzd a fúrótól az olajdepóig (víz alatt is) · a fizetés a legközelebbi parttól számít · Bontás (B): leszedi',
-  depot: 'Raktár — 6×6 sík terület · Q: forgatás · a behajtóhoz ÉS a kihajtóhoz is kell út · amit egy járat lerak, egy másik továbbviszi',
-  yield: 'Elsőbbségadás — a kereszteződés előtti útcellára: innen elengedik a többieket',
-  stop: 'STOP — a kereszteződés előtti útcellára: itt mindig megállnak',
-  light: 'Lámpa — kereszteződésre (3–4 irányú): a két irány felváltva kap zöldet',
-  roundabout: 'Körforgalom — kereszteződésre: a kamionok a sziget körül mennek',
-  biground: 'Nagy körforgalom — 5×5 sík mező, üres helyre vagy meglévő kereszteződésre · az utak a négy oldal közepén futnak be · egyszerre több kamion megy benne körbe, a körön haladónak van elsőbbsége · Bontás (B): leszedi',
-  bridge: 'Híd — húzd az egyik hídfőtől a másikig (egyenesen) · a hídfők legyenek egy szinttel magasabban annál, ami alatta van (vagy víz) · utána Út / Sín eszközzel kattints rá · Esc: mégse',
-  tunnel: 'Alagút — húzd az egyik szájától a másikig (egyenesen) · hegyen át, vagy egy út / sín alatt · utána Út / Sín eszközzel kattints rá · Esc: mégse',
-};
 
 const SPEEDS: Array<{ speed: GameSpeed; glyph: string; title: string }> = [
   { speed: 0, glyph: '⏸', title: 'Szünet (Szóköz)' },
@@ -283,10 +191,13 @@ export function GameUI() {
   const rootRef = useRef<HTMLDivElement>(null), topRef = useRef<HTMLDivElement>(null), bottomRef = useRef<HTMLDivElement>(null);
   useHudFit(rootRef, topRef, bottomRef);
 
-  const active = snap.activeTool;
-
   return (
-    <div className="ui" ref={rootRef}>
+    <div
+      className="ui"
+      ref={rootRef}
+      // (A button clicked with the mouse must not keep the focus: Space is pause, and its ring looks like a choice.)
+      onClick={(e) => e.detail > 0 && (e.target as HTMLElement).closest('button')?.blur()}
+    >
       {snap.bankrupt && <Bankrupt />}
       {stats && <StatsWindow onClose={() => setStats(false)} />}
       {goalWin && <GoalReached half={goalWin === 'half'} onClose={() => setGoalWin(null)} />}
@@ -337,49 +248,36 @@ export function GameUI() {
 
       {/* Top-right: panel buttons + help */}
       <div className="ui-menu">
-        <MuteButton />
-        <Feedback compact />
-        <button
-          type="button"
-          className={'ui-menu__btn' + (panel === 'alerts' ? ' is-active' : '')}
-          onClick={() => toggle('alerts')}
-          title={alerts.length ? `Jelzések: ${alerts.length} dolog áll vagy akadozik` : 'Jelzések: minden rendben'}
-          aria-label="Jelzések"
-        >
-          <span aria-hidden>🔔</span>
-          {alerts.length > 0 && <span className={'ui-menu__badge' + (alerts.some((a) => a.tone === 'bad') ? '' : ' is-info')}>{alerts.length}</span>}
-        </button>
-        <button type="button" className={'ui-menu__btn' + (stats ? ' is-active' : '')} onClick={() => setStats((v) => !v)} title="Statisztika (K)">
-          <span aria-hidden>📊</span>
-          <span className="ui-menu__label">Statisztika</span>
-          <kbd>K</kbd>
-        </button>
-        {/* The Dev tab has no button (beta): its key (0) still opens it. */}
-        {PANEL_KEYS.filter((k) => k.panel !== 'dev').map((k) => (
+        {MAIN_PANELS.map((k) => (
           <button
             key={k.panel}
             type="button"
             className={'ui-menu__btn' + (panel === k.panel ? ' is-active' : '')}
             onClick={() => toggle(k.panel)}
-            title={`${k.title} (${k.label})`}
+            title={k.label ? `${k.title} (${k.label})` : k.title}
+            aria-label={k.title}
           >
             <span aria-hidden>{k.icon}</span>
-            <span className="ui-menu__label">{k.title}</span>
-            <kbd>{k.label}</kbd>
+            <span className="ui-menu__label">{k.short ?? k.title}</span>
+            {k.label && <kbd>{k.label}</kbd>}
             {k.panel === 'contracts' && offers.length > 0 && <span className="ui-menu__badge is-info">{offers.length}</span>}
+            {k.panel === 'alerts' && alerts.length > 0 && (
+              <span className={'ui-menu__badge' + (alerts.some((a) => a.tone === 'bad') ? '' : ' is-info')}>{alerts.length}</span>
+            )}
           </button>
         ))}
-        <button type="button" className={'ui-menu__btn' + (help ? ' is-active' : '')} onClick={() => setHelp((h) => !h)} title="Gyorsbillentyűk (H)">
-          <span aria-hidden>❔</span>
-          <span className="ui-menu__label">Súgó</span>
-          <kbd>H</kbd>
-        </button>
+        <MoreMenu
+          active={stats || help || panel === 'game'}
+          onStats={() => setStats(true)}
+          onGame={() => setPanel('game')}
+          onHelp={() => setHelp(true)}
+        />
       </div>
       </div>
 
       {/* Side panel */}
       {panel && (
-        <div className={'ui-panel' + (panel === 'dev' ? ' ui-panel--dev' : '')}>
+        <div className={'ui-panel' + (panel === 'dev' ? ' ui-panel--dev' : panel === 'lines' ? ' ui-panel--wide' : '')}>
           <div className="ui-panel__head">
             <span>{panel === 'alerts' ? 'Jelzések' : PANEL_KEYS.find((k) => k.panel === panel)?.title}</span>
             <button type="button" className="ui-panel__close" onClick={() => setPanel(null)} title="Bezárás">
@@ -407,43 +305,14 @@ export function GameUI() {
             </button>
           </div>
           <div className="ui-panel__body">
-            <IndustryPanel anchor={picked} />
+            <IndustryPanel anchor={picked} onLines={() => setPanel('lines')} />
           </div>
         </div>
       )}
 
       {/* Bottom: hint + tool dock */}
       <div className="ui-bottom" ref={bottomRef}>
-        <div className="ui-hint">{HINT[active]}</div>
-        <div className="ui-dock">
-          {GROUPS.map((g) => (
-            <div key={g.title || 'main'} className={'ui-dock__group' + (g.tools.length > 6 ? ' ui-dock__group--wide' : '')}>
-              {g.title && <div className="ui-dock__title">{g.title}</div>}
-              <div className="ui-dock__tools">
-                {g.tools.map((id) => {
-                  const t = TOOLS[id];
-                  const poor = t.cost > 0 && snap.money < t.cost;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className={'ui-tool' + (active === id ? ' is-active' : '') + (poor ? ' is-poor' : '')}
-                      onClick={() => pickTool(id)}
-                      title={`${t.label}${t.cost ? ` · $${t.cost}${isInterchangeTool(id) ? '-tól' : ''}${id === 'road' || id === 'dirtroad' || id === 'highway' || id === 'rail' || id === 'raise' || id === 'lower' ? ' / cella' : ''}` : ''}${KEY_OF[id] ? ` (${KEY_OF[id]})` : ''}`}
-                    >
-                      {KEY_OF[id] && <kbd className="ui-tool__key">{KEY_OF[id]}</kbd>}
-                      <span className="ui-tool__icon" aria-hidden>
-                        {ICON[id]}
-                      </span>
-                      <span className="ui-tool__label">{SHORT[id] ?? t.label}</span>
-                      <span className="ui-tool__cost">{t.cost ? `$${t.cost}` : ' '}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
+        <Dock active={snap.activeTool} money={snap.money} quiet={panel === 'lines'} onPick={pickTool} />
       </div>
 
       {/* Help: keyboard shortcuts */}
@@ -483,7 +352,7 @@ export function GameUI() {
                   <div key={k.code} className="ui-help__row">
                     <kbd>{k.label}</kbd>
                     <span>
-                      {ICON[k.tool]} {TOOLS[k.tool].label}
+                      {TOOL_ICON[k.tool]} {TOOLS[k.tool].label}
                     </span>
                   </div>
                 ))}
@@ -664,18 +533,52 @@ function GoalReached({ half, onClose }: { half: boolean; onClose: () => void }) 
   );
 }
 
-/** 🔊 / 🔇 in the menu (the volumes are in the Játék panel). */
-function MuteButton() {
+/** ☰: what is needed less often. */
+function MoreMenu({ active, onStats, onGame, onHelp }: { active: boolean; onStats: () => void; onGame: () => void; onHelp: () => void }) {
+  const [open, setOpen] = useState(false);
   const { muted } = useSoundSettings();
-  return (
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.code === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', away);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', away);
+    };
+  }, [open]);
+  const item = (icon: string, text: string, key: string | null, run: () => void) => (
     <button
       type="button"
       className="ui-menu__btn"
-      onClick={() => setSound({ muted: !muted })}
-      title={muted ? 'Hang bekapcsolása' : 'Némítás (hangerő: Játék panel)'}
-      aria-label={muted ? 'Hang bekapcsolása' : 'Némítás'}
+      onClick={() => {
+        setOpen(false);
+        run();
+      }}
     >
-      <span aria-hidden>{muted ? '🔇' : '🔊'}</span>
+      <span aria-hidden>{icon}</span>
+      <span>{text}</span>
+      {key && <kbd>{key}</kbd>}
     </button>
+  );
+  return (
+    <div className="ui-more" ref={box}>
+      <button type="button" className={'ui-menu__btn' + (open || active ? ' is-active' : '')} onClick={() => setOpen((v) => !v)} aria-expanded={open} title="Mentés, beállítások, statisztika, hang, súgó" aria-label="Menü">
+        <span aria-hidden>☰</span>
+        <span className="ui-menu__label">Menü</span>
+      </button>
+      {open && (
+        <div className="ui-card ui-more__list">
+          {item('⚙️', 'Mentés és beállítások', 'M', onGame)}
+          {item('📊', 'Statisztika', 'K', onStats)}
+          {item(muted ? '🔇' : '🔊', muted ? 'Hang bekapcsolása' : 'Némítás', null, () => setSound({ muted: !muted }))}
+          {item('❔', 'Súgó', 'H', onHelp)}
+          <Feedback compact />
+        </div>
+      )}
+    </div>
   );
 }

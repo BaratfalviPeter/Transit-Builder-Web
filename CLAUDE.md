@@ -262,8 +262,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   `buildPath(path, kind)`; a költség: `planCost`). Kamion földúton `DIRT_SPEED` (0,7) × sebességgel (`Lane.slow`
   szakaszok → `bendLimit`), és jobban kopik: üzemeltetés × (1 + `DIRT_WEAR` 0,3 × földúti arány) (`runningOf(line,
   dirtShare)`, `TransportSim.dirtShare` a havi megtett útból: `LineFigures.dist / dirt`). A főút az elejétől építhető (évhez
-  kötve NEM — a felhasználó kérte; később fejlesztéssel nyílhat meg, `ötletek.md`). BONTÁS: a főút előbb
-  földút lesz, a második bontás viszi el. Bot (`bot2.ts`, `DIRT=1`: földúttal kezd, 1971-ben felújít): 5000 lakos a
+  kötve NEM — a felhasználó kérte; később fejlesztéssel nyílhat meg, `ötletek.md`). BONTÁS: az út
+  egyből eltűnik, nem lesz belőle földút (2026-12-27, a felhasználó kérte). Húzva (`bulldoze(x, z, along)`, `along` = amin a húzás indult: 'road' | 'rail') a lámpa / tábla / jelző is megy vele, a
+  keresztező sín (illetve út) marad; egy kattintás csak a lámpát / táblát szedi le. Bot (`bot2.ts`, `DIRT=1`: földúttal kezd, 1971-ben felújít): 5000 lakos a
   654 / 680 / 717 / 656. napon (csak főúttal 651 / 666 / 699 / 648; 0,55-ös sebesség + 0,6 kopásnál a 9-es térkép
   csődbe ment). Az útkeresés (`roadRoute`) vödrös Dijkstra: lépésköltség `MAIN_STEP` 5 / `DIRT_STEP` 7
   (csak főúttal ugyanaz, mint a régi szélességi keresés — a regressziós tesztek azonosak). Rajz: `roadMesh.ts`. Teszt: scratchpad `roadtype.ts` (útvonal-választás, ugyanaz a járat főúton /
@@ -524,11 +525,12 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   fatelepet hivatkozás szerint hasonlította, gyakran ugyanazt választotta): 6 térképből 6 eléri az 5000 lakost a
   648–791. napon (3: 648, 4: 651, 5: 666, 7: 791, 9: 699, 11: 734), csőd nélkül. Embernek kb. 2× ennyi.
   Futtatás: `node bot.cjs <seed> <napok> <tőke>`; a `botd.ts` járatonkénti bontást ad (`diag`).
-- HUD MÉRETEZÉS (2026-12, a felhasználó kérte: mindig teljesen látszódjon; `src/ui/useHudFit.ts`): MÉR, nem ablakszélesség szerint dönt. Felső
-  sor `data-fit` 0–3 (minden / billentyűjelek nélkül / csak ikonok / a menü a pénzsáv alá); eszköztár: `--tool-w` 74–56 px egy sorban, alatta
-  két 12-es sor (`data-rows="wrap"`, Építés alul); alacsony ablak (`data-low`, < 720 px): alacsonyabb gombok. A `--hud-top` / `--hud-bottom` változó
-  adja a helyet a paneleknek, feladatlistának, építési kártyáknak — új lebegő elem ezeket használja, ne fix px-et. A súgósor több sorba törik.
-  `.ui` z-index 11 (a térkép feliratai fölött). Teszt: scratchpad `hud.cjs 1440x700 …` (kilógás / átfedés / levágott felirat, minden panellel).
+- HUD (2026-12-27, a felhasználó kérte: áttekinthetőbb). LENT (`src/ui/Dock.tsx`): Kijelölés + 6 csoport + Bontás; a csoportra kattintva fölötte kártyák (mire való, ár, billentyű), építés közben csak név és ár (`data-slim`), hogy lásd a térképet. Minden eszköz-adat EGY helyen:
+  `src/ui/toolInfo.ts` (`TOOL_ICON`, `KEYS`, `GROUPS`, `ABOUT`, `HINT`: `text` + `keys` + `more` a „részletek” mögött) — új eszközt ide vegyél fel; a tutorial zárolása is a `GROUPS`-ra épüljön. FENT: Járatok / Pénz / Szerződések / Jelzések, a többi a ☰-ben (`MoreMenu`).
+  JÁRATOK (`LinesPanel.tsx`): széles tábla (`ui-panel--wide`), a leggyengébb fent (nincs út, aztán múlt havi haszon — csak havonta rendeződik át), `stateOf` = egy szó, mi a baj; a sor alatti részletek. `TransportSim.setFocus` → a térképen a vonal kiemelve, a többi halvány. A hálózati nézet kamerája a panel melletti
+  szabad helyre teszi a közepet (`TopDownCamera`). Épület / raktár / depó panelen „Kamionjárat innen” (`StopLines`).
+  MÉRETEZÉS (`useHudFit.ts`, mindig férjen ki): a felső sor MÉR: `data-fit` 0–3 (minden / billentyűjelek nélkül / csak ikonok / a menü a pénzsáv alá); alacsony ablak (`data-low`, < 720 px): leírás nélküli kártyák. A `--hud-top` / `--hud-bottom` változó adja a helyet a paneleknek, feladatlistának, építési
+  kártyáknak — új lebegő elem ezeket használja, ne fix px-et. `.ui` z-index 11 (a térkép feliratai fölött).
 - BEÁLLÍTÁSOK + VISSZAJELZÉS: a Játék panelen (M, ⚙️) grafika, kamera-érzékenység, „Görgővel az egér felé
   zoomol” (`cameraSettings.ts` `setZoomToCursor`, localStorage `tb.zoomToCursor`, a `CameraRig` `zoomToCursor`).
   Visszajelzés (`src/ui/feedback.ts` `feedbackUrl`): GitHub issue (issues/new) előre kitöltve a játék
@@ -793,7 +795,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#128): a finomító és a város látványterve + FINOMÍTÓ BELSEJE (jó neki, később finomítani kell).
 - Mergelve (#129): A VÁROS BELSEJE, 1. fele (tetszett neki) + 2. fele (busz, villamos, metró: „most elsőnek elmegy, majd még finomítunk”).
 - Mergelve (#130): ipari szintek helyett fejlesztések, a bánya kitartása a tényleges elszállítással, a város havi igénye.
-- Folyamatban: A NAGY TÉRKÉP ÚJ TÁJA (látványterv után: „okés szuper felőlem mehet”; a teljesítmény nagyon fontos neki).
+- Mergelve (#131): A NAGY TÉRKÉP ÚJ TÁJA („10/10 lett nagyon tetszik”; a teljesítmény nagyon fontos neki).
+- Folyamatban: ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -817,6 +820,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- MOST JÖN (a felhasználó jóváhagyta 2026-12-27): AZ ELSŐ 30 PERC — 4 fejezet zárolt láncokkal (csak a tutorial idejére), kisebb kezdőpénz + pénzjutalom, minden fejezet végén felugró „Gratulálunk!” ablak a pénzzel. Részletek: `ötletek.md`, „MVP”.
 - MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része: KÉSZ mind a két fele (a 2. kipróbálásra vár); utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
   játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a

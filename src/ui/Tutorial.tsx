@@ -243,7 +243,7 @@ const PAGES: Page[] = [
           görgő az <b>egér felé zoomoljon</b>-e.
         </p>
         <p>
-          💬 Hibát találtál vagy ötleted van? A jobb felső <b>Visszajelzés</b> gombbal írd meg (GitHub-fiók kell). A játék percenként
+          💬 Hibát találtál vagy ötleted van? A jobb felső ☰ menüben a <b>Visszajelzés</b> gombbal írd meg (GitHub-fiók kell). A játék percenként
           magától ment. Jó szállítást!
         </p>
       </div>

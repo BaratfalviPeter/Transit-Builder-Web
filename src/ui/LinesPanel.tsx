@@ -1,8 +1,12 @@
 /**
- * LinesPanel — the side panel's "Járatok" tab: start a new truck or rail
- * line by clicking stops on the network view, and manage the lines
- * (vehicles ±, delete). Opening this tab opens the network view on the map.
+ * LinesPanel — the "Járatok" panel: start a new truck or rail line by
+ * clicking stops on the network view, and the table of the lines: where they
+ * go, their vehicles, what they brought last month and what is wrong. The
+ * worst ones are on top. A row under the mouse stands out on the map; a
+ * click opens its details. Opening this panel opens the network view.
  */
+
+import { useState } from 'react';
 
 import {
   stopKind,
@@ -52,6 +56,8 @@ export function LinesPanel() {
     return { ...fig, last };
   };
   const map = useTerrainMap();
+  /** The line whose details are open. */
+  const [open, setOpen] = useState<number | null>(snap.focus);
   useProductionVersion(); // (the vehicles' "no room" marks)
 
   const stopName = (id: number) => {
@@ -78,6 +84,8 @@ export function LinesPanel() {
   };
   const removeLine = (l: Line) => {
     game.refund(Math.floor((priceOf(l) * l.vehicles) / 2), 'vehicles');
+    setOpen(null);
+    sim.setFocus(null);
     sim.removeLine(l.id);
   };
   // Train length: every train of the line gets (or sells) a wagon.
@@ -92,6 +100,25 @@ export function LinesPanel() {
     sim.setWagons(l.id, w - 1);
     game.refund(Math.floor((WAGON_PRICE * l.vehicles) / 2), 'vehicles');
   };
+
+  const pick = (id: number) => {
+    const next = open === id ? null : id;
+    setOpen(next);
+    sim.setFocus(next);
+  };
+  // No way first, then by what they brought (it changes with the month: the rows don't jump about).
+  const rows = snap.lines
+    .map((l) => {
+      const fig = figuresOf(l.id), books = lastMonth ?? month;
+      // (Started since the last month's end: nothing to say yet.)
+      const known = books.lineIncome[l.id] !== undefined || books.lineCost[l.id] !== undefined;
+      const profit = known ? (books.lineIncome[l.id] ?? 0) - (books.lineCost[l.id] ?? 0) : null;
+      const full = sim.fullMarks(l.id)[0];
+      const noRoute = snap.noRoute.includes(l.id);
+      return { l, fig, profit, noRoute, state: stateOf(l, fig, profit, noRoute, snap.stalled.includes(l.id), full ? `${ITEMS[full.item].icon} ${stopName(full.stop)}` : null) };
+    })
+    .sort((a, b) => Number(b.noRoute) - Number(a.noRoute) || (a.profit ?? 0) - (b.profit ?? 0) || a.l.id - b.l.id);
+  const sum = rows.reduce((a, r) => a + (r.profit ?? 0), 0);
 
   const newButton = (k: LineKind, enough: boolean, why: string) => (
     <button
@@ -128,8 +155,10 @@ export function LinesPanel() {
       )}
       {!draft && (
         <>
-          {newButton('truck', truckStops >= 2, 'Előbb építs legalább két kamionrakodót vagy raktárt')}
-          {newButton('rail', railStops >= 2, 'Előbb építs legalább két vasútállomást vagy raktárt')}
+          <div className="lines__new">
+            {newButton('truck', truckStops >= 2, 'Előbb építs legalább két kamionrakodót vagy raktárt')}
+            {newButton('rail', railStops >= 2, 'Előbb építs legalább két vasútállomást vagy raktárt')}
+          </div>
           {truckStops < 2 && railStops < 2 && (
             <div className="panel__hint">Járathoz legalább két megálló kell (rakodó / vasútállomás / raktár), és út vagy sín köztük.</div>
           )}
@@ -163,95 +192,119 @@ export function LinesPanel() {
         </div>
       )}
 
-      {snap.lines.length > 0 && <div className="lines__head">Járatok</div>}
-      {snap.lines.map((l) => (
-        <div key={l.id} className="lines__item">
-          <div className="lines__name">
-            <span className="lines__dot" style={{ background: l.color }} />
-            {ICON[l.kind]} {l.name}
-            {snap.noRoute.includes(l.id) && (
-              <span className="lines__warn" title={l.kind === 'rail' ? 'Nincs sín, vagy hiányzik a fordítóhurok' : 'A rakodónak és a raktárnak a behajtójához ÉS a kihajtójához is kell út'}>
-                nincs út!
-              </span>
-            )}
-            {snap.stalled.includes(l.id) && (
-              <span className="lines__warn" title="A vonatok egymásra várnak: építs kitérőt vagy második vágányt">
-                foglalt pálya
-              </span>
-            )}
-          </div>
-          {sim.fullMarks(l.id).map((m) => {
-            const depot = map.stations?.some((s) => s.id === m.stop && isDepot(s));
-            return (
-              <div
-                key={`${m.stop} ${m.item}`}
-                className="lines__full"
-                title={
-                  depot
-                    ? 'A jármű nem áll meg, továbbmegy. Vigyen el több árut onnan egy járat, vagy a raktárra kattintva állítsd be, miből mennyi legyen.'
-                    : 'A jármű nem áll meg, továbbmegy a maradékkal. Ide több érkezik, mint amennyit fel tud dolgozni.'
-                }
-              >
-                ❗ Nincs hely: {ITEMS[m.item].icon} {ITEMS[m.item].label} — {stopName(m.stop)}
-              </div>
-            );
-          })}
-          <div className="lines__route">{l.stops.map(stopName).join(' → ')} ↺</div>
-          <LineStatsRow
-            fig={figuresOf(l.id)}
-            income={(lastMonth ?? month).lineIncome[l.id] ?? 0}
-            cost={lastMonth ? (lastMonth.lineCost[l.id] ?? 0) : null}
-            last={!!lastMonth}
-          />
-          <LineUseRow line={l} fig={figuresOf(l.id)} />
-          <div className="lines__row">
+      {!draft && rows.length > 0 && (
+        <>
+          <div className="lines__sum">
             <span>
-              {ICON[l.kind]} {l.vehicles}
+              {rows.length} járat · {rows.reduce((a, r) => a + r.l.vehicles, 0)} jármű
             </span>
-            <button type="button" onClick={() => removeVehicle(l)} disabled={l.vehicles <= 0} title={`Egy ${VEHICLE[l.kind]} eladása (½ ár vissza)`}>
-              −
-            </button>
-            <button type="button" onClick={() => addVehicle(l)} disabled={money < priceOf(l)} title={`Új ${VEHICLE[l.kind]} ($${priceOf(l)})`}>
-              +
-            </button>
-            <button type="button" className="lines__del" onClick={() => removeLine(l)} title={`Járat törlése (a járművek ½ árát visszakapod)`}>
-              🗑
-            </button>
+            <span>
+              {lastMonth ? 'múlt hónapban' : 'ebben a hónapban eddig'}{' '}
+              <b className={sum < 0 ? 'is-minus' : 'is-plus'}>{usd(sum)}</b>
+            </span>
           </div>
-          <label
-            className="lines__check"
-            title="A jármű a felrakodó megállóban (ahol a gyár / bánya terméke vár) addig áll, amíg meg nem telik. Raktárban és lerakodó megállóban nem vár."
-          >
-            <input type="checkbox" checked={!!l.fullLoad} onChange={(e) => sim.setFullLoad(l.id, e.target.checked)} />
-            ⏳ Csak tele induljon
-          </label>
-          <LineCargo line={l} items={lineItems(map, l)} onSet={(item, on) => sim.setCarries(l.id, item, on)} />
-          {l.kind === 'rail' && (
-            <div className="lines__row" title="Vonathossz: kocsik száma vonatonként (a vonatok a következő megállójukban veszik fel / adják le)">
-              <span>
-                🚃 {l.wagons ?? DEFAULT_WAGONS} kocsi · {(l.wagons ?? DEFAULT_WAGONS) * WAGON_CAPACITY} egység
-              </span>
-              <button type="button" onClick={() => removeWagon(l)} disabled={(l.wagons ?? DEFAULT_WAGONS) <= MIN_WAGONS} title="Egy kocsival rövidebb (½ ár vissza)">
+          <div className="lines__cols" aria-hidden>
+            <span>Járat</span>
+            <span>Járművek</span>
+            <span>{lastMonth ? 'Múlt hó' : 'Eddig'}</span>
+            <span>Hogy megy?</span>
+          </div>
+        </>
+      )}
+      {!draft && rows.map(({ l, fig, profit, state }) => (
+        <div key={l.id} className={'lines__item' + (open === l.id ? ' is-open' : '')} onMouseEnter={() => sim.setFocus(l.id)} onMouseLeave={() => sim.setFocus(open)}>
+          <div className="lines__line">
+            <button type="button" className="lines__what" aria-expanded={open === l.id} onClick={() => pick(l.id)}>
+              <span className="lines__dot" style={{ background: l.color }} />
+              <b>{l.name}</b>
+              <span className="lines__route">{l.stops.map(stopName).join(' → ')}</span>
+            </button>
+            <span className="lines__count">
+              <button type="button" onClick={() => removeVehicle(l)} disabled={l.vehicles <= 0} title={`Egy ${VEHICLE[l.kind]} eladása (½ ár vissza)`}>
                 −
               </button>
-              <button
-                type="button"
-                onClick={() => addWagon(l)}
-                disabled={(l.wagons ?? DEFAULT_WAGONS) >= MAX_WAGONS || money < WAGON_PRICE * l.vehicles}
-                title={`Egy kocsival hosszabb ($${WAGON_PRICE} vonatonként)`}
-              >
+              <span>
+                {ICON[l.kind]} {l.vehicles}
+              </span>
+              <button type="button" onClick={() => addVehicle(l)} disabled={money < priceOf(l)} title={`Új ${VEHICLE[l.kind]} ($${priceOf(l)})`}>
                 +
               </button>
+            </span>
+            <b className={'lines__profit ' + (profit === null ? '' : profit < 0 ? 'is-minus' : 'is-plus')} title="Bevétel mínusz üzemeltetés">
+              {profit === null ? 'új' : usd(profit)}
+            </b>
+            <button type="button" className={`lines__state is-${state.tone}`} title={state.hint} onClick={() => pick(l.id)}>
+              {state.text}
+            </button>
+          </div>
+          {open === l.id && (
+            <div className="lines__more">
+              {state.hint && !sim.fullMarks(l.id).length && <div className={state.tone === 'bad' ? 'lines__full' : 'lines__tip'}>{state.hint}</div>}
+              {sim.fullMarks(l.id).map((m) => {
+                const depot = map.stations?.some((s) => s.id === m.stop && isDepot(s));
+                return (
+                  <div
+                    key={`${m.stop} ${m.item}`}
+                    className="lines__full"
+                    title={
+                      depot
+                        ? 'A jármű nem áll meg, továbbmegy. Vigyen el több árut onnan egy járat, vagy a raktárra kattintva állítsd be, miből mennyi legyen.'
+                        : 'A jármű nem áll meg, továbbmegy a maradékkal. Ide több érkezik, mint amennyit fel tud dolgozni.'
+                    }
+                  >
+                    ❗ Nincs hely: {ITEMS[m.item].icon} {ITEMS[m.item].label} — {stopName(m.stop)}
+                  </div>
+                );
+              })}
+              <LineStatsRow
+                fig={fig}
+                income={(lastMonth ?? month).lineIncome[l.id] ?? 0}
+                cost={lastMonth ? (lastMonth.lineCost[l.id] ?? 0) : null}
+                last={!!lastMonth}
+              />
+              <LineUseRow fig={fig} />
+              <label
+                className="lines__check"
+                title="A jármű a felrakodó megállóban (ahol a gyár / bánya terméke vár) addig áll, amíg meg nem telik. Raktárban és lerakodó megállóban nem vár."
+              >
+                <input type="checkbox" checked={!!l.fullLoad} onChange={(e) => sim.setFullLoad(l.id, e.target.checked)} />
+                ⏳ Csak tele induljon
+              </label>
+              <LineCargo line={l} items={lineItems(map, l)} onSet={(item, on) => sim.setCarries(l.id, item, on)} />
+              {l.kind === 'rail' && (
+                <div className="lines__row" title="Vonathossz: kocsik száma vonatonként (a vonatok a következő megállójukban veszik fel / adják le)">
+                  <span>
+                    🚃 {l.wagons ?? DEFAULT_WAGONS} kocsi · {(l.wagons ?? DEFAULT_WAGONS) * WAGON_CAPACITY} egység
+                  </span>
+                  <button type="button" onClick={() => removeWagon(l)} disabled={(l.wagons ?? DEFAULT_WAGONS) <= MIN_WAGONS} title="Egy kocsival rövidebb (½ ár vissza)">
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addWagon(l)}
+                    disabled={(l.wagons ?? DEFAULT_WAGONS) >= MAX_WAGONS || money < WAGON_PRICE * l.vehicles}
+                    title={`Egy kocsival hosszabb ($${WAGON_PRICE} vonatonként)`}
+                  >
+                    +
+                  </button>
+                </div>
+              )}
+              <div className="lines__row">
+                <button type="button" className="lines__del" onClick={() => removeLine(l)} title="A járművek ½ árát visszakapod">
+                  🗑 Járat törlése
+                </button>
+              </div>
             </div>
           )}
         </div>
       ))}
-      <div className="panel__hint">
+      {!draft && <details className="lines__help">
+        <summary>Hogyan keres pénzt egy járat?</summary>
         A járművek felrakják, amit egy későbbi megálló átvesz, és ott leadják. Fizetés leszállításkor: minél messzebbre és minél
         értékesebb árut viszel, annál több; a lassú (dugóban, jelzőnél, raktárban álló) szállítmány kevesebbet ér (menetidő, min.{' '}
-        {Math.round(MIN_PAY_FACTOR * 100)}%). Az ipar nő, ha elviszed, amit termel, és visszaesik, ha nem. A vonat drága (mozdony + kocsik), de sokat visz (kocsinként {WAGON_CAPACITY} egység) és gyors; a hossza
+        {Math.round(MIN_PAY_FACTOR * 100)}%). A vonat drága (mozdony + kocsik), de sokat visz (kocsinként {WAGON_CAPACITY} egység) és gyors; a hossza
         járatonként állítható ({MIN_WAGONS}–{MAX_WAGONS} kocsi). A peronnál hosszabb vonat hátul kilóg.
-      </div>
+      </details>}
     </div>
   );
 }
@@ -274,25 +327,40 @@ function LineCargo({ line, items, onSet }: { line: Line; items: Item[]; onSet: (
   );
 }
 
-/** How well its vehicles are used, and what to do about it. */
-function LineUseRow({ line, fig }: { line: Line; fig: { month: LineFigures; last: LineFigures | null } }) {
-  // (After loading a game last month's figures lack these: this month's so far.)
-  const use = (fig.last && lineUse(fig.last)) ?? lineUse(fig.month);
+interface LineState {
+  tone: 'ok' | 'warn' | 'bad';
+  text: string;
+  hint: string;
+}
+type Fig = { month: LineFigures; last: LineFigures | null };
+// (After loading a game last month's figures lack these: this month's so far.)
+const useOf = (fig: Fig) => (fig.last && lineUse(fig.last)) ?? lineUse(fig.month);
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+/** How a line does, in a word or two: the most important thing, and what to do about it. */
+function stateOf(line: Line, fig: Fig, profit: number | null, noRoute: boolean, stalled: boolean, full: string | null): LineState {
+  const v = VEHICLE[line.kind], use = useOf(fig);
+  if (noRoute)
+    return {
+      tone: 'bad',
+      text: 'nincs út!',
+      hint: line.kind === 'rail' ? 'Nincs sín a megállók között, vagy hiányzik a fordítóhurok.' : 'A rakodónak és a raktárnak a behajtójához és a kihajtójához is kell út.',
+    };
+  if (stalled) return { tone: 'bad', text: 'foglalt pálya', hint: 'A vonatok egymásra várnak: építs kitérőt vagy második vágányt.' };
+  if (!line.vehicles) return { tone: 'warn', text: `nincs ${v}`, hint: 'Vegyél bele legalább egyet a + gombbal.' };
+  if (full) return { tone: 'bad', text: 'nincs hely', hint: `Nem fér be: ${full}. Ide több érkezik, mint amennyi elfogy.` };
+  if (use && use.held > 0.25) return { tone: 'warn', text: `dugó ${pct(use.held)}`, hint: `Az idejük ${pct(use.held)}-át dugóban töltik: nézd meg a Forgalom nézetet. Új ${v} csak rontana rajta.` };
+  if (use && use.wait > 0.35 && line.vehicles > 1) return { tone: 'warn', text: 'sokat vár', hint: `Sokat várnak rakományra: kevesebb ${v} is elvinné.` };
+  if (use && use.load < 0.5 && !line.fullLoad) return { tone: 'warn', text: 'félig üres', hint: `Félig üresen járnak: kapcsold be, hogy csak tele induljon, vagy vegyél ki egy ${v === 'vonat' ? 'vonatot' : 'kamiont'}.` };
+  if (profit !== null && profit < 0) return { tone: 'warn', text: 'veszteséges', hint: `Többe kerül, mint amennyit hoz: kevés az áru, vagy túl sok a ${v}.` };
+  return { tone: 'ok', text: 'rendben', hint: '' };
+}
+
+/** How well its vehicles are used. */
+function LineUseRow({ fig }: { fig: Fig }) {
+  const use = useOf(fig);
   if (!use) return null;
-  const pct = (v: number) => `${Math.round(v * 100)}%`;
-  const v = VEHICLE[line.kind];
-  const tip =
-    use.held > 0.25
-      ? `Sokat állnak a forgalomban: nézd meg a Forgalom nézetet; új ${v} csak rontana rajta.`
-      : use.wait > 0.35 && line.vehicles > 1
-        ? `Sokat várnak rakományra: kevesebb ${v} is elvinné.`
-        : use.load < 0.5
-          ? line.fullLoad
-            ? null
-            : `Félig üresen járnak: „Csak tele induljon”, vagy kevesebb ${v}.`
-          : null;
   return (
-    <>
       <div className="lines__stats-grid lines__use" title="A járművek kihasználtsága">
         <span title="Átlagosan mennyire vannak megrakva, amikor visznek valamit">🧱 rakomány {pct(use.load)}</span>
         <span title="A megtett út mekkora részén vannak üresen (oda-vissza járatnál 50% a természetes)">↩ üresen {pct(1 - use.loaded)}</span>
@@ -302,8 +370,6 @@ function LineUseRow({ line, fig }: { line: Line; fig: { month: LineFigures; last
           </span>
         )}
       </div>
-      {tip && <div className="lines__tip">💡 {tip}</div>}
-    </>
   );
 }
 

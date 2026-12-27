@@ -12,11 +12,18 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
 | a gyár, a bánya, a fatelep, az erőmű, a finomító és a város belseje (busz, villamos, metró is) | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
 | a nagy térkép új tája: hegyek, vizek, ligetek, virágos rétek | | |
+| új felület: csoportos eszköztár, járattáblázat, ☰ menü | | |
 
 ## MVP (2026-12-27, a felhasználóval megbeszélve)
 
 - A **város belseje az MVP része** („úgy a kerek”). Utána csiszolás és külső tesztelők, csak azután új tartalom.
 - **Az első 20–30 perc kritikus:** egy új játékosnak se legyen túl nehéz és túl sok egyszerre.
+  JÓVÁHAGYOTT TERV (a HUD után ez jön): 4 fejezet, a következőt teljesítmény nyitja, nem idő; a tutorial végén minden nyitva.
+  1. fatelep (deszka a városba) → 2. gyár (áru) → 3. bánya + erőmű (áram) → 4. város belseje (2000 lakos), utána vasút, olaj, autópálya, raktár.
+  - A későbbi iparágak lakattal látszanak, az alsó sávban csak a már kellő csoportok vannak.
+  - Egyszerre egy feladat, „Mutasd” gombbal; a 6 oldalas bemutató helyett rövid üdvözlő.
+  - Kezdőpénz kb. 15 000 $, a fejezetek végén jutalom (kb. 5000 / 12 000 / 8000 $, kimérendő), **felugró „Gratulálunk!” ablakkal**: mennyi pénzt kaptál, mi nyílt meg.
+  - A város fejezetenként megvár, áramot csak a 3. fejezettől kér. Új játéknál „Mindent nyiss meg” is választható; a régi mentésekben minden nyitva.
 - **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
 - Javaslat, még nem döntött: mentés letöltése fájlba.
 

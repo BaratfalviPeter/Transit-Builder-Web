@@ -19,7 +19,7 @@ import {
   type TerrainMap,
 } from '../src/sim';
 import { buildRoads } from '../src/render/roadMesh';
-import { flatWorld, line, random, road, row, stop, type P } from './helpers/world';
+import { flatWorld, line, rail, random, road, row, stop, type P } from './helpers/world';
 import { World } from './helpers/watch';
 import { hubWorld } from './helpers/hub';
 
@@ -220,7 +220,6 @@ describe('kamionforgalom', () => {
     const [x, z] = [ring[1][0], ring[1][1] + 6];
     w.run(180, (_, i) => {
       if (i % 1200 === 800) {
-        w.store.bulldoze(x, z); // main road -> dirt road -> gone
         w.store.bulldoze(x, z);
         expect(w.store.getMap().cells[x][z]).toBe(CellType.Empty);
       }
@@ -254,10 +253,51 @@ describe('kamionforgalom', () => {
     }
     expect(cut).not.toBeNull();
     store.bulldoze(cut!, z);
-    store.bulldoze(cut!, z);
     expect(store.getMap().cells[cut!][z]).toBe(CellType.Empty);
     w.run(60);
     expect(w.report.faults).toEqual([]);
     expect(w.report.collisions).toEqual([]);
+  });
+});
+
+describe('bontás', () => {
+  const world = () => {
+    const store = flatWorld(30);
+    rail(store, [15, 4], [15, 26]);
+    road(store, [5, 15], [25, 15]);
+    road(store, [8, 10], [8, 20]);
+    expect(store.setControl(8, 15, 'light')).toBe(true);
+    return store;
+  };
+  const cell = (s: TerrainStore, x: number, z: number) => s.getMap().cells[x][z];
+
+  it('a főút egyből eltűnik, nem lesz belőle földút', () => {
+    const store = world();
+    store.bulldoze(20, 15);
+    expect(cell(store, 20, 15)).toBe(CellType.Empty);
+    expect(store.getMap().dirt?.size ?? 0).toBe(0);
+  });
+
+  it('végighúzva az út a lámpával együtt megy, a keresztező sín marad', () => {
+    const store = world(), net = store.getMap().railNet;
+    for (let x = 5; x <= 25; x++) store.bulldoze(x, 15, 'road');
+    for (let x = 5; x <= 25; x++) expect(cell(store, x, 15)).toBe(x === 15 ? CellType.Rail : CellType.Empty);
+    expect(store.getMap().controls?.size ?? 0).toBe(0);
+    expect(store.getMap().railNet).toBe(net);
+  });
+
+  it('a sínen végighúzva a keresztező út marad', () => {
+    const store = world();
+    for (let z = 4; z <= 26; z++) store.bulldoze(15, z, 'rail');
+    expect(cell(store, 15, 15)).toBe(CellType.Road);
+    expect(cell(store, 15, 10)).toBe(CellType.Empty);
+  });
+
+  it('egy kattintás csak a lámpát szedi le', () => {
+    const store = world();
+    store.bulldoze(8, 15);
+    expect(cell(store, 8, 15)).toBe(CellType.Road);
+    store.bulldoze(8, 15);
+    expect(cell(store, 8, 15)).toBe(CellType.Empty);
   });
 });

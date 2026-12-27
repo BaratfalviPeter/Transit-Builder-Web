@@ -379,6 +379,7 @@ function Scene() {
 
   // Drag-painting tools (bulldoze, terraform selection). Road and rail use the
   // two-click A→B planner below instead.
+  const clearing = useRef<'road' | 'rail' | undefined>(undefined);
   const handlePaint = useCallback(
     (worldX: number, worldZ: number) => {
       if (transport.getSnapshot().view) return; // network view: no building
@@ -386,12 +387,19 @@ function Scene() {
       const tool = TOOLS[game.getActiveTool()];
       const key = `${x},${z}`;
       if (key === lastCell.current) return;
+      const first = lastCell.current === null;
       lastCell.current = key;
 
       switch (tool.id) {
-        case 'bulldoze':
-          terrain.bulldoze(x, z);
+        case 'bulldoze': {
+          // What the drag started on goes whole all along; a single click takes a lamp / sign only.
+          if (first) {
+            const c = terrain.inBounds(x, z) ? terrain.getMap().cells[x][z] : null;
+            clearing.current = c === CellType.Road ? 'road' : c === CellType.Rail ? 'rail' : undefined;
+          }
+          terrain.bulldoze(x, z, first ? undefined : clearing.current);
           return;
+        }
         case 'raise':
         case 'lower': {
           // Terraforming is batched: clicks/drag only SELECT cells (shown as a

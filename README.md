@@ -151,13 +151,13 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 
 ### Járatok, pénz, város
 
-- **Járatok** (J): kattints sorban a megállókra. Állítható a járművek száma, a vonat hossza, hogy csak tele induljon-e, és hogy mit vigyen.
+- **Járatok** (J): táblázat, soronként egy járat: honnan hová megy, hány járműve van, mennyit hozott múlt hónapban, és mi a baja. A leggyengébbek vannak fent. Egy sorra kattintva nyílnak a részletek, és a térkép kiemeli a vonalat. Új járathoz kattints sorban a megállókra, vagy indítsd egy épület paneljéről. Állítható a járművek száma, a vonat hossza, hogy csak tele induljon-e, és hogy mit vigyen.
 - **Kihasználtság és forgalom:** járatonként látszik, mennyire van tele, mennyit vár és áll dugóban, tanáccsal együtt. A „Forgalom” nézet zöldtől pirosig színezett vonallal mutatja a dugókat az utakon.
 - **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
 - **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Hat mínuszos hónap után csőd.
 - **Város:** árut, deszkát és benzint kér. Kb. 1600 lakosig magától nő, fölötte csak akkor, ha kap elég árut és deszkát, és az áramigényének legalább 80%-a megvan. 2000 lakostól a belső közlekedés is számít. 5000 lakos fölött a kereslet és az áramigény már lassabban nő. A benzin gyorsítja. A kártyája **havonta** számol (az utolsó két hónap átlaga): mennyi érkezik most, mennyi kell a fejlődéshez, és mennyi hiányzik még. Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
-- **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen. A 💬 gombbal visszajelzést küldhetsz.
+- **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
 - **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is.
 
 ## Vezérlés
@@ -167,14 +167,16 @@ A játék 1970-ben indul $50 000-ral; egy nap egy másodperc. Induláskor bemuta
 | Bal gomb | építés (kattintva vagy húzva), kijelölés |
 | Jobb gomb húzva / görgő | forgatás / zoom |
 | WASD, nyilak | kamera mozgatása |
+| alsó sáv | eszközök csoportban: Út, Vasút, Megállók, Olaj, Forgalom, Terep |
 | Shift | egyenes út / sín |
 | Q | az eszköz változata (forgatás, peronhossz, íves / derékszögű) |
 | Ctrl / Cmd + Z | az utolsó út vagy sín visszavonása |
 | V, Esc | kijelölés, mégse |
+| Bontás húzva | az egész út eltűnik (lámpával, táblával); a keresztező sín marad, és fordítva |
 | R / F / B | emelés / süllyesztés / bontás |
 | E / 1 / X | földút / főút / autópálya |
 | C / L | felhajtó / autópálya-csomópont |
-| az eszköztárból | olajvezeték, olajdepó, finomító |
+| az Olaj csoportból | olajvezeték, olajdepó, finomító |
 | 2 / 3 / 4 / 9 | sín / vasútállomás / kamionrakodó / raktár |
 | 5 / 6 / 7 / 8 / O | elsőbbségadás / STOP / lámpa / körforgalom / nagy körforgalom |
 | G / N / U | vasúti jelző / híd / alagút |

@@ -376,6 +376,9 @@ function metroLines(lines: readonly Line[], paths: Map<number, Cell[]>): Map<num
 function TopDownCamera() {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as MapControlsImpl | null;
+  const gl = useThree((s) => s.gl);
+  const drafting = useTransportSnapshot().draft !== null;
+  const side = useRef(0);
   useEffect(() => {
     if (!controls) return;
     const pos = camera.position.clone();
@@ -386,10 +389,29 @@ function TopDownCamera() {
     return () => {
       // Back to the same spot, from the old angle.
       const d = controls.target.clone().sub(tgt);
+      controls.target.x -= side.current;
+      d.x -= side.current;
+      side.current = 0;
       camera.position.copy(pos).add(d);
       controls.update();
     };
   }, [camera, controls]);
+  // What was in the middle goes to the middle of what the lines' panel leaves
+  // free (it is narrower while a line is planned).
+  useEffect(() => {
+    if (!controls) return;
+    const id = requestAnimationFrame(() => {
+      const { clientWidth: w, clientHeight: h } = gl.domElement;
+      const panel = document.querySelector<HTMLElement>('.ui-panel')?.offsetWidth ?? 0;
+      const seen = 2 * camera.position.distanceTo(controls.target) * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov) / 2);
+      const next = panel > w * 0.6 ? 0 : ((panel / 2) * seen) / h;
+      controls.target.x += next - side.current;
+      camera.position.x += next - side.current;
+      side.current = next;
+      controls.update();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [camera, controls, gl, drafting]);
   return null;
 }
 
@@ -454,7 +476,21 @@ export function NetworkView({ map, cellSize }: { map: TerrainMap; cellSize: numb
       {snap.lines.map((l) => {
         const pts = drawn.get(l.id);
         if (snap.traffic || !pts || pts.length < 2) return null;
-        return <DreiLine key={l.id} points={toV(pts)} color={l.color} lineWidth={LINE_WIDTH * cellSize} worldUnits transparent depthTest={false} renderOrder={10} />;
+        // (The picked one stands out: over the others, wider; they fade.)
+        const lit = snap.focus === l.id, faded = snap.focus !== null && !lit;
+        return (
+          <DreiLine
+            key={l.id}
+            points={toV(pts)}
+            color={l.color}
+            lineWidth={LINE_WIDTH * (lit ? 1.7 : 1) * cellSize}
+            worldUnits
+            transparent
+            opacity={faded ? 0.16 : 1}
+            depthTest={false}
+            renderOrder={lit ? 11 : 10}
+          />
+        );
       })}
       {draftPts && <DreiLine points={toV(draftPts, 0.02)} color="#ffffff" lineWidth={LINE_WIDTH * 0.7 * cellSize} worldUnits dashed dashSize={0.8} gapSize={0.5} transparent depthTest={false} renderOrder={11} />}
       {/* Stops */}

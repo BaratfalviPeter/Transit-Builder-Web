@@ -136,6 +136,11 @@
   width: max-content;
   max-width: min(440px, calc(100% - 28px));
 }
+/* (Beside the lines' table.) */
+.ui:has(.ui-panel--wide) .ev__toasts {
+  left: 27%;
+  max-width: 46%;
+}
 .ev__toast {
   pointer-events: auto;
   padding: 8px 14px;

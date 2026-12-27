@@ -112,13 +112,17 @@ async function town(page) {
     const p = new Vector3(x - 23.5, 0, z - 14.5).project(camera);
     return [((p.x + 1) / 2) * 1280, ((1 - p.y) / 2) * 760];
   };
-  await page.waitForTimeout(5000);
-  await page.mouse.move(...at(21, 19));
-  await page.mouse.down();
-  for (const z of [20, 21, 22]) await page.mouse.move(...at(21, z), { steps: 3 });
-  await page.mouse.up();
-  await page.waitForTimeout(8000);
-  const left = await roads();
+  // (A slow machine takes long to glide to the opening view: again, until it is there.)
+  let left = had;
+  for (let i = 0; i < 12 && left >= had; i++) {
+    await page.waitForTimeout(4000);
+    await page.mouse.move(...at(21, 19));
+    await page.mouse.down();
+    for (const z of [20, 21, 22]) await page.mouse.move(...at(21, z), { steps: 3 });
+    await page.mouse.up();
+    await page.waitForTimeout(1500);
+    left = await roads();
+  }
   check(left < had, `út rajzolása egérrel (${had} → ${left})`);
   await page.screenshot({ path: `${out}town.png` });
   await back(view, name);

@@ -14,6 +14,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 | a nagy térkép új tája: hegyek, vizek, ligetek, virágos rétek | | |
 | új felület: csoportos eszköztár, járattáblázat, ☰ menü | | |
 | az első 30 perc: négy fejezet, jutalmakkal | | |
+| busz, villamos, metró: előbb a megállók, aztán a vonalak; nyereségadó | | |
 
 ## MVP (2026-12-27, a felhasználóval megbeszélve)
 
@@ -22,6 +23,8 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   KÉSZ (kipróbálásra vár): 4 fejezet lakatokkal, egyszerre egy feladat, jutalom és „Gratulálunk!” ablak, „Mindent nyiss meg”. A részletek a README-ben és a `CLAUDE.md`-ben.
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.
 - **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
+  A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. Javaslat, még nem döntött: **városi nagyberuházások**
+  (kórház, park, stadion, egyetem: drága, de gyorsítja a növekedést a 10 000 lakos felé).
 - Javaslat, még nem döntött: mentés letöltése fájlba.
 
 ## Makro és mikro nézet

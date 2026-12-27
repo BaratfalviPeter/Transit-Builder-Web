@@ -294,3 +294,32 @@
 .twn-lines {
   width: 296px;
 }
+
+/* First the stops, then the line. */
+.twn-steps {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  pointer-events: auto;
+  border-radius: 12px;
+  background: rgba(20, 23, 31, 0.82);
+}
+.twn-steps button {
+  border: 0;
+  border-radius: 9px;
+  padding: 7px 14px;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.twn-steps button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.twn-steps .is-on {
+  background: #f0a52e;
+  color: #2a1c05;
+}
+.fv-pin.twn-stop.is-idle {
+  opacity: 0.8;
+}

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { CityDevelopment, POP_PER_LEVEL, TerrainStore } from '../src/sim';
 import { DIR, HALL, Land, TOWN_OPENS, TW, TownSim, carsOf, cell, cellX, cellZ, placeCells } from '../src/sim/town';
+import type { Car } from '../src/sim/townTraffic';
 import { Pen } from '../src/town/pen';
 import { Mayor, overlaps } from './helpers/mayor';
 
@@ -192,6 +193,28 @@ describe('a busy crossing', () => {
         }
     expect(sum.light).toBeGreaterThan(sum.plain * 1.15);
     expect(sum.round).toBeGreaterThan(sum.plain * 1.1);
+  });
+});
+
+describe('a full roundabout', () => {
+  it('goes on turning, with a car before every way out', () => {
+    const t = town(5);
+    (t as unknown as { clear(s: number): void }).clear(5);
+    t.land.fill(0);
+    t.stock = { road: 99, bridge: 9, light: 9, round: 9, fly: 9 };
+    const T = t.traffic as unknown as { cars: Car[]; steps(cells: number[]): Car['way']; step(dt: number): void };
+    const c = at(3, 8);
+    for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) for (let k = 0; k < 3; k++) t.link(c + dx * k + dz * k * TW, c + dx * (k + 1) + dz * (k + 1) * TW);
+    expect(t.round(c)).toBe(true);
+    // Round and out: everybody has the car before the next one's way out in front.
+    const ring = [c + TW, c + 1, c - TW, c - 1], out = [TW, 1, -TW, -1];
+    T.cars = ring.map((_, i) => {
+      const way = T.steps([ring[i] + out[i], ring[i], ring[(i + 1) % 4], ring[(i + 2) % 4], ring[(i + 2) % 4] + out[(i + 2) % 4]]);
+      return { id: i + 1, home: null, gate: { vans: 0 }, to: null, load: 0, slot: -1, way, i: 2, s: 0.1, v: 0, has: -1, asks: -1, since: 0, stood: 0, bus: false, bay: -1, wants: false, pos: [0, 0, 0, 0], was: [0, 0, 0, 0], came: [0, 0, 0] } as unknown as Car;
+    });
+    const cars = [...T.cars];
+    for (let k = 0; k < 160; k++) T.step(0.05);
+    expect(cars.every((x) => x.i > 2 && x.stood < 6)).toBe(true);
   });
 });
 

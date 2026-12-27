@@ -30,7 +30,7 @@ export function LinesCard({ town, kind, acts, poor, onClose }: { town: TownSim; 
       </button>
       {lines.length === 0 && (
         <p className="fv-tip">
-          💡 {kind === 'bus' ? 'Olyan utcára tegyél megállót, ahol sok egyszínű ház áll, a másikat pedig a boltjuk, irodájuk mellé.' : kind === 'tram' ? 'Szabad mezőkön fut: hagyj neki sávot az út mellett. A dugó mellett elmegy.' : 'Messzire érdemes: a folyó és a házak alatt is átmegy.'}
+          💡 {kind === 'bus' ? 'Előbb tedd le a megállókat, aztán húzd rájuk a vonalat. Olyan utcára tegyél megállót, ahol sok egyszínű ház áll, a másikat pedig a boltjuk, irodájuk mellé.' : kind === 'tram' ? 'Előbb a megállók, aztán a vonal. Szabad mezőkön fut: hagyj neki sávot az út mellett. A dugó mellett elmegy.' : 'Előbb a lejáratok, aztán a vonal. Messzire érdemes: a folyó és a házak alatt is átmegy.'}
         </p>
       )}
       {lines.map((l) => {
@@ -59,7 +59,7 @@ export function LinesCard({ town, kind, acts, poor, onClose }: { town: TownSim; 
                 {wait > CROWD ? ` · ${wait} vár` : ''}
               </small>
             )}
-            <button type="button" className="twn-line__off" title={`Megszüntetés: ${money(T.worth(l))} jön vissza`} onClick={() => (sure === l.id ? acts.remove(l) : setSure(l.id))} onBlur={() => setSure(-1)}>
+            <button type="button" className="twn-line__off" title={`Megszüntetés: ${money(T.worth(l))} jön vissza (a megállók maradnak)`} onClick={() => (sure === l.id ? acts.remove(l) : setSure(l.id))} onBlur={() => setSure(-1)}>
               {sure === l.id ? `Biztos? +${money(T.worth(l))}` : '🗑️'}
             </button>
           </div>
@@ -78,11 +78,11 @@ export function LinesCard({ town, kind, acts, poor, onClose }: { town: TownSim; 
 
 /** Over a stop: how many wait there. */
 export function StopPin({ pins, town, kind, at, always }: { pins: Pins; town: TownSim; kind: Ride; at: number; always: boolean }) {
-  const v = useMemo(() => new THREE.Vector3(wx(at), kind === 'metro' ? 0.7 : 0.55, wz(at)), [at, kind]), n = town.transit.waitingAt(kind, at);
+  const v = useMemo(() => new THREE.Vector3(wx(at), kind === 'metro' ? 0.7 : 0.55, wz(at)), [at, kind]), n = town.transit.waitingAt(kind, at), idle = !town.transit.lines.some((l) => l.kind === kind && l.stops.includes(at));
   if (!always && n < CROWD) return null;
   return (
-    <Pin pins={pins} at={v} className={`twn-stop${n >= CROWD ? ' is-full' : ''}`}>
-      👤 {n}
+    <Pin pins={pins} at={v} className={`twn-stop${n >= CROWD ? ' is-full' : ''}${idle ? ' is-idle' : ''}`}>
+      {idle ? 'nincs vonala' : `👤 ${n}`}
     </Pin>
   );
 }
@@ -112,7 +112,7 @@ export function RideOpened({ town, onEnter }: { town: TownSim; onEnter: (k: Ride
           A város elérte a <b>{R.from.toLocaleString('hu-HU')} lakost</b>. {R.hint}
         </p>
         <div className="ui-over__figs">
-          <span>✏️ Válaszd ki lent, és kattints megállóról megállóra</span>
+          <span>🚏 Válaszd ki lent: előbb leteszed a megállókat, aztán megállóról megállóra húzod a vonalat</span>
           <span>👤 Az emberek maguk döntenek: ha így gyorsabb, otthon hagyják az autót</span>
           <span>
             💰 {R.seats} férőhely · {money(R.car)} egy jármű · havi {money(R.upkeep)}

@@ -130,7 +130,9 @@ async function town(page) {
   // A line of buses along the street below the town hall.
   await view.locator('.fv-tool', { hasText: 'Busz' }).click();
   let line = false;
-  for (let i = 0; i < 4 && !line; i++) {
+  // (The first round puts the stops down, the next ones draw the line over them.)
+  for (let i = 0; i < 5 && !line; i++) {
+    if (i) await view.locator('.twn-steps button').nth(1).click();
     for (const x of [13, 18, 23]) {
       await page.mouse.move(...at(x, 16), { steps: 3 });
       await page.waitForTimeout(400);
@@ -138,6 +140,7 @@ async function town(page) {
       await page.mouse.up();
       await page.waitForTimeout(400);
     }
+    if (!i) continue;
     await page.keyboard.press('Escape');
     line = await view.locator('.twn-line').first().waitFor({ timeout: 5000 }).then(() => true, () => false);
   }

@@ -26,7 +26,7 @@ export interface Draft {
 
 /** The underground is drawn this deep. */
 const DEEP = -0.5, TOP = 0.024;
-const BAD = '#e2543d', INK = '#27344a';
+const BAD = '#e2543d', INK = '#27344a', IDLE = '#8b96a5';
 const SHEET = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
 const FLAT = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide });
 const VEIL = {
@@ -172,6 +172,27 @@ export class TransitStage {
         lines.disc(cellX(c) + OX, 0.06, cellZ(c) + OZ, 0.34, l.color);
         lines.disc(cellX(c) + OX, 0.065, cellZ(c) + OZ, 0.23, '#ffffff');
       }
+    }
+    // Stops no line goes to yet.
+    for (const s of T.stops) {
+      if (T.served(s)) continue;
+      const x = cellX(s.at), z = cellZ(s.at), m = t.allArms(s.at), street = m & 0x55 ? (m & 0x44 ? 2 : 0) : m & 0x22 ? 1 : 3;
+      const [ax, az] = DIR[s.kind === 'bus' ? street : Math.max(0, s.axis)], n = Math.hypot(ax, az), dx = ax / n, dz = az / n;
+      if (s.kind === 'metro') {
+        put(this.fixed.entrance, x, z, 0, IDLE, 0.004);
+        below.disc(x + OX, DEEP - 0.045, z + OZ, 1.15, '#ffffff');
+        below.disc(x + OX, DEEP - 0.04, z + OZ, 1.02, IDLE);
+      } else {
+        if (s.kind === 'tram') {
+          const along = (o: number, e: number): P2 => [x + dx * e - dz * o, z + dz * e + dx * o];
+          for (const [half, color, y] of [[0.43, '#a9bd78', 0.013], [0.37, '#b9d083', 0.016]] as const) band(sheet, [along(0, -0.5), along(0, 0.5)], half, color, y);
+          for (const side of [-0.17, 0.17]) for (const o of [-0.055, 0.055]) band(sheet, [along(side + o, -0.5), along(side + o, 0.5)], 0.011, '#6d7278', 0.031);
+        }
+        const [b, off] = s.kind === 'bus' ? [this.fixed.stop, 0.49] : [this.fixed.platform, 0.4];
+        for (const e of [1, -1]) put(b, x - dz * e * off, z + dx * e * off, Math.atan2(-dz * e, dx * e), IDLE);
+      }
+      lines.disc(x + OX, 0.06, z + OZ, 0.34, IDLE);
+      lines.disc(x + OX, 0.065, z + OZ, 0.23, '#ffffff');
     }
     // Stations over the tubes, the tracks over both.
     for (const l of T.lines) if (l.kind === 'metro') {

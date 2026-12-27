@@ -1,7 +1,7 @@
 /** Buses, trams and the underground inside the city: drawing lines, riders, money, saving, and what they do to the traffic. */
 import { describe, expect, it } from 'vitest';
 import { CityDevelopment, GOAL_POPULATION, GameState, HALF_POPULATION, TerrainStore } from '../src/sim';
-import { HALL, ROAD_PACKS, TH, TW, TownSim, cell } from '../src/sim/town';
+import { HALL, Land, ROAD_PACKS, TH, TW, TownSim, cell } from '../src/sim/town';
 import { MAX_BUSES, PARTY, RIDES, type Plan, type Ride } from '../src/sim/transit';
 import { LinePen } from '../src/town/linePen';
 import { Mayor } from './helpers/mayor';
@@ -56,9 +56,11 @@ describe('a line', () => {
     days(t, 30);
     expect(T.runners.filter((v) => v.line === l && v.car)).toHaveLength(2);
     expect(T.upkeep()).toBe(2 * R.upkeep + 3 * R.stopUpkeep);
-    // Half of the money comes back.
-    expect(Math.abs(T.worth(l) - (2 * R.car + 3 * R.stop) / 2)).toBeLessThanOrEqual(50);
+    // Half of the money comes back; its stops stay.
+    expect(Math.abs(T.worth(l) - (2 * R.car) / 2)).toBeLessThanOrEqual(50);
     T.remove(l);
+    expect(T.upkeep()).toBe(3 * R.stopUpkeep);
+    for (const c of [...T.stopsOf('bus')]) T.unplace('bus', c);
     expect([T.runners.length, T.upkeep(), t.traffic.cars.filter((c) => c.bus).length]).toEqual([0, 0, 0]);
   });
   it('of buses stops running when its street is gone, and goes on when it is back', () => {
@@ -95,6 +97,9 @@ describe('the pen', () => {
     const t = town(), T = t.transit, pen = new LinePen(t, 'bus');
     let paid = 0;
     const pay = (p: Plan) => ((paid += p.price), true);
+    // Nothing without stops.
+    expect(pen.down(...pt(STREET[0]), pay)).toMatch(/nincs megálló/);
+    for (const c of STREET) expect(T.place('bus', c)).toBe(true);
     // Clicked, clicked, and held to the third.
     expect(pen.down(...pt(STREET[0]), pay)).toBeNull();
     pen.up(...pt(STREET[0]), pay);
@@ -108,9 +113,52 @@ describe('the pen', () => {
     pen.up(...pt(STREET[2]), pay);
     expect(T.lines).toHaveLength(1);
     expect(T.lines[0].stops).toEqual(STREET);
-    expect(paid).toBe(3 * RIDES.bus.stop + RIDES.bus.car);
+    expect(paid).toBe(RIDES.bus.car);
     // (Where it was already.)
     expect(pen.down(...pt(STREET[0]), pay)).toMatch(/már megáll/);
+  });
+});
+
+describe('a stop', () => {
+  it('is put down on its own, stays when its line goes, and is saved', () => {
+    const t = town(), T = t.transit;
+    expect(T.place('bus', STREET[0])).toBe(true);
+    expect(T.placeProblem('bus', STREET[0])).toMatch(/már van/);
+    // Taken back at once: all of its price.
+    expect(T.unplace('bus', STREET[0])).toBe(RIDES.bus.stop);
+    for (const c of STREET) T.place('bus', c);
+    const l = T.open(planned(t, 'bus', STREET.slice(0, 2)));
+    expect(T.unplace('bus', STREET[0])).toMatch(/vonal/);
+    T.remove(l);
+    expect(T.stopsOf('bus').size).toBe(3);
+    expect(T.unplace('bus', STREET[0])).toBe(RIDES.bus.stop / 2);
+    const u = town();
+    u.importState(t.exportState());
+    expect([...u.transit.stopsOf('bus')]).toEqual(STREET.slice(1));
+  });
+  it('of a tram is free ground nobody else builds on, and the track goes straight through it', () => {
+    const t = town(), T = t.transit, stops = free(t, 'tram', 12, 6).filter((c) => T.place('tram', c, T.bestAxis(c)));
+    expect(stops.length).toBeGreaterThan(5);
+    expect(T.taken(stops[0])).toBe(true);
+    let laid = 0;
+    for (const a of stops) for (const b of stops) {
+      const p = a === b ? '' : T.plan('tram', [a, b]);
+      if (typeof p === 'string') continue;
+      laid++;
+      expect(p.price).toBe(p.way.reduce((s, c) => s + RIDES.tram.cell + (t.land[c] === Land.Water ? 1500 : 0), RIDES.tram.car));
+      expect(t.dirOf(p.way[0], p.way[1]) % 4).toBe(T.stopAt('tram', a)!.axis);
+      expect(t.dirOf(p.way[p.way.length - 2], b) % 4).toBe(T.stopAt('tram', b)!.axis);
+    }
+    expect(laid).toBeGreaterThan(20);
+  });
+  it('of an old save comes from its lines', () => {
+    const t = town();
+    t.transit.open(planned(t, 'bus', STREET));
+    const old = t.exportState()!;
+    delete old.transit!.stops;
+    const u = town();
+    u.importState(old);
+    expect([...u.transit.stopsOf('bus')].sort()).toEqual([...STREET].sort());
   });
 });
 

@@ -125,13 +125,12 @@ describe('the inside of a refinery', () => {
     expect(r.report().state).toBe('full');
   });
 
-  it('grows with the petrol taken away', () => {
+  it('the burners bought make the furnaces stronger', () => {
     const r = new RefinerySim();
-    for (let i = 0; i < 24; i++) {
-      r.took(24);
-      r.closeMonth();
-    }
-    expect(r.getLevel()).toBe(4);
+    r.settle(1);
+    const was = r.report().cap;
+    r.buyUpgrade('burners');
+    expect(r.report().cap).toBeGreaterThan(was * 1.2);
   });
 
   it('is saved whole, and a broken save is not believed', () => {
@@ -142,8 +141,10 @@ describe('the inside of a refinery', () => {
     const again = RefinerySim.from(s);
     expect(again.exportState()).toEqual(s);
     expect(again.report().step).toBe(4);
-    const bad = RefinerySim.from({ ...s, level: 99, grade: 'x', stock: { petrol: -5 }, parts: [...s.parts, { kind: 'tower', x: 40, z: 1, rot: 0 }, { kind: 'zzz', x: 1, z: 1, rot: 0 }] } as never);
-    expect(bad.getLevel()).toBe(5);
+    const { upgrades: _, ...old } = s;
+    const bad = RefinerySim.from({ ...old, level: 99, grade: 'x', stock: { petrol: -5 }, parts: [...s.parts, { kind: 'tower', x: 40, z: 1, rot: 0 }, { kind: 'zzz', x: 1, z: 1, rot: 0 }] } as never);
+    // (It was on the top level: it has what that brought.)
+    expect([...bad.upgrades]).toEqual(['burners']);
     expect(bad.parts.length).toBe(s.parts.length);
   });
 });

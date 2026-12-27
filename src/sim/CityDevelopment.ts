@@ -11,11 +11,12 @@
  * Economy (the city as a consumer, through the stops on its square's sides —
  * stations.ts):
  *   - size = the sum of building levels; population = size × POP_PER_LEVEL;
- *   - monthly DEMAND per item (DEMAND: base + per level);
- *   - deliveries to a city stop count towards this month's demand and are paid
- *     in full up to it — beyond it at OVERSUPPLY_PRICE only;
- *   - SATISFACTION = delivered / demand per month (per item, max 1), averaged
- *     with the month before (deliveries come in loads, not evenly);
+ *   - monthly DEMAND per item (DEMAND: base + per level): the most it takes at
+ *     the full price, more only at OVERSUPPLY_PRICE;
+ *   - RATE = what comes in a month: the deliveries of the last WINDOW days (they
+ *     come in loads, not evenly); SATISFACTION = rate / demand (per item, max 1);
+ *   - NEED = what it wants a month to grow at all: SUPPLY_MIN of the demand (more
+ *     of one makes up for less of the other: their mean counts);
  *   - growth: up to UNSUPPLIED_LEVELS the town grows on its own (GROWTH_BASE a
  *     day); beyond that only as fast as it is supplied (GROWTH_SUPPLIED × the
  *     mean satisfaction) — an unsupplied city stops growing, and so does one
@@ -65,6 +66,9 @@ export const POWER_PER_POP = 0.5;
 export const POWER_MIN = 0.8;
 /** Mean supply of goods + planks below which a city past the small town doesn't grow. */
 export const SUPPLY_MIN = 0.25;
+/** Days the deliveries are counted over (its rate a month is their mean). */
+const WINDOW = 60;
+const MONTH = 30;
 /** Size (sum of levels) the town reaches without any supply. */
 export const UNSUPPLIED_LEVELS = 40;
 /** Expected growth steps per game day: on its own / when fully supplied. */
@@ -83,10 +87,15 @@ export interface CitySnapshot {
   /** Sum of building levels. */
   size: number;
   population: number;
-  /** This month's demand / delivered so far, per item. */
+  /** Units a month, per item: the most it takes at the full price; what it needs to grow (0: grows without it); what comes now. */
   demand: Partial<Record<Item, number>>;
-  delivered: Partial<Record<Item, number>>;
-  /** Supply (0…1) per item — last months' delivered / demand, smoothed; null before the first month ends. */
+  need: Partial<Record<Item, number>>;
+  rate: Partial<Record<Item, number>>;
+  /** With these more a month it would grow (null: it has enough). */
+  missing: Partial<Record<Item, number>> | null;
+  /** Growth from its supply: share of the fastest (0…1). */
+  pace: number;
+  /** Supply (0…1) per item: rate / demand; null before the first delivery. */
   satisfaction: Partial<Record<Item, number>> | null;
   /** Growing right now: 'free' (small town), 'supplied', 'stalled' (needs supply), 'nopower' or 'traffic' (its streets are jammed or missing). */
   growth: 'free' | 'supplied' | 'stalled' | 'nopower' | 'traffic';
@@ -100,8 +109,10 @@ export interface CitySnapshot {
 export interface CitySave {
   seed: number;
   buildings: Building[];
-  delivered: Partial<Record<Item, number>>;
-  satisfaction: Partial<Record<Item, number>> | null;
+  /** Deliveries of the last days (today first), and days since the first of them, per item. */
+  recent?: Partial<Record<Item, { days: number[]; age: number }>>;
+  /** (From before `recent`: smoothed shares of the demand.) */
+  satisfaction?: Partial<Record<Item, number>> | null;
   month: number | null;
   growthCarry: number;
   powerSat?: number | null;
@@ -133,8 +144,8 @@ export class CityDevelopment {
   private readonly byCell = new Map<string, Building>();
   private readonly listeners = new Set<Listener>();
   private size = 0;
-  private delivered: Partial<Record<Item, number>> = {};
-  private satisfaction: Partial<Record<Item, number>> | null = null;
+  /** Per item: deliveries of the last WINDOW days (today first), and days since the first of them. */
+  private recent: Partial<Record<Item, { days: number[]; age: number }>> = {};
   private month: number | null = null;
   /** Fractional growth steps carried between days. */
   private growthCarry = 0;
@@ -169,8 +180,7 @@ export class CityDevelopment {
     this.cityCells = cells;
     this.byCell.clear();
     this.size = 0;
-    this.delivered = {};
-    this.satisfaction = null;
+    this.recent = {};
     this.month = null;
     this.growthCarry = 0;
     this.powerSum = 0;
@@ -185,8 +195,7 @@ export class CityDevelopment {
     return {
       seed: this.seed ?? 0,
       buildings: Array.from(this.byCell.values()).map((b) => ({ ...b })),
-      delivered: { ...this.delivered },
-      satisfaction: this.satisfaction && { ...this.satisfaction },
+      recent: Object.fromEntries(Object.entries(this.recent).map(([k, r]) => [k, { days: r.days.map((n) => Math.round(n * 100) / 100), age: r.age }])),
       month: this.month,
       growthCarry: this.growthCarry,
       powerSat: this.powerSat,
@@ -202,8 +211,12 @@ export class CityDevelopment {
     this.reset(map); // city cells + a clean slate, seed = map.seed
     for (const b of s.buildings) this.byCell.set(key(b.x, b.z), { x: b.x, z: b.z, level: b.level });
     this.size = s.buildings.reduce((a, b) => a + b.level, 0);
-    this.delivered = { ...s.delivered };
-    this.satisfaction = s.satisfaction && { ...s.satisfaction };
+    for (const it of CITY_ITEMS) {
+      const r = s.recent?.[it], share = s.satisfaction?.[it] ?? 0;
+      if (r) this.recent[it] = { days: Array.from({ length: WINDOW }, (_, i) => r.days[i] ?? 0), age: r.age };
+      // (An old save: as if its share of the demand had come evenly.)
+      else if (!s.recent && share > 0) this.recent[it] = { days: Array.from({ length: WINDOW }, () => (this.demandOf(it) * share) / MONTH), age: WINDOW };
+    }
     this.month = s.month;
     this.growthCarry = s.growthCarry;
     this.powerSat = s.powerSat ?? null;
@@ -218,22 +231,38 @@ export class CityDevelopment {
     const full = HALF_POPULATION / POP_PER_LEVEL;
     return Math.min(full, this.size) + Math.max(0, this.size - full) * share;
   }
-  /** This month's demand for `item` (0 if the city doesn't take it). */
+  /** Units of `item` a month it takes at the full price (0 if the city doesn't take it). */
   demandOf(item: Item): number {
     const d = DEMAND[item];
     return d ? Math.round(d.base + d.perLevel * this.asking(BIG.items)) : 0;
   }
 
+  /** Units of `item` a month it needs to grow (as much of each; 0: it grows without it). */
+  needOf(item: Item): number {
+    return GROWTH_ITEMS.includes(item) ? Math.ceil(this.demandOf(item) * SUPPLY_MIN) : 0;
+  }
+  /** Units of `item` that come a month now. */
+  rateOf(item: Item): number {
+    const r = this.recent[item];
+    return r ? (r.days.reduce((a, n) => a + n, 0) / this.counted(item)) * MONTH : 0;
+  }
+  /** Days the rate is the mean of (fewer at first, a month at least). */
+  private counted(item: Item): number {
+    return Math.max(MONTH, Math.min(WINDOW, this.recent[item]?.age ?? 0));
+  }
+  private share(item: Item): number {
+    return Math.min(1, this.rateOf(item) / Math.max(1, this.demandOf(item)));
+  }
+
   /**
    * `n` units of `item` delivered to a city stop. Returns the units to pay
-   * for: in full up to what's still wanted this month, OVERSUPPLY_PRICE beyond.
+   * for: in full while no more comes than it takes a month, OVERSUPPLY_PRICE beyond.
    */
   deliver(item: Item, n: number): number {
     if (n <= 0 || !DEMAND[item]) return 0;
-    const had = this.delivered[item] ?? 0;
-    const wanted = Math.max(0, this.demandOf(item) - had);
-    const full = Math.min(n, wanted);
-    this.delivered[item] = had + n;
+    const r = (this.recent[item] ??= { days: Array.from({ length: WINDOW }, () => 0), age: 0 });
+    const full = Math.min(n, Math.max(0, ((this.demandOf(item) - this.rateOf(item)) * this.counted(item)) / MONTH));
+    r.days[0] += n;
     this.emit();
     return full + (n - full) * OVERSUPPLY_PRICE;
   }
@@ -264,6 +293,13 @@ export class CityDevelopment {
   advance(days: number, dateMs: number, rng: () => number = Math.random): void {
     if (days <= 0) return;
     this.winter = winterOf(dateMs);
+    for (const it of CITY_ITEMS) {
+      const r = this.recent[it];
+      if (!r) continue;
+      r.days = [...Array.from({ length: Math.min(days, WINDOW) }, () => 0), ...r.days].slice(0, WINDOW);
+      r.age += days;
+      if (!r.days.some((n) => n > 0)) delete this.recent[it];
+    }
     // This month's power: the supply share of each day.
     const need = this.powerDemand();
     this.powerSum += (need > 0 ? Math.min(1, this.powerNow / need) : 1) * days;
@@ -304,17 +340,14 @@ export class CityDevelopment {
   // ------------------------------------------------------------------ inner
 
   private meanSatisfaction(): number {
-    if (!this.satisfaction) return 0;
-    let s = 0;
-    for (const it of GROWTH_ITEMS) s += this.satisfaction[it] ?? 0;
-    return s / GROWTH_ITEMS.length;
+    return GROWTH_ITEMS.reduce((a, it) => a + this.share(it), 0) / GROWTH_ITEMS.length;
   }
 
   /** Open the inside when its time has come; tell it about the city outside. True: something changed. */
   private tendTown(month: number): boolean {
     const people = this.size * POP_PER_LEVEL, was = this.snapshot.growth;
     if (!this.town.founded && this.sides && people >= TOWN_OPENS) this.town.found(this.seed ?? 1, this.sides);
-    this.town.setOutside(people, Math.max(0.25, this.satisfaction?.goods ?? 0.6));
+    this.town.setOutside(people, Math.max(0.25, Object.keys(this.recent).length ? this.share('goods') : 0.6));
     this.town.month(month);
     return this.growthMode() !== was;
   }
@@ -331,21 +364,21 @@ export class CityDevelopment {
     if (mode === 'free') return GROWTH_BASE;
     if (mode !== 'supplied') return 0;
     // Fuel isn't needed to grow, but a city that gets it grows faster.
-    const fuel = this.satisfaction?.fuel ?? 0;
-    return GROWTH_SUPPLIED * this.meanSatisfaction() * (1 + FUEL_BONUS * fuel) * this.town.growth();
+    return GROWTH_SUPPLIED * this.supplyPace() * this.town.growth();
+  }
+  private missing(): Partial<Record<Item, number>> | null {
+    const lack = SUPPLY_MIN - this.meanSatisfaction();
+    if (lack <= 0) return null;
+    // (What it has more than enough of makes up for some of the other.)
+    const short = GROWTH_ITEMS.map((it) => [it, Math.ceil(Math.min(this.needOf(it) - this.rateOf(it), lack * GROWTH_ITEMS.length * this.demandOf(it)))] as const);
+    return Object.fromEntries(short.filter(([, n]) => n > 0));
+  }
+  private supplyPace(): number {
+    return this.meanSatisfaction() * (1 + FUEL_BONUS * this.share('fuel'));
   }
 
-  /** Month over: what was delivered against what was wanted. */
+  /** Month over: how much of the power it needed it got. */
   private endMonth(): void {
-    const sat: Partial<Record<Item, number>> = {};
-    for (const it of CITY_ITEMS) {
-      const want = this.demandOf(it);
-      const now = want > 0 ? Math.min(1, (this.delivered[it] ?? 0) / want) : 1;
-      const before = this.satisfaction?.[it];
-      sat[it] = before === undefined ? now : (before + now) / 2;
-    }
-    this.satisfaction = sat;
-    this.delivered = {};
     const p = this.powerDays > 0 ? this.powerSum / this.powerDays : 1;
     this.powerSat = this.powerSat === null ? p : (this.powerSat + p) / 2;
     this.powerSum = 0;
@@ -372,17 +405,19 @@ export class CityDevelopment {
   }
 
   private build(): CitySnapshot {
-    const demand: Partial<Record<Item, number>> = {};
-    for (const it of CITY_ITEMS) demand[it] = this.demandOf(it);
+    const per = (f: (it: Item) => number): Partial<Record<Item, number>> => Object.fromEntries(CITY_ITEMS.map((it) => [it, f(it)]));
     return {
       // Shallow copies so consumers can't mutate state and identities change
       // when levels change (helps React diffing).
       buildings: Array.from(this.byCell.values()).map((b) => ({ ...b })),
       size: this.size,
       population: this.size * POP_PER_LEVEL,
-      demand,
-      delivered: { ...this.delivered },
-      satisfaction: this.satisfaction && { ...this.satisfaction },
+      demand: per((it) => this.demandOf(it)),
+      need: per((it) => this.needOf(it)),
+      rate: per((it) => this.rateOf(it)),
+      missing: this.missing(),
+      pace: this.supplyPace() / (1 + FUEL_BONUS),
+      satisfaction: Object.keys(this.recent).length ? per((it) => this.share(it)) : null,
       growth: this.growthMode(),
       power: { supply: this.powerNow, demand: this.powerDemand() },
       powerSat: this.powerSat,

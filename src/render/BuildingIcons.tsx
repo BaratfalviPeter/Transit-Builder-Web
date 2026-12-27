@@ -18,7 +18,6 @@ import {
   CellType,
   cornerHeightAt,
   FIXED_PRODUCTION,
-  MAX_INDUSTRY_LEVEL,
   useAlerts,
   useInteriorStore,
   useProductionVersion,
@@ -56,7 +55,7 @@ const SIZE_CLASS: Partial<Record<CellType, string>> = {
 
 export function BuildingIcons({ map, cellSize }: BuildingIconsProps) {
   const half = (map.size - 1) / 2;
-  // Industry levels (production.ts): re-read on the production's publishes.
+  // How well they are served (production.ts): re-read on the production's publishes.
   const prod = useInteriorStore().production;
   useProductionVersion();
   const stopAt = useMemo(() => new Set((map.stations ?? []).map((s) => `${s.anchor[0]},${s.anchor[1]}`)), [map]);
@@ -98,7 +97,7 @@ export function BuildingIcons({ map, cellSize }: BuildingIconsProps) {
               {ICON[type]}
             </span>
             {troubles.has(`${x},${z}`) && <span className={`bicon__alert is-${troubles.get(`${x},${z}`)!.tone}`}>!</span>}
-            {(FIXED_PRODUCTION[type]?.makes || FIXED_PRODUCTION[type]?.turns) && stopAt.has(`${x},${z}`) && <Level st={prod.industry([x, z])} />}
+            {(FIXED_PRODUCTION[type]?.makes || FIXED_PRODUCTION[type]?.turns) && stopAt.has(`${x},${z}`) && <Served share={prod.industry([x, z]).served} />}
             {FIXED_PRODUCTION[type]?.burns && stopAt.has(`${x},${z}`) && (
               <span className="bicon__lvl" title="Az erőmű teljesítménye (a leszállított szénből); a várost automatikusan ellátja">
                 ⚡ {formatPower(prod.plantPower([x, z]))}
@@ -112,18 +111,12 @@ export function BuildingIcons({ map, cellSize }: BuildingIconsProps) {
   );
 }
 
-/** An industry's level (dots), its last change and how much of its output is taken away. */
-function Level({ st }: { st: { level: number; served: number | null; trend: number } }) {
+/** How much of what an industry could give is taken away. */
+function Served({ share }: { share: number | null }) {
+  if (share === null) return null;
   return (
-    <span
-      className="bicon__lvl"
-      title="Termelési szint: nő, ha az utolsó hónapok átlagában elszállítod, amit termel (≥ 70%), visszaesik, ha nem (< 30%)"
-    >
-      {'●'.repeat(st.level)}
-      <span className="bicon__lvl-off">{'●'.repeat(MAX_INDUSTRY_LEVEL - st.level)}</span>
-      {st.trend > 0 && <span className="bicon__up"> ▲</span>}
-      {st.trend < 0 && <span className="bicon__down"> ▼</span>}
-      {st.served !== null && <span className="bicon__served"> {Math.round(st.served * 100)}%</span>}
+    <span className="bicon__lvl" title="Az utolsó hónapokban ennyit szállítottál el abból, amennyit adni tudna. Ami nem fér a megállóba, azt meg sem termeli.">
+      🚚 {Math.round(share * 100)}%
     </span>
   );
 }

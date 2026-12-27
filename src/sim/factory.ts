@@ -18,6 +18,7 @@
  */
 
 import { ROT_DIR, type Rot } from './interior';
+import { FACTORY_UPGRADES, savedUpgrades } from './upgrades';
 
 export const FLOOR_W = 18;
 export const FLOOR_D = 12;
@@ -33,8 +34,6 @@ export interface PieceDef {
   cost: number;
   /** Tiles along its direction, and across it. */
   size: readonly [number, number];
-  /** From this industry level on. */
-  level?: number;
   hint: string;
 }
 
@@ -43,7 +42,7 @@ export const PIECES: Record<PieceKind, PieceDef> = {
   split: { label: 'Elosztó', icon: '🔀', cost: 40, size: [1, 1], hint: 'Szétosztja az anyagot a belőle kivezető szalagok között (előre, balra, jobbra).' },
   saw: { label: 'Fűrész', icon: '🪚', cost: 350, size: [2, 3], hint: 'Deszkából alkatrészt vág.' },
   assembler: { label: 'Összeszerelő', icon: '🦾', cost: 500, size: [2, 3], hint: 'Alkatrészből széket rak össze.' },
-  paint: { label: 'Festőkabin', icon: '🎨', cost: 600, size: [2, 3], level: 3, hint: 'Kifesti a széket: a festett szék több árut ér.' },
+  paint: { label: 'Festőkabin', icon: '🎨', cost: 600, size: [2, 3], hint: 'Kifesti a széket: a festett szék több árut ér.' },
   packer: { label: 'Csomagoló', icon: '📦', cost: 400, size: [2, 3], hint: 'Bedobozolja a széket. A dobozt vezesd a rakodóhoz.' },
   sofa: { label: 'Pihenősarok', icon: '🛋️', cost: 200, size: [2, 2], hint: 'Egy pihenősarok 10%-kal gyorsítja az egész műhelyt (a többi már csak szép).' },
   plant: { label: 'Növény', icon: '🪴', cost: 20, size: [1, 1], hint: 'Csak a hangulat miatt.' },
@@ -81,11 +80,9 @@ export const PLANKS_PER_LOAD = 2;
 export const BOX_GOODS = { box: 3, finebox: 4 } as const;
 /** Tiles a second. */
 export const BELT_SPEED = 2;
-/** From this level on robots put the chairs together, ROBOT_SPEED × as fast. */
-export const ROBOT_LEVEL = 4;
+/** Robots put the chairs together this many times as fast. */
 export const ROBOT_SPEED = 1.5;
-/** From this level on a forklift serves the hall: every machine is faster. */
-export const FORKLIFT_LEVEL = 5;
+/** A forklift serves the hall: every machine is faster. */
 export const FORKLIFT_SPEED = 1.25;
 export const SOFA_SPEED = 1.1;
 /** Seconds in a month (rates are shown a month). */
@@ -162,9 +159,7 @@ const key = (x: number, z: number) => x * FLOOR_D + z;
 const inside = (x: number, z: number) => x >= 0 && z >= 0 && x < FLOOR_W && z < FLOOR_D;
 
 /** Why a piece can't stand there (for the player), or null. Machines may replace belts, belts other belts. */
-export function pieceProblem(pieces: readonly Piece[], p: Pick<Piece, 'kind' | 'x' | 'z' | 'rot'>, level: number): string | null {
-  const need = PIECES[p.kind].level ?? 1;
-  if (level < need) return `A gyár ${need}. szintjétől`;
+export function pieceProblem(pieces: readonly Piece[], p: Pick<Piece, 'kind' | 'x' | 'z' | 'rot'>): string | null {
   const tiles = tilesOf(p);
   if (tiles.some(([x, z]) => !inside(x, z))) return 'Kilóg a csarnokból';
   if (tiles.some(([x, z]) => inZone(x, z, INTAKE))) return 'Itt érkezik a deszka';
@@ -222,6 +217,8 @@ export interface FloorSave {
   pieces: Array<Omit<Piece, 'id'>>;
   /** Loads that were on the line (they go back to its beginning). */
   wip: number;
+  /** Bought upgrades (not in saves from when the level brought them). */
+  upgrades?: string[];
 }
 
 const BUF = 2;
@@ -252,7 +249,8 @@ export class FactoryFloor {
   private readonly listeners = new Set<Listener>();
   private past: Array<readonly Piece[]> = [];
   private drawnNow = new Map<number, Drawn>();
-  private level = 1;
+  /** Bought for good (upgrades.ts). */
+  upgrades = new Set<keyof typeof FACTORY_UPGRADES>();
 
   /** Smoothed, a second: loads in, goods out. */
   private inRate = 0;
@@ -307,7 +305,7 @@ export class FactoryFloor {
     const rot = ((p.rot + 1) % 4) as Rot;
     const a = cornerFor(p.kind, 0, 0, p.rot), b = cornerFor(p.kind, 0, 0, rot);
     const next = { kind: p.kind, rot, x: p.x - a[0] + b[0], z: p.z - a[1] + b[1] };
-    if (pieceProblem(this.list.filter((q) => q.id !== p.id), next, Infinity)) return null;
+    if (pieceProblem(this.list.filter((q) => q.id !== p.id), next)) return null;
     // (It always covers a part of its old place, so `with` takes the old one away.)
     return this.with([next]);
   }
@@ -425,7 +423,7 @@ export class FactoryFloor {
   /** How many times the basic speed a machine works at. */
   speedOf(kind: MachineKind): number {
     const cosy = this.list.some((p) => p.kind === 'sofa') ? SOFA_SPEED : 1;
-    return cosy * (this.level >= FORKLIFT_LEVEL ? FORKLIFT_SPEED : 1) * (kind === 'assembler' && this.level >= ROBOT_LEVEL ? ROBOT_SPEED : 1);
+    return cosy * (this.upgrades.has('forklift') ? FORKLIFT_SPEED : 1) * (kind === 'assembler' && this.upgrades.has('robots') ? ROBOT_SPEED : 1);
   }
   /** Planks a month one machine of `kind` can work up. */
   rateOf(kind: MachineKind): number {
@@ -474,9 +472,8 @@ export class FactoryFloor {
     return !!b?.item && b.p >= 1;
   }
 
-  tick(dt: number, host: FloorHost, level: number): void {
+  tick(dt: number, host: FloorHost): void {
     if (dt <= 0) return;
-    this.level = level;
     const fullWas = this.full;
     // The planks come in.
     const first = this.belt(-1);
@@ -665,13 +662,19 @@ export class FactoryFloor {
     let wip = this.wip;
     for (const b of this.belts.values()) if (b.item) wip++;
     for (const m of this.machines.values()) wip += m.buf.length + (m.work ? 1 : 0) + (m.out ? 1 : 0);
-    return { pieces: this.list.map(({ kind, x, z, rot }) => ({ kind, x, z, rot })), wip };
+    return { pieces: this.list.map(({ kind, x, z, rot }) => ({ kind, x, z, rot })), wip, upgrades: [...this.upgrades] };
   }
-  static from(s: FloorSave): FactoryFloor {
+  buyUpgrade(k: keyof typeof FACTORY_UPGRADES): void {
+    this.upgrades = new Set([...this.upgrades, k]);
+    for (const l of this.listeners) l();
+  }
+  /** (`level`: the industry's, in a save from when there were levels.) */
+  static from(s: FloorSave, level = 1): FactoryFloor {
     const f = new FactoryFloor();
+    f.upgrades = savedUpgrades(FACTORY_UPGRADES, s.upgrades, level, { robots: 4, forklift: 5 });
     // (Only what can really stand there: a save may come from another version.)
     let ok: Piece[] = [];
-    for (const p of s.pieces) if (p.kind in PIECES && !pieceProblem(ok, p, 99)) ok = [...ok, { ...p, id: f.nextPiece++ }];
+    for (const p of s.pieces) if (p.kind in PIECES && !pieceProblem(ok, p)) ok = [...ok, { ...p, id: f.nextPiece++ }];
     f.list = ok;
     f.derive();
     f.wip = Math.max(0, Math.floor(s.wip) || 0);

@@ -38,6 +38,8 @@ import { useQuality } from '../render/quality';
 import { Pin, type Pins } from '../ui/Pin';
 import { BAY_AT, FactoryStage, PLANKS_AT, labelOver, pieceOn, worldAt } from './FactoryStage';
 import { HallFrame, Steps, dragTo, money, useHallKeys, type HallCamera, type OnTile, type Tile } from './hallView';
+import { FACTORY_UPGRADES } from '../sim/upgrades';
+import { Upgrades } from './Upgrades';
 import { useFactorySound } from './useFactorySound';
 
 type Tool = PieceKind | 'remove' | null;
@@ -92,7 +94,6 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   const [leaving, setLeaving] = useState(false);
 
   const map = terrain.getMap();
-  const level = prod.industry(anchor).level;
   const stops = (map.stations ?? []).filter((s) => s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
   const planks = Math.floor(prod.planksAt(map, anchor));
   const goods = stops.reduce((a, s) => a + prod.stationTotal(s.id), 0);
@@ -148,7 +149,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
       ps = [{ kind: tool, x, z, rot }];
     }
     const cost = costOf(floor.with(ps)) - costOf(floor.pieces);
-    const why = ps.map((p) => pieceProblem(floor.pieces, p, level)).find(Boolean) ?? (cost > 0 && !game.canAfford(cost) ? 'Nincs rá elég pénz' : null);
+    const why = ps.map((p) => pieceProblem(floor.pieces, p)).find(Boolean) ?? (cost > 0 && !game.canAfford(cost) ? 'Nincs rá elég pénz' : null);
     return { ps, why, cost };
   })();
   const draftKey = draft ? JSON.stringify([draft.ps, draft.why]) : '';
@@ -168,7 +169,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
     if (kind === 'move') {
       setHover((h) => (h && tile && h[0] === tile[0] && h[1] === tile[1] ? h : tile));
       if (path && tile) {
-        const next = dragTo(path, tile, (x, z) => !pieceProblem(floor.pieces, { kind: 'belt', x, z, rot: 0 }, level));
+        const next = dragTo(path, tile, (x, z) => !pieceProblem(floor.pieces, { kind: 'belt', x, z, rot: 0 }));
         if (next !== path) setPath(next);
       }
       if (wiping.current && tile) {
@@ -179,7 +180,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
     }
     if (!tile) return;
     if (kind === 'down') {
-      if (tool === 'belt' && !pieceProblem(floor.pieces, { kind: 'belt', x: tile[0], z: tile[1], rot: 0 }, level)) setPath([tile]);
+      if (tool === 'belt' && !pieceProblem(floor.pieces, { kind: 'belt', x: tile[0], z: tile[1], rot: 0 })) setPath([tile]);
       else if (tool === 'remove') {
         wiping.current = true;
         const p = floor.at(tile[0], tile[1]);
@@ -209,7 +210,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   const onTile = useCallback<OnTile<Piece>>((k, t, p) => pointer.current(k, t, p), []);
 
   const seek = useCallback((ray: THREE.Ray) => pieceOn(ray, floor.pieces), [floor]);
-  const onFrame = (dt: number, speed: number, u: number) => stage.frame(dt, speed, u, { planks: prod.planksAt(map, anchor), goods: stops.reduce((a, s) => a + prod.stationTotal(s.id), 0), level });
+  const onFrame = (dt: number, speed: number, u: number) => stage.frame(dt, speed, u, { planks: prod.planksAt(map, anchor), goods: stops.reduce((a, s) => a + prod.stationTotal(s.id), 0) });
 
   // ------------------------------------------------------------ keys
   const pick = (t: Tool) => {
@@ -231,7 +232,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
     clear: () => pick('remove'),
     select: () => pick(null),
     removePicked: () => sel && remove(sel),
-    tool: (n) => level >= (PIECES[TOOLS[n]].level ?? 1) && pick(TOOLS[n]),
+    tool: (n) => pick(TOOLS[n]),
   });
 
   /** What the line needs next (while it isn't complete): the tool to take. */
@@ -255,8 +256,6 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
   return (
     <HallFrame
       title="⚙️ A gyár belseje"
-      level={level}
-      levelTitle="A gyár szintje: nő, ha elviszed, amit termel"
       leaving={leaving}
       close={close}
       scene={{ stage, view: VIEW, onFrame, pins, keys, building: tool !== null, seek: !tool || tool === 'remove' ? seek : null, onTile }}
@@ -279,14 +278,13 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
       hint={hint}
       bad={!!draft?.why}
       tools={TOOLS.map((k, i) => {
-        const d = PIECES[k], locked = level < (d.level ?? 1);
+        const d = PIECES[k];
         return {
           key: k,
           icon: d.icon,
           name: SHORT[k] ?? d.label,
           title: `${d.label}${i < 9 ? ` (${i + 1})` : ''}: ${d.hint}`,
-          cost: locked ? `${d.level}. szinttől` : `$${d.cost}`,
-          locked,
+          cost: `$${d.cost}`,
           mark: tool === k ? 'on' : next === k ? 'next' : null,
           pick: () => pick(k),
         };
@@ -297,7 +295,7 @@ function Hall({ anchor }: { anchor: readonly [number, number] }) {
       removing={tool === 'remove'}
       onRemove={() => pick('remove')}
     >
-      <Report report={report} level={level} hasStops={stops.length > 0} />
+      <Report report={report} floor={floor} hasStops={stops.length > 0} />
     </HallFrame>
   );
 }
@@ -338,18 +336,12 @@ const STEPS = [
   ['Csomagoló', 'A széket vezesd a 📦 csomagolóba.'],
   ['Rakodó', 'A dobozokat vidd szalaggal a 🚚 rakodó görgős asztaláig (a teherautónál).'],
 ] as const;
-const PERKS = [
-  [3, '🎨 festőkabin'],
-  [4, '🤖 robotok (az összeszerelés 1,5×)'],
-  [5, '🚜 targonca (minden gép +25%)'],
-] as const;
 
-function Report({ report: r, level, hasStops }: { report: FloorReport; level: number; hasStops: boolean }) {
+function Report({ report: r, floor, hasStops }: { report: FloorReport; floor: FactoryFloor; hasStops: boolean }) {
   const [open, setOpen] = useState(true);
   const name = (k: MachineKind) => `${PIECES[k].icon} ${PIECES[k].label}`;
   const kinds = (Object.keys(MACHINES) as MachineKind[]).filter((k) => r.count[k] > 0);
   const top = Math.max(...kinds.map((k) => r.cap[k]), 1);
-  const next = PERKS.find(([l]) => l > level);
   return (
     <div className={`ui-card fv-report${open ? '' : ' is-shut'}`}>
       <button type="button" className="fv-report__head" onClick={() => setOpen(!open)} title={open ? 'Összecsukás' : 'Kinyitás'}>
@@ -391,11 +383,7 @@ function Report({ report: r, level, hasStops }: { report: FloorReport; level: nu
             </>
           )}
           {!hasStops && <p className="fv-tip is-bad">⚠️ A gyárnak nincs megállója: építs rakodót vagy vasútállomást az oldalára, és hozz deszkát.</p>}
-          {next && (
-            <p className="fv-dim">
-              {next[0]}. szinttől: {next[1]}
-            </p>
-          )}
+          {r.step >= LINE_STEPS && <Upgrades all={FACTORY_UPGRADES} has={floor.upgrades} buy={(k) => floor.buyUpgrade(k)} />}
         </>
       )}
     </div>

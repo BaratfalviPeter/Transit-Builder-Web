@@ -5,6 +5,7 @@ import {
   GIANT_WORTH,
   HAUL,
   LANDING,
+  BIGGEST,
   MACHINES,
   MillSim,
   PLOTS,
@@ -17,7 +18,6 @@ import {
   between,
   isFarBank,
   logsOf,
-  machineLimit,
   stageOf,
   tipOf,
   wayLength,
@@ -30,9 +30,9 @@ import { flatWorld, stop } from './helpers/world';
 
 const MONTH = 30;
 /** `months` of a mill whose planks are always taken away; units made. */
-const run = (m: MillSim, months: number, level = m.getLevel(), room = true) => {
+const run = (m: MillSim, months: number, room = true) => {
   let n = 0;
-  for (let i = 0; i < months * MONTH * 10; i++) n += m.tick(0.1, level, true, room);
+  for (let i = 0; i < months * MONTH * 10; i++) n += m.tick(0.1, true, room);
   return n;
 };
 /** The first four steps, by hand. */
@@ -160,7 +160,7 @@ describe('a munka', () => {
   it('üresen semmit nem ad, és lépésenként mondja, mi hiányzik', () => {
     const m = new MillSim(2);
     expect(m.empty).toBe(true);
-    expect(run(m, 3, 2)).toBe(0);
+    expect(run(m, 3)).toBe(0);
     expect(m.report()).toMatchObject({ step: 0, state: 'setup' });
     m.hire('cutter');
     expect(m.report().step).toBe(1);
@@ -177,10 +177,9 @@ describe('a munka', () => {
   });
 
   it('a kiépítés azt adja, amit ígér, évekig, és a megmondott áron', () => {
-    for (const [want, level] of [[15, 2], [24, 3], [45, 5], [90, 5]]) {
+    for (const want of [15, 24, 45, 90]) {
       const m = new MillSim(11 + want);
-      m.setLevel(level);
-      const price = m.settlePrice(want, level);
+      const price = m.settlePrice(want);
       expect(m.settle(want, true)).toBe(price);
       expect(price).toBeGreaterThan(1500);
       run(m, 2);
@@ -192,14 +191,13 @@ describe('a munka', () => {
 
   it('nem vész el és nem lesz fa a semmiből: amit kivágnak, az mind a tóba, onnan deszkának megy', () => {
     const m = new MillSim(21);
-    m.setLevel(5);
     m.buildBridge();
     m.settle(70);
     let felled = 0;
     for (let i = 0; i < 20 * MONTH * 10; i++) {
       const before = m.plots.map((p) => p.trees.map((t) => ({ ...t })));
       const n = m.felled;
-      m.tick(0.1, 5, true, true);
+      m.tick(0.1, true, true);
       if (m.felled > n) m.plots.forEach((p, k) => p.trees.forEach((t, j) => (felled += !t.kind && before[k][j].kind && before[k][j].down < ROT - 1 ? logsOf(before[k][j].kind!, before[k][j].age, before[k][j].big) : 0)));
     }
     const there = m.pond + m.rafts.reduce((a, r) => a + r.n, 0) + m.haulers.reduce((a, h) => a + h.n, 0) + m.plots.reduce((a, p) => a + p.logs, 0);
@@ -223,9 +221,8 @@ describe('a munka', () => {
 
   it('teli rakodónál megáll, a tó és a rakodóhelyek nem telnek túl', () => {
     const m = new MillSim(8);
-    m.setLevel(5);
     m.settle(90, true);
-    run(m, 20, 5, false);
+    run(m, 20, false);
     expect(m.sawn).toBe(0);
     expect(m.pond).toBeLessThan(POND + HAUL.truck.load * 5);
     for (const p of m.plots) expect(p.logs).toBeLessThan(LANDING + 60);
@@ -233,13 +230,25 @@ describe('a munka', () => {
     expect(m.pace()).toBeGreaterThan(0);
   });
 
-  it('nagyobb gép csak magasabb szinttől', () => {
+  it('a gépek a legnagyobbig nőhetnek, a megvett fejlesztés gyorsít', () => {
     const m = new MillSim(1);
-    m.setLevel(1);
-    for (let i = 0; i < machineLimit(1); i++) expect(m.upgrade('saw')).toBe(true);
-    expect(m.upgrade('saw')).toBe(false);
-    m.setLevel(2);
-    expect(m.upgrade('saw')).toBe(true);
+    for (let i = 0; i < BIGGEST; i++) for (const k of MACHINES) expect(m.upgrade(k)).toBe(true);
+    expect(m.machineProblem('saw')).toBe('Ennél nagyobb nincs');
+    const was = m.lineRate();
+    m.buyUpgrade('hall');
+    expect(m.lineRate()).toBeCloseTo(was * 1.15);
+  });
+
+  it('a fa addig tart, amíg tényleg vágják: teli rakodónál lassabban fogy', () => {
+    const m = new MillSim(8);
+    m.settle(45);
+    for (let i = 0; i < 40; i++) m.hire('cutter');
+    m.settle(20);
+    const all = m.report().short;
+    run(m, 6, false);
+    const { short } = m.report();
+    expect(all).not.toBeNull();
+    expect(short === null || short > all! * 2).toBe(true);
   });
 });
 
@@ -291,12 +300,11 @@ describe('események', () => {
 
 it('kimentve és visszatöltve ugyanúgy megy tovább', () => {
   const m = new MillSim(33);
-  m.setLevel(4);
+  m.buyUpgrade('hall');
   m.settle(50);
   m.set(m.plots[0], { thin: true, when: 'old' });
   run(m, 9.3);
   const n = MillSim.from(JSON.parse(JSON.stringify(m.exportState())));
-  n.setLevel(4);
   expect(n.exportState()).toEqual(m.exportState());
   expect(Math.abs(run(m, 12) - run(n, 12))).toBeLessThan(60);
 });

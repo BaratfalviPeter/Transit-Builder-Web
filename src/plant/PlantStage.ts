@@ -89,7 +89,7 @@ export class PlantStage {
   private readonly wanted = new THREE.Group();
   private readonly sun: THREE.DirectionalLight;
   private parts: readonly Part[] = [];
-  private level = 0;
+  private drawn = false;
   private pile: THREE.Object3D;
   private heap = new THREE.Group();
   private heapWas = -1;
@@ -228,11 +228,11 @@ export class PlantStage {
   // ---------------------------------------------------------------- layout → models
 
   private sync(): void {
-    const { parts } = this.plant, level = this.plant.getLevel();
-    if (parts === this.parts && level === this.level) return;
-    const first = this.level === 0;
+    const { parts } = this.plant;
+    if (parts === this.parts && this.drawn) return;
+    const first = !this.drawn;
     this.parts = parts;
-    this.level = level;
+    this.drawn = true;
     const ids = new Map(parts.map((p) => [p.id, p]));
     for (const [id, s] of this.shown) {
       const p = ids.get(id);

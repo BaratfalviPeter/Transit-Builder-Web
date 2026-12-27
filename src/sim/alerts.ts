@@ -54,7 +54,7 @@ export interface AlertInput {
   history: readonly MonthRecord[];
 }
 
-/** An extractor that loses a level soon: less than this share of its output is taken away (production.ts LEVEL_DOWN). */
+/** An extractor mostly stands: less than this share of what it could give is taken away. */
 const NEGLECTED = 0.3;
 /** Months in a row a line must lose money. */
 const LOSING_MONTHS = 3;
@@ -96,7 +96,7 @@ export function findProblems({ map, transport, production, city, town, history }
       if (r.step < REFINERY_STEPS) tell('refine', plant.empty ? 'A finomító üres: nem készít benzint' : 'A finomító nem készít benzint: nincs összekötve', `${inside}: ${r.why ? r.why.toLowerCase() : 'kemence → torony → tartály, csövekkel összekötve'}.`, 'bad', 3);
       else if (r.state === 'full') tell('full', 'A finomító leállt: nem fér több benzin', 'Vidd a benzint a városba (több kamion / vonat).', 'bad', 15);
       else if (r.state === 'nooil' && served.has(stops[0].id)) tell('input', 'A finomító áll: nincs olaj', 'Hozz bele olajat az olajdepóból (több jármű).', 'bad', 60);
-      else if (r.over && r.waste > 0.25) tell('flare', `Megtelt a ${STUFF_NAME[r.over]} tartálya: az olaj ${Math.round(r.waste * 100)}%-a elég a fáklyán`, plant.getLevel() < 4 ? `${inside}: magasabb torony vagy keverő kell.` : `${inside}: egy krakkoló ebből is benzint csinál.`, 'warn', 30);
+      else if (r.over && r.waste > 0.25) tell('flare', `Megtelt a ${STUFF_NAME[r.over]} tartálya: az olaj ${Math.round(r.waste * 100)}%-a elég a fáklyán`, `${inside}: magasabb torony, keverő vagy krakkoló segít.`, 'warn', 30);
       continue;
     }
     const type = map.cells[ax][az];
@@ -176,8 +176,8 @@ export function findProblems({ map, transport, production, city, town, history }
     if (outs.length && outs.every((s) => production.stationTotal(s.id) >= STATION_CAPACITY - 0.5)) {
       if (!outs.some((s) => served.has(s.id)))
         out.push({ ...base, key: `full ${key}`, text: `${name} leállt: senki nem viszi el, amit termel`, hint: `Indíts járatot, ami elviszi: ${ITEMS[makes].icon} ${ITEMS[makes].label}.`, tone: 'bad', after: 45 });
-      else if (st.served !== null && st.served < NEGLECTED && st.level > 1)
-        out.push({ ...base, key: `weak ${key}`, text: `${name} visszafejlődik: a termék ${Math.round(st.served * 100)}%-át viszed el`, hint: 'Adj több járművet a járathoz, ami innen szállít (70% fölött nő a szintje).', tone: 'warn', after: 20 });
+      else if (st.served !== null && st.served < NEGLECTED)
+        out.push({ ...base, key: `weak ${key}`, text: `${name} sokat áll: csak a ${Math.round(st.served * 100)}%-át viszed el annak, amit adni tudna`, hint: 'Adj több járművet a járathoz, ami innen szállít, vagy küldj haza pár embert.', tone: 'warn', after: 20 });
     }
   }
 

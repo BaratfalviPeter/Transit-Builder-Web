@@ -9,7 +9,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as Orbit } from 'three-stdlib';
-import { MAX_INDUSTRY_LEVEL, useGame, useGameSnapshot, type GameSpeed } from '../sim';
+import { useGame, useGameSnapshot, type GameSpeed } from '../sim';
 import { GameClock } from '../render/GameCanvas';
 import { FrameLimiter, useQuality } from '../render/quality';
 import type { Pins } from '../ui/Pin';
@@ -259,15 +259,12 @@ export interface DockTool {
   name: string;
   title: string;
   cost: string;
-  locked: boolean;
   /** Chosen / what the line needs next. */
   mark: 'on' | 'next' | null;
   pick: () => void;
 }
 interface HallFrameProps<P extends Placed> {
   title: string;
-  level: number;
-  levelTitle: string;
   leaving: boolean;
   close: () => void;
   scene: SceneProps<P>;
@@ -309,10 +306,6 @@ export function HallFrame<P extends Placed>(p: HallFrameProps<P>) {
 
       <div className="ui-card fv-top">
         <b>{p.title}</b>
-        <span className="fv-level" title={p.levelTitle}>
-          <i>{'●'.repeat(p.level)}</i>
-          {'●'.repeat(MAX_INDUSTRY_LEVEL - p.level)}
-        </span>
         <span className={`fv-money${snap.money < 0 ? ' is-minus' : ''}`}>{money(snap.money)}</span>
         <span className="fv-speed">
           {SPEEDS.map(([s, label, title]) => (
@@ -331,7 +324,7 @@ export function HallFrame<P extends Placed>(p: HallFrameProps<P>) {
         <div className={`fv-hint${p.bad ? ' is-bad' : ''}`}>{p.hint}</div>
         <div className="ui-dock fv-dock">
           {p.tools.map((t) => (
-            <button key={t.key} type="button" className={`fv-tool${t.mark ? ` is-${t.mark}` : ''}`} disabled={t.locked} onClick={t.pick} title={t.title}>
+            <button key={t.key} type="button" className={`fv-tool${t.mark ? ` is-${t.mark}` : ''}`} onClick={t.pick} title={t.title}>
               <span className="fv-tool__icon">{t.icon}</span>
               <span>{t.name}</span>
               <span className="fv-tool__cost">{t.cost}</span>

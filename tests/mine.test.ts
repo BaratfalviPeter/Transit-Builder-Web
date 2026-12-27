@@ -23,9 +23,9 @@ import { ProductionSim } from '../src/sim/production';
 import { flatWorld, stop } from './helpers/world';
 
 /** `days` of a mine whose coal is always taken away; units brought up. */
-const run = (m: MineSim, days: number, level = 2, room = true) => {
+const run = (m: MineSim, days: number, room = true) => {
   let n = 0;
-  for (let i = 0; i < days * 10; i++) n += m.tick(0.1, level, true, room);
+  for (let i = 0; i < days * 10; i++) n += m.tick(0.1, true, room);
   return n;
 };
 const first = (m: MineSim) => m.ground(0).features[0];
@@ -119,7 +119,7 @@ describe('a bánya', () => {
     const { m, f } = started();
     run(m, 10);
     const left = m.left(f);
-    expect(run(m, 60, 2, false)).toBe(0);
+    expect(run(m, 60, false)).toBe(0);
     expect(m.left(f)).toBe(left);
     expect(m.report().state).toBe('full');
   });
@@ -213,13 +213,12 @@ describe('a bánya', () => {
 
   it('a kész bánya (másolás, régi mentés) annyit ad, amennyit kértek tőle, és annyiba kerül, amennyit mond', () => {
     for (let seed = 1; seed <= 25; seed++) {
-      for (const [want, level] of [[18, 2], [30, 4], [45, 5]] as const) {
+      for (const want of [18, 30, 45]) {
         const m = new MineSim(seed);
-        m.setLevel(level);
-        const price = m.settlePrice(want, level);
+        const price = m.settlePrice(want);
         expect(m.settle(want, true)).toBe(price);
         expect(price).toBeGreaterThan(liftPrice(1));
-        run(m, 5, level);
+        run(m, 5);
         expect(m.report().state).toBe('work');
         expect(m.report().out).toBeGreaterThan(want * 0.85);
         expect(m.report().out).toBeLessThan(want * 1.5);
@@ -271,17 +270,51 @@ describe('a bánya a játékban', () => {
     expect(m.report().digging).toBeGreaterThan(0);
   });
 
-  it('a szintje a bányának is nő, ha elviszik a szenet', () => {
+  it('a kitartás a tényleg elszállított szénnel számol', () => {
     const { store, prod, s } = world();
-    prod.mine(store.getMap(), [20, 20]).settle(18);
-    for (let m = 0; m < 6; m++) {
-      for (let k = 0; k < 3; k++) {
-        go(prod, store, 10);
-        prod.take(s.id, 'ore', 100);
-      }
-      prod.closeMonth();
+    const m = prod.mine(store.getMap(), [20, 20]);
+    m.settle(30);
+    // Nobody comes for it: it stays in the ground, there is nothing to count down.
+    go(prod, store, 400);
+    expect(m.report()).toMatchObject({ state: 'full', hauled: null, months: null });
+    const left = m.report().digging;
+    go(prod, store, 100);
+    expect(m.report().digging).toBe(left);
+    // Ten a month are taken: that is what counts, not the thirty it could give.
+    for (let k = 0; k < 12; k++) {
+      go(prod, store, 30);
+      prod.take(s.id, 'ore', 10);
     }
-    expect(prod.industry([20, 20]).level).toBeGreaterThan(2);
+    const r = m.report();
+    expect(r.out).toBeGreaterThan(25);
+    expect(r.hauled!).toBeGreaterThan(8);
+    expect(r.hauled!).toBeLessThan(13);
+    expect(r.months!).toBeCloseTo(r.digging / r.hauled!, 1);
+    // What a truck brings back doesn't count, and a save keeps it.
+    prod.giveBack(s.id, 'ore', prod.take(s.id, 'ore', 20));
+    expect(m.report().hauled!).toBeCloseTo(r.hauled!, 5);
+    expect(MineSim.from(JSON.parse(JSON.stringify(m.exportState()))).report().months).toBeCloseTo(r.months!, 5);
+  });
+
+  it('a kiásott, de ember nélküli telep külön látszik, és több széntől tovább tart', () => {
+    const { store, prod, s } = world();
+    const m = prod.mine(store.getMap(), [20, 20]);
+    m.settle(18);
+    go(prod, store, 60);
+    prod.take(s.id, 'ore', 20);
+    go(prod, store, 60);
+    const all = m.report(), g = [...m.galleries.values()].find((q) => m.galleryReport(q).months)!;
+    expect(all.waiting).toBeLessThan(1);
+    const crew = g.miner;
+    for (let i = 0; i < crew; i++) m.remove('miner', g);
+    const less = m.report();
+    // Dug out, but nobody there: it waits, and the others are all there is to count with.
+    expect(less.waiting).toBeGreaterThan(20);
+    expect(less.digging + less.waiting).toBeCloseTo(all.digging, 5);
+    if (less.months !== null) expect(less.months).toBeLessThan(all.months!);
+    // Somebody sent there: as much is taken away as before, so it lasts longer.
+    for (let i = 0; i < crew; i++) m.add('miner', g);
+    expect(m.report().months!).toBeCloseTo(all.months!, 5);
   });
 
   it('régi mentésben a használt bánya kész berendezést kap, a többi nem', () => {

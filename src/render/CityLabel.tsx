@@ -1,7 +1,7 @@
 /**
- * CityLabel — the city card floating above the city square: population, this
- * month's demand per item (delivered / wanted, with a bar), last month's
- * supply and whether the town is growing (see sim/CityDevelopment.ts).
+ * CityLabel — the city card floating above the city square: population, what
+ * comes to it a month and what it needs to grow, its power and whether it is
+ * growing (see sim/CityDevelopment.ts).
  *
  * drei <Html>, like BuildingIcons; never takes pointer events.
  */
@@ -12,9 +12,13 @@ import {
   CellType,
   CITY_ITEMS,
   cityBounds,
+  GROWTH_ITEMS,
   ITEMS,
+  POP_PER_LEVEL,
   POWER_MIN,
+  UNSUPPLIED_LEVELS,
   useCitySnapshot,
+  type CitySnapshot,
   type TerrainMap,
 } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
@@ -23,9 +27,9 @@ import './cityLabel.css';
 const FLAT_TOP = CELL_STYLE[CellType.Empty].scaleY;
 
 const GROWTH_TEXT = {
-  free: 'Kisváros — magától nő',
-  supplied: 'Nő, amíg ellátod',
-  stalled: 'Nem nő — szállíts ide árut és deszkát (megálló a város szélén)',
+  free: `Kisváros: ${(UNSUPPLIED_LEVELS * POP_PER_LEVEL).toLocaleString('hu-HU')} lakosig magától nő`,
+  supplied: 'Nő',
+  stalled: 'Nem nő',
   traffic: 'Alig nő — bent nem jutnak el az emberek (Kijelölés → város → Belépés)',
   nopower: 'Nem nő — kevés az áram (nézz be az erőműbe)',
 } as const;
@@ -33,6 +37,38 @@ const GROWTH_TEXT = {
 /** MW → "1,25 GW" / "800 MW". */
 export function formatPower(mw: number): string {
   return mw >= 1000 ? `${(mw / 1000).toLocaleString('hu-HU', { maximumFractionDigits: 2 })} GW` : `${Math.round(mw)} MW`;
+}
+
+/** Does the city grow, how fast, and what it lacks. */
+export function growthText(city: CitySnapshot): string {
+  const { growth, missing, pace } = city;
+  if (growth === 'supplied') return `Nő, a leggyorsabb ütem ${Math.round(pace * 100)}%-ával — több szállítmánnyal gyorsabban`;
+  if (growth !== 'stalled' || !missing) return GROWTH_TEXT[growth];
+  const lack = GROWTH_ITEMS.filter((it) => missing[it]).map((it) => `${missing[it]} ${ITEMS[it].label.toLowerCase()}`).join(' és ');
+  return `Nem nő: havonta még ${lack} kellene`;
+}
+
+/** What comes to the city a month, and what it needs to grow. */
+export function CityNeeds({ city }: { city: CitySnapshot }) {
+  return (
+    <>
+      {CITY_ITEMS.map((it) => {
+        const now = city.rate[it] ?? 0, need = city.need[it] ?? 0, most = city.demand[it] ?? 0, goal = need || most;
+        return (
+          <div key={it} className="citycard__row" title={`Teljes áron havonta legfeljebb ${most} darabot vesz meg.${need ? ' Minél többet kap, annál gyorsabban nő.' : ''}`}>
+            <span className="citycard__item">
+              {ITEMS[it].icon} {ITEMS[it].label}
+            </span>
+            <span className="citycard__bar">
+              <span className={'citycard__fill' + (need && now < need ? ' citycard__fill--low' : '')} style={{ width: `${goal > 0 ? Math.min(1, now / goal) * 100 : 0}%` }} />
+            </span>
+            <span className="citycard__num">{Math.round(now)} / hó</span>
+            <span className="citycard__last">{need ? `a fejlődéshez kell ${need} / hó` : `nem kötelező, gyorsít (${most} / hó-ig)`}</span>
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
@@ -58,26 +94,7 @@ export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number
           <span className="citycard__title">Város</span>
           <span className="citycard__pop">{city.population.toLocaleString('hu-HU')} lakos</span>
         </div>
-        {CITY_ITEMS.map((it) => {
-          const want = city.demand[it] ?? 0;
-          const got = city.delivered[it] ?? 0;
-          const f = want > 0 ? Math.min(1, got / want) : 0;
-          const last = city.satisfaction?.[it];
-          return (
-            <div key={it} className="citycard__row">
-              <span className="citycard__item">
-                {ITEMS[it].icon} {ITEMS[it].label}
-              </span>
-              <span className="citycard__bar">
-                <span className="citycard__fill" style={{ width: `${f * 100}%` }} />
-              </span>
-              <span className="citycard__num">
-                {Math.round(got)}/{want}
-              </span>
-              {last !== undefined && <span className="citycard__last">ellátottság {Math.round(last * 100)}%</span>}
-            </div>
-          );
-        })}
+        <CityNeeds city={city} />
         <div className="citycard__row" title="Áram: az erőművek automatikusan ellátják a várost, ha szenet kapnak">
           <span className="citycard__item">⚡ Áram</span>
           <span className="citycard__bar">
@@ -92,7 +109,7 @@ export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number
             {city.powerSat !== null && ` · ellátottság ${Math.round(city.powerSat * 100)}% (min. ${Math.round(POWER_MIN * 100)}%)`}
           </span>
         </div>
-        <div className={`citycard__growth citycard__growth--${city.growth}`}>{GROWTH_TEXT[city.growth]}</div>
+        <div className={`citycard__growth citycard__growth--${city.growth}`}>{growthText(city)}</div>
       </div>
     </Html>
   );

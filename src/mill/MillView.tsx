@@ -10,7 +10,6 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   CellType,
-  MAX_INDUSTRY_LEVEL,
   useGame,
   useGameSnapshot,
   useInteriorSnapshot,
@@ -26,17 +25,14 @@ import {
   FELLINGS,
   FIRST_PLOTS,
   GIANT_WORTH,
-  HALL_LEVEL,
   MACHINE,
   MACHINES,
   PLOT_TYPES,
-  SKILL_LEVEL,
   STAGE_NAME,
   TREES,
   TREE_KINDS,
   WOOD_SOON,
   isFarBank,
-  machineLimit,
   machinePrice,
   machineRate,
   suits,
@@ -58,6 +54,8 @@ import { X0, X1, clamp, ease, mix, plotAt } from './land';
 import { useMillSound } from './useMillSound';
 import '../factory/factory.css';
 import '../mine/mine.css';
+import { MILL_UPGRADES } from '../sim/upgrades';
+import { Upgrades } from '../factory/Upgrades';
 import './mill.css';
 
 type Tool = 'plot' | 'machines' | null;
@@ -223,9 +221,6 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
 
-  const level = prod.industry(anchor).level;
-  // (It may have been opened before its first step in time.)
-  mill.setLevel(level);
   const hasStops = (map.stations ?? []).some((s) => s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
   const report = mill.report();
   const sel = picked === null ? null : mill.plots[picked];
@@ -393,10 +388,6 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
 
       <div className="ui-card fv-top">
         <b>🌲 A fatelep belseje</b>
-        <span className="fv-level" title="A fatelep szintje: nő, ha elviszed a deszkát. Magasabb szinten nagyobb gépek jönnek.">
-          <i>{'●'.repeat(level)}</i>
-          {'●'.repeat(MAX_INDUSTRY_LEVEL - level)}
-        </span>
         <span className={`fv-money${snap.money < 0 ? ' is-minus' : ''}`}>{money(snap.money)}</span>
         <span className="fv-speed">
           {([[0, '⏸', 'Szünet (Szóköz)'], [1, '▶', 'Normál'], [3, '▶▶', 'Gyors (T)']] as Array<[GameSpeed, string, string]>).map(([s, label, title]) => (
@@ -423,7 +414,7 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
       ) : sel ? (
         <WildCard mill={mill} p={sel} poor={poor(mill.plotPrice(sel))} onBuy={() => buyPlot(sel)} onClose={() => setPicked(null)} />
       ) : (
-        <Report r={report} mill={mill} level={level} hasStops={hasStops} onDismiss={(k) => mill.dismiss(k) && play('clack', { gain: 0.6 })} />
+        <Report r={report} mill={mill} hasStops={hasStops} onDismiss={(k) => mill.dismiss(k) && play('clack', { gain: 0.6 })} />
       )}
 
       <div className="fv-bottom">
@@ -641,7 +632,7 @@ function Machines({ mill, poor, onBuy }: { mill: MillSim; poor: (cost: number) =
               <small>{k ? `${k}. méret · ${Math.round(machineRate(k) * boost)} rönk / hó` : MACHINE[id].hint}</small>
             </span>
             <button type="button" disabled={!!why || poor(cost)} onClick={() => onBuy(id)}>
-              {why ? k >= machineLimit(6) ? 'legnagyobb' : `${k}. szinttől` : <>{k ? 'Nagyobb' : 'Megveszem'}<br />{money(cost)}</>}
+              {why ? 'legnagyobb' : <>{k ? 'Nagyobb' : 'Megveszem'}<br />{money(cost)}</>}
             </button>
           </div>
         );
@@ -657,7 +648,7 @@ const STEPS: ReadonlyArray<readonly [string, string]> = [
   ['Ültető', 'Vegyél fel egy ültetőt, hogy ne fogyjon el az erdő'],
 ];
 
-function Report({ r, mill, level, hasStops, onDismiss }: { r: MillReport; mill: MillSim; level: number; hasStops: boolean; onDismiss: (k: CrewKind) => void }) {
+function Report({ r, mill, hasStops, onDismiss }: { r: MillReport; mill: MillSim; hasStops: boolean; onDismiss: (k: CrewKind) => void }) {
   const [open, setOpen] = useState(true);
   const floats = r.haul >= 999, top = Math.max(r.cut, floats ? 0 : r.haul, r.line, r.grow, 1);
   const setup = r.state === 'setup' && r.step < 4;
@@ -707,7 +698,7 @@ function Report({ r, mill, level, hasStops, onDismiss }: { r: MillReport; mill: 
             </div>
           )}
           {!hasStops && <p className="fv-tip is-bad">⚠️ A fatelepnek nincs megállója: építs mellé rakodót vagy vasútállomást.</p>}
-          {!setup && level < SKILL_LEVEL && <p className="fv-dim">{level + 1}. szinttől: {level + 1 === HALL_LEVEL ? 'nagy csarnok (+15%), ' : level + 1 === SKILL_LEVEL ? 'gyakorlott emberek (+15%), ' : ''}nagyobb gépek</p>}
+          {!setup && <Upgrades all={MILL_UPGRADES} has={mill.upgrades} buy={(k) => mill.buyUpgrade(k)} />}
         </>
       )}
     </div>

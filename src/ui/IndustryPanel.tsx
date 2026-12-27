@@ -36,8 +36,6 @@ import {
   INDUSTRY_ICON,
   INDUSTRY_NAME,
   ITEMS,
-  LEVEL_RATE,
-  MAX_INDUSTRY_LEVEL,
   ACCEPTS,
   stopGivesOut,
   stopKind,
@@ -52,7 +50,7 @@ import {
   type Station,
   type StopRole,
 } from '../sim';
-import { formatPower } from '../render/CityLabel';
+import { CityNeeds, formatPower, growthText } from '../render/CityLabel';
 import './industryPanel.css';
 
 const SIDE: Record<Side, string> = { N: 'északi', S: 'déli', W: 'nyugati', E: 'keleti' };
@@ -97,7 +95,7 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
   const plant = type === CellType.PowerPlant ? prod.plant(anchor).report() : null;
   // (A factory: what its line makes.)
   const line = type === CellType.Factory ? prod.floor(anchor).report(0) : null;
-  const perMonth = line ? Math.round(line.goodsOut) : below ? Math.round(below.out) : wood ? Math.round(wood.out) : fixed ? Math.round(fixed.rate * LEVEL_RATE[st.level - 1] * 30) : 0;
+  const perMonth = line ? Math.round(line.goodsOut) : below ? Math.round(below.out) : wood ? Math.round(wood.out) : fixed ? Math.round(fixed.rate * 30) : 0;
 
   const setRole = (s: Station, role: StopRole) => terrain.setStopRole(s.id, { role });
   const setShare = (s: Station, share: number) => terrain.setStopRole(s.id, { share });
@@ -113,16 +111,13 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
             Termel: {ITEMS[makes].icon} {ITEMS[makes].label}
             {fixed?.turns && <> (ebből: {ITEMS[fixed.turns.from].icon} {ITEMS[fixed.turns.from].label})</>}
           </span>
-          <span className="ind__dim">{perMonth} / hó</span>
+          <span className="ind__dim" title="Ennyit tud most, ha mind elviszed">{perMonth} / hó</span>
         </div>
       )}
       {makes && (
-        <div className="ind__row" title="Az utolsó néhány (kb. 4) hónap átlagában: nő, ha a termelés ≥ 70%-át elviszed; visszaesik, ha < 30%-át (szintváltás után 3 hónapig nem változik)">
-          <span>
-            Szint: <span className="ind__dots">{'●'.repeat(st.level)}</span>
-            <span className="ind__dots ind__dots--off">{'●'.repeat(MAX_INDUSTRY_LEVEL - st.level)}</span>
-          </span>
-          <span className="ind__dim">{st.served !== null ? `elviszel ${Math.round(st.served * 100)}%` : 'még nincs adat'}</span>
+        <div className="ind__row" title="Az utolsó hónapok átlaga. Ami nem fér a megállóba, azt meg sem termeli.">
+          <span>🚚 Elszállítva</span>
+          <span className="ind__dim">{st.takenAvg !== undefined && st.served !== null ? `${Math.round(st.takenAvg)} / hó (${Math.round(st.served * 100)}%)` : 'még nincs adat'}</span>
         </div>
       )}
       {fixed?.burns && (
@@ -131,13 +126,10 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
           <span className="ind__dim">{formatPower(prod.plantPower(anchor))}</span>
         </div>
       )}
-      {plant && (
-        <div className="ind__row" title="Azzal nő, hogy sok áramot ad a városnak; nem esik vissza">
-          <span>
-            Szint: <span className="ind__dots">{'●'.repeat(st.level)}</span>
-            <span className="ind__dots ind__dots--off">{'●'.repeat(MAX_INDUSTRY_LEVEL - st.level)}</span>
-          </span>
-          <span className="ind__dim">{plant.need > 0 && plant.step >= PLANT_STEPS ? `a város kér: ${formatPower(plant.need)}` : ''}</span>
+      {plant && plant.need > 0 && plant.step >= PLANT_STEPS && (
+        <div className="ind__row">
+          <span>🏙️ A város kér</span>
+          <span className="ind__dim">{formatPower(plant.need)}</span>
         </div>
       )}
       {takes.length > 0 && (
@@ -162,8 +154,10 @@ export function IndustryPanel({ anchor }: { anchor: readonly [number, number] })
             {below.state === 'setup'
               ? 'még üres: enélkül nem ad szenet — pár perc alatt kiépítheted'
               : below.months !== null
-                ? `a fejtett telepek még kb. ${Math.max(1, Math.round(below.months))} hónapig tartanak`
-                : 'most nem jön fel szén: nézz le, mi hiányzik'}
+                ? `a fejtett telepek a mostani elszállítással kb. ${Math.max(1, Math.round(below.months))} hónapig tartanak`
+                : below.digging >= 1
+                  ? 'még nem viszik el a szenét: addig a földben marad'
+                  : 'most nem jön fel szén: nézz le, mi hiányzik'}
           </span>
         </button>
       )}
@@ -254,6 +248,10 @@ function CityPanel({ anchor }: { anchor: readonly [number, number] }) {
       <div className="ind__row">
         <span>👥 {city.population.toLocaleString('hu-HU')} lakos</span>
         <span className="ind__dim">{r ? `${r.homes} ház, ${r.places} úti cél` : opens}</span>
+      </div>
+      <div className="ind__city">
+        <CityNeeds city={city} />
+        <div className={`citycard__growth citycard__growth--${city.growth}`}>{growthText(city)}</div>
       </div>
       <button type="button" className="ind__enter" disabled={!r} onClick={() => interiors.open(anchor)}>
         <b>{r ? '🏙️ Belépés a városba' : '🔒 A város belseje'}</b>

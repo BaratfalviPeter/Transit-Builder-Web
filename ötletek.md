@@ -12,6 +12,13 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
 | a gyár, a bánya, a fatelep, az erőmű és a finomító belseje | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
 
+## MVP (2026-12-27, a felhasználóval megbeszélve)
+
+- A **város belseje az MVP része** („úgy a kerek”). Utána csiszolás és külső tesztelők, csak azután új tartalom.
+- **Az első 20–30 perc kritikus:** egy új játékosnak se legyen túl nehéz és túl sok egyszerre.
+- **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
+- Javaslat, még nem döntött: mentés letöltése fájlba.
+
 ## Makro és mikro nézet
 
 A játék két szinten működik:

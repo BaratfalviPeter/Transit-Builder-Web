@@ -770,7 +770,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#125): bánya belseje + forgalmi vonalak + kötelező gyár.
 - Mergelve (#126): FATELEP BELSEJE (tetszett neki).
 - Mergelve (#127): a kereszteződésben nem áll meg a sor + ERŐMŰ BELSEJE (tetszett neki, egy-két simítást később mond).
-- PR #128: a finomító és a város látványterve + FINOMÍTÓ BELSEJE (a felhasználó teszteli).
+- Mergelve (#128): a finomító és a város látványterve + FINOMÍTÓ BELSEJE (jó neki, később finomítani kell).
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -794,9 +794,10 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része, ez jön; utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
   játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a
-  GYÁR: KÉSZ (tetszett neki), majd a BÁNYA: KÉSZ egyben (tetszett neki, egy-két simítást később mond) → FATELEP: KÉSZ (tetszett neki) → ERŐMŰ: KÉSZ (tetszett neki) → FINOMÍTÓ: KÉSZ (a felhasználó teszteli) → utána a VÁROS (az olajfúró, olajdepó, raktár nem kap; a látványterve kész: Mini Motorways-szerű legyen, és csak később nyíljon meg, a mikor még nincs eldöntve: `ötletek.md` + `docs/tervek/`) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
+  GYÁR: KÉSZ (tetszett neki), majd a BÁNYA: KÉSZ egyben (tetszett neki, egy-két simítást később mond) → FATELEP: KÉSZ (tetszett neki) → ERŐMŰ: KÉSZ (tetszett neki) → FINOMÍTÓ: KÉSZ (jó neki) → utána a VÁROS (az olajfúró, olajdepó, raktár nem kap; a látványterve kész: Mini Motorways-szerű legyen, és csak később nyíljon meg, a mikor még nincs eldöntve: `ötletek.md` + `docs/tervek/`) → 5) csak ezután új árulánc (élelmiszer), fejlesztések, látványosabb csomópont, bővülő épületek. A `transport.ts` (~3300 sor) szétbontása fokozatosan, a tesztek mellett.
 - ÚJ ÚTRENDSZER, részenként (a felhasználó mindegyiket kipróbálja): 1) íves / átlós utak: KÉSZ; 2) csomópontok (ferde becsatlakozás, Y, nagy
   körforgalom): KÉSZ; 3) autópálya ívekkel, hosszú felhajtóval, csomóponttal: KÉSZ. Utána a régi részek átnézve: vonatok, raktár, olajlánc, város, mentés, pénzügyek, felület.
 - 1) HANGOK: KÉSZ (első változat; a felhasználó füle dönt, finomítás utána). 2) KAMIONRAKODÓ (mint a raktár: egyik végén be, tolatás a kapuhoz, másikon ki): KÉSZ (a felhasználó teszteli).

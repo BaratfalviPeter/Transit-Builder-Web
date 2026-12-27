@@ -127,6 +127,8 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## Munkások a városból (ötlet, a felhasználó kérte, 2026-12)
 
+**Még nincs eldöntve, legyen-e** (a felhasználó, 2026-12-27: „nem tudom, legyen-e olyan”). Összefügg a megyék tervével: [`docs/tervek/megyek.md`](docs/tervek/megyek.md), 12. pont.
+
 - Az üzemekbe (először a bányába) **a városból kell embert szállítani**: busz, később vonat. A lakosság adja a munkaerőt, így a város
   növekedése és az ipar egymásra épül.
 - Fejlesztésekkel később **automatizálható**: gépek a bányászok helyett, automata járatok.

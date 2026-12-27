@@ -97,7 +97,7 @@ A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az 
 - **Meddig tart:** a játékos indítja újra („Kezdődjön az élet!”), de legkésőbb 60 nap után magától. (📏 1 nap = 1 másodperc alapsebességen. Szünet alatt is lehet építeni, úgyhogy ez nem sürget.)
 - Visszaállás fokozatosan, kb. 10 nap alatt, hogy ne egyszerre induljon minden autó.
 - ✅ **A városban minden teljesen megáll, mintha megfagyott volna az élet:** nincs fogyasztás, nincs forgalom, nincs igény.
-- ❓ Kint, a nagy térképen is megálljon minden (kamionok, termelés, költségek), vagy csak a város? 💡 Ha csak a város áll meg, az áru közben gyűlhet, de a fenntartás is megy.
+- **Csak a város áll meg**, kint a kamionok, a termelés és a költségek mennek tovább (a felhasználó most erre hajlik, de még nem végleges ❓). 💡 Az áru közben a megállókban és a raktárakban gyűlik; ami nem fér be, a járművön marad.
 - **Látvány:** zászlófüzérek, lampionok, emberek a téren, este tűzijáték, saját kis zene.
 - **Csalás ellen:** ünnep csak fejlesztéskor van, külön nem kérhető.
 
@@ -289,7 +289,7 @@ A 2. és 3. lépés között érdemes megállni és dönteni.
 2. ✅ Pénzbe kerül a fejlesztés: igen, mindenképpen.
 3. ✅ Beszállítás: konkrét igény lépcsőnként, stabilan (pl. 60 áru / hó).
 4. ✅ Odaérés: fix 80%; később a nehézség állíthatja.
-5. ✅ Ünnep: a városban minden megáll, mintha megfagyott volna az élet. ❓ Kint is?
+5. ✅ Ünnep: a városban minden megáll, mintha megfagyott volna az élet. Kint megy tovább az élet (még nem végleges ❓).
 
 **A 3. lépés előtt:**
 
@@ -301,6 +301,7 @@ A 2. és 3. lépés között érdemes megállni és dönteni.
 
 ## 12. Kapcsolódó ötletek
 
+- ❓ **Munkások szállítása** (`ötletek.md`, „Munkások a városból”): kelljen-e embert vinni a gyárakba, bányákba. A felhasználó még nem tudja, legyen-e. Ha lesz, két dolgot itt is el kell dönteni: az ünnep alatt dolgoznak-e (ha a város megáll, nem jön munkás), és a havi lapon a munkások száma is szerepeljen.
 - **Fuvar határidővel** (`ötletek.md`): a „80% odaér” helyett később „80% **időben** odaér” lehet a feltétel.
 - **Városi nagyberuházások** (`ötletek.md`): kórház, park, stadion, egyetem. Egy-egy magas lépcső feltétele is lehet.
 - **Sokszínű ipar** (`ötletek.md`): a rakománycsoportok és láncok a megyék áruihoz is jók.

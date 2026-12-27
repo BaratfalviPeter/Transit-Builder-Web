@@ -325,7 +325,9 @@ function Inside({ town }: { town: TownSim }) {
   }
   // Over a home or a place, with nothing being built: who goes where, and which way.
   const ways = hover >= 0 && (tool === null || (tool === 'road' && !pen.on)) ? town.waysOver(hover) : null;
-  if (ways) mark = { tone: 'way', color: KINDS[ways.kind].color, cells: ways.ways.length ? [...new Set(ways.ways.flat())] : [hover] };
+  if (ways) mark = null;
+  const waysKey = ways ? JSON.stringify({ color: KINDS[ways.kind].color, ways: ways.ways, at: hover }) : 'null';
+  useEffect(() => stage.ways.show(JSON.parse(waysKey) as Parameters<typeof stage.ways.show>[0]), [stage, waysKey]);
   const draft = (stopPen ?? linePen)?.draft() ?? null, draftKey = JSON.stringify(draft);
   useEffect(() => stage.transit.setDraft(JSON.parse(draftKey) as Draft | null), [stage, draftKey]);
   useEffect(() => {

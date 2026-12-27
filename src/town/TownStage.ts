@@ -14,12 +14,11 @@ import type { Fly } from '../sim/townTraffic';
 import { GRASS, OX, OZ, WATER_Y, flyLine, flySheet, landSheet, roadSheet, wx, wz } from './ground';
 import * as M from './models';
 import { TransitStage } from './TransitStage';
+import { Ways } from './ways';
 
 /** What the mouse is about to do. */
 export interface Mark {
-  /** way: who goes where, in `color`. */
-  tone: 'ok' | 'bad' | 'way';
-  color?: string;
+  tone: 'ok' | 'bad';
   cells: number[];
   /** A fast road about to be built. */
   fly?: { a: number; b: number };
@@ -30,8 +29,7 @@ const SHEET = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.
 const FLAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
 const WATER = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05 });
 const tone = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
-const MARK = { ok: tone('#3aa98a', 0.42), bad: tone('#e2543d', 0.45), way: tone('#3aa98a', 0.6) };
-const MARKS = 600;
+const MARK = { ok: tone('#3aa98a', 0.42), bad: tone('#e2543d', 0.45) };
 const GHOST = new THREE.MeshBasicMaterial({ color: '#ffd58d', transparent: true, opacity: 0.65, side: THREE.DoubleSide });
 const LAMP = { go: '#4fd07f', stop: '#f2543f', off: '#6b6f73' };
 const TREES = 260, FOOT = 0.024;
@@ -71,6 +69,8 @@ export class TownStage {
   /** When a home was first seen / last grew here (for popping up), and which way it faces. */
   private readonly seen = new Map<number, { level: number; at: number; a: number }>();
   private readonly green: Array<{ c: number; x: number; z: number; s: number; look: number }> = [];
+  /** Who goes where, over a home or a place. */
+  readonly ways: Ways;
   readonly transit: TransitStage;
   private laid = -1;
   private stood = '';
@@ -117,13 +117,13 @@ export class TownStage {
     root.add(this.lamps);
 
     const tiles = (t: Mark['tone']) => {
-      const m = new THREE.InstancedMesh(M.TILE_GEO, MARK[t], MARKS);
+      const m = new THREE.InstancedMesh(M.TILE_GEO, MARK[t], 40);
       m.frustumCulled = false;
       m.count = 0;
       root.add(m);
       return m;
     };
-    this.marks = { ok: tiles('ok'), bad: tiles('bad'), way: tiles('way') };
+    this.marks = { ok: tiles('ok'), bad: tiles('bad') };
     const line: number[] = [], y = 0.01;
     for (let x = 0; x <= TW; x++) line.push(OX - 0.5 + x, y, OZ - 0.5, OX - 0.5 + x, y, OZ - 0.5 + TH);
     for (let z = 0; z <= TH; z++) line.push(OX - 0.5, y, OZ - 0.5 + z, OX - 0.5 + TW, y, OZ - 0.5 + z);
@@ -131,6 +131,7 @@ export class TownStage {
     this.grid.visible = false;
     root.add(this.grid);
 
+    this.ways = new Ways(town, root);
     this.transit = new TransitStage(town, root);
     model(M.hall(), root).position.set(HALL[0] + OX, 0, HALL[1] + OZ);
     this.plant();
@@ -165,11 +166,10 @@ export class TownStage {
 
   setMark(mark: Mark | null): void {
     const m4 = new THREE.Matrix4();
-    if (mark?.color) MARK.way.color.set(mark.color);
-    for (const t of ['ok', 'bad', 'way'] as const) {
+    for (const t of ['ok', 'bad'] as const) {
       const cells = mark?.tone === t ? mark.cells : [], m = this.marks[t];
-      cells.slice(0, MARKS).forEach((c, i) => m.setMatrixAt(i, m4.makeTranslation(wx(c), 0.045, wz(c))));
-      m.count = Math.min(MARKS, cells.length);
+      cells.slice(0, 40).forEach((c, i) => m.setMatrixAt(i, m4.makeTranslation(wx(c), 0.045, wz(c))));
+      m.count = Math.min(40, cells.length);
       m.instanceMatrix.needsUpdate = true;
     }
     this.ghost.visible = !!mark?.fly;
@@ -284,6 +284,7 @@ export class TownStage {
     if (first) for (const s of this.places.values()) s.at = -9;
     this.putCars();
     this.putLamps();
+    this.ways.frame(step);
     this.transit.frame(step, clamp((performance.now() - t.steppedAt) / t.stepGap), (kind) => ROOF[kind]);
   }
 
@@ -349,10 +350,11 @@ export class TownStage {
   }
 
   dispose(): void {
+    this.ways.dispose();
     this.transit.dispose();
     for (const g of [...this.geometry, this.roads.geometry, this.flies.geometry, this.ghost.geometry, this.grid.geometry]) g.dispose();
     for (const s of [...this.homes.flat(), ...this.roofs, ...this.trees, this.bushes, this.paint, this.rest, this.vans, this.islands, this.posts, this.rails, this.pillars]) s.dispose();
-    for (const m of [this.lamps, this.marks.ok, this.marks.bad, this.marks.way]) m.dispose();
+    for (const m of [this.lamps, this.marks.ok, this.marks.bad]) m.dispose();
   }
 }
 

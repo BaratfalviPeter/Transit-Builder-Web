@@ -26,6 +26,12 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - Javaslat, még nem döntött: mentés letöltése fájlba.
 
+## Fuvar határidővel (a felhasználó ötlete, egyeztetés alatt)
+
+- Ha egy helyre menne valaki, a legközelebbi ház szabad autója indul (ez már így van). ÚJ: a játék tudja, mennyi idő alatt kéne odaérnie üres úton, erre jön egy kis ráhagyás; aki ezen túl ér oda, késik.
+- Mérve (6600 lakos): jó úthálózaton az utak 3%-a tart 2× annyi ideig, mint üres úton, rosszon 27–43%: tehát jól megmutatja, hol rossz a város.
+- Vele járna egy kis nyomás: pontos út = teljes jegyár / jókedv, sok késés = a hely forrósodik és bezár.
+
 ## Városi nagyberuházások (az MVP után; a felhasználó kérte, hogy írjuk fel)
 
 Hogy a nagy hálózat pénzének legyen célja: kórház, park, stadion, egyetem.

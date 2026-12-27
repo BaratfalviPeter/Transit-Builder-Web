@@ -232,6 +232,7 @@ A megye kártyáján jelvény mutatja: **„✔ Beállt”**, vagy azt, hogy mi 
 | Síkság | farm, malom, élelmiszer | farm, malom | évszakok, vetés, aratás |
 | Havas hegyek | vasérc, acél | kohó, hengermű | meredek terep, hó, alagutak |
 | Tengerpart | hal, konzerv, kikötő | kikötő, konzervgyár | hajók, árapály |
+| **Kutatós megye** (a felhasználó ötlete, még nem biztos) | tudás, találmányok | egyetem, labor | **embereket kell szállítani**, nem árut: kutatókat, diákokat |
 | Sivatag | homok, üveg, réz | üveghuta | kevés víz, napenergia |
 
 A síkság jó második megye: a tanyákat és szántóföldeket már a tájfelújításkor is ide tettük félre, és az élelmiszert minden város kérheti.
@@ -242,6 +243,13 @@ A síkság jó második megye: a tanyákat és szántóföldeket már a tájfel�
 - a terep maga is feladat,
 - ad valamit a többinek, és kér is valamit,
 - a legelejétől a beállásig kb. ugyanolyan élmény, mint az első megye fejezetei.
+
+**Kutatós megye bővebben** (❓ ötlet, a felhasználó: „akár egy másik megye, ahol ez fontos lehet, pl. egy kutatós megye”):
+
+- Itt lenne fontos a munkások szállítása, a többi megyében nem kell vele foglalkozni.
+- 💡 A laborokba a városból (később más megyék városaiból is) kell embert vinni: busz, vonat. Minél több ember ér oda időben, annál gyorsabb a kutatás.
+- 💡 Amit ad, az nem áru, hanem **fejlesztés az összes megyének**: hosszabb vonat, gyorsabb kamion, jobb gépek. Így lenne helye a régóta tervezett kutatásnak (`ötletek.md`, „Fejlesztések”).
+- 💡 Más megyék áruját kéri (áram, üveg, acél a műszerekhez), ezért inkább későbbi megye.
 
 ❓ „Az elején minden megye megél magában”: mi az, ami mindenhol van (fa, szén, áram?), és mi az, ami csak egy helyen? 💡 Az alapellátás 5500 lakosig helyben megoldható, fölötte kell a külső áru.
 
@@ -301,7 +309,7 @@ A 2. és 3. lépés között érdemes megállni és dönteni.
 
 ## 12. Kapcsolódó ötletek
 
-- ❓ **Munkások szállítása** (`ötletek.md`, „Munkások a városból”): kelljen-e embert vinni a gyárakba, bányákba. A felhasználó még nem tudja, legyen-e. Ha lesz, két dolgot itt is el kell dönteni: az ünnep alatt dolgoznak-e (ha a város megáll, nem jön munkás), és a havi lapon a munkások száma is szerepeljen.
+- ❓ **Munkások szállítása** (`ötletek.md`, „Munkások a városból”): kelljen-e embert vinni a gyárakba, bányákba. A felhasználó még nem tudja, legyen-e; ha igen, inkább egy külön megyében, ahol ez a lényeg (9. pont, kutatós megye), és nem mindenhol. Ha lesz, két dolgot itt is el kell dönteni: az ünnep alatt dolgoznak-e (ha a város megáll, nem jön munkás), és a havi lapon a munkások száma is szerepeljen.
 - **Fuvar határidővel** (`ötletek.md`): a „80% odaér” helyett később „80% **időben** odaér” lehet a feltétel.
 - **Városi nagyberuházások** (`ötletek.md`): kórház, park, stadion, egyetem. Egy-egy magas lépcső feltétele is lehet.
 - **Sokszínű ipar** (`ötletek.md`): a rakománycsoportok és láncok a megyék áruihoz is jók.

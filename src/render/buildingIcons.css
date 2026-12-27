@@ -76,3 +76,26 @@
 .bicon__alert.is-bad {
   background: #e5484d;
 }
+
+/* The first chapters (sim/guide.ts): not open yet / the place of the task. */
+.bicon.is-locked {
+  opacity: 0.62;
+  filter: saturate(0.4);
+  animation: none;
+}
+.bicon.is-target {
+  border-color: #ffd25e;
+  box-shadow:
+    0 0 0 6px rgba(255, 210, 94, 0.35),
+    0 0 40px rgba(255, 210, 94, 0.7);
+}
+.bicon__here {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  margin-left: -18px;
+  border: 18px solid transparent;
+  border-top: 26px solid #ffd25e;
+  border-bottom: 0;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+}

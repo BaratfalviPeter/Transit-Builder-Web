@@ -37,6 +37,8 @@ export * from './useTransport';
 export * from './useFinance';
 export * from './alerts';
 export * from './contracts';
+export * from './guide';
+export * from './useGuide';
 export * from './useContracts';
 export * from './useSave';
 export * from './structures';

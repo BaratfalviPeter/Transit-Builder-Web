@@ -25,6 +25,10 @@ import {
   BANKRUPT_MONTHS,
   GOAL_POPULATION,
   HALF_POPULATION,
+  CHAPTERS,
+  alertCenter,
+  guide,
+  useGuide,
   TOOLS,
   useCitySnapshot,
   useGame,
@@ -45,7 +49,8 @@ import { LinesPanel } from './LinesPanel';
 import { AlertsPanel, ContractChip, ContractsPanel, Toasts } from './EventsPanel';
 import { FinancePanel } from './FinancePanel';
 import { Feedback, GamePanel } from './GamePanel';
-import { Checklist, Intro, resetTutorial, useTutorial } from './Tutorial';
+import { GuideCard, Welcome } from './Guide';
+import { Intro } from './Tutorial';
 import { IndustryPanel } from './IndustryPanel';
 import { setSound, useSoundSettings } from '../audio/soundSettings';
 import { StatsWindow } from './StatsWindow';
@@ -99,7 +104,11 @@ export function GameUI() {
   const transport = useTransport();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [help, setHelp] = useState(false);
-  const tut = useTutorial();
+  const [intro, setIntro] = useState(false);
+  // The first chapters: what isn't open yet isn't shown.
+  const g = useGuide();
+  const task = CHAPTERS[g.chapter]?.tasks[g.now];
+  const has = (p: Panel) => p !== 'contracts' || guide.over;
   const picked = useSelection();
   const [stats, setStats] = useState(false);
   const { alerts } = useAlerts();
@@ -131,10 +140,20 @@ export function GameUI() {
     if (panel === 'lines') game.setActiveTool('select');
   }, [panel, transport, game]);
 
-  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  // A new game starts with empty hands (the tool held may not be open yet) and no panel.
+  useEffect(() => {
+    if (g.begun) return;
+    setPanel(null);
+    game.setActiveTool('select');
+  }, [g.begun, game]);
+  const toggle = (p: Panel) => has(p) && setPanel((cur) => (cur === p ? null : p));
   /** Before the camera is sent somewhere: not from the network view. */
   const showMap = () => setPanel((cur) => (cur === 'lines' ? null : cur));
   const pickTool = (id: ToolId) => {
+    if (!guide.allows(id)) {
+      alertCenter.toast({ icon: '🔒', text: `${TOOLS[id].label}: egy későbbi fejezetben nyílik meg`, tone: 'warn' });
+      return;
+    }
     // Building from the network view makes no sense: back to the map.
     setPanel((cur) => (cur === 'lines' && id !== 'select' ? null : cur));
     game.setActiveTool(id);
@@ -201,10 +220,11 @@ export function GameUI() {
       {snap.bankrupt && <Bankrupt />}
       {stats && <StatsWindow onClose={() => setStats(false)} />}
       {goalWin && <GoalReached half={goalWin === 'half'} onClose={() => setGoalWin(null)} />}
-      {!goalWin && !tut.introOpen && !snap.bankrupt && <TownOpened />}
-      {!goalWin && !tut.introOpen && !snap.bankrupt && <RideNews />}
-      {tut.introOpen && !snap.bankrupt && <Intro onClose={tut.closeIntro} />}
-      {tut.listOn && !tut.introOpen && <Checklist done={tut.done} onDone={tut.markDone} onClose={tut.closeList} />}
+      {!goalWin && !intro && !snap.bankrupt && <TownOpened />}
+      {!goalWin && !intro && !snap.bankrupt && <RideNews />}
+      {intro && <Intro onClose={() => setIntro(false)} />}
+      {!g.begun && <Welcome />}
+      <GuideCard onShow={() => setPanel(null)} onLines={() => setPanel('lines')} />
       <Toasts onShow={showMap} />
       <div className="ui-top" ref={topRef}>
       {/* Top-left: money, date, speed, goal, contract */}
@@ -248,11 +268,11 @@ export function GameUI() {
 
       {/* Top-right: panel buttons + help */}
       <div className="ui-menu">
-        {MAIN_PANELS.map((k) => (
+        {MAIN_PANELS.filter((k) => has(k.panel)).map((k) => (
           <button
             key={k.panel}
             type="button"
-            className={'ui-menu__btn' + (panel === k.panel ? ' is-active' : '')}
+            className={'ui-menu__btn' + (panel === k.panel ? ' is-active' : task?.lines && k.panel === 'lines' ? ' is-next' : '')}
             onClick={() => toggle(k.panel)}
             title={k.label ? `${k.title} (${k.label})` : k.title}
             aria-label={k.title}
@@ -312,7 +332,7 @@ export function GameUI() {
 
       {/* Bottom: hint + tool dock */}
       <div className="ui-bottom" ref={bottomRef}>
-        <Dock active={snap.activeTool} money={snap.money} quiet={panel === 'lines'} onPick={pickTool} />
+        <Dock next={(!panel && task?.tool) || null} active={snap.activeTool} money={snap.money} quiet={panel === 'lines'} onPick={pickTool} />
       </div>
 
       {/* Help: keyboard shortcuts */}
@@ -330,25 +350,16 @@ export function GameUI() {
                 type="button"
                 onClick={() => {
                   setHelp(false);
-                  tut.openIntro();
+                  setIntro(true);
                 }}
               >
-                📖 Bemutató (hogyan működik a játék)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setHelp(false);
-                  tut.openList();
-                }}
-              >
-                ✅ Feladatlista
+                📖 Hogyan működik a játék?
               </button>
             </div>
             <div className="ui-help__cols">
               <div>
                 <h4>Eszközök</h4>
-                {KEYS.map((k) => (
+                {KEYS.filter((k) => guide.allows(k.tool)).map((k) => (
                   <div key={k.code} className="ui-help__row">
                     <kbd>{k.label}</kbd>
                     <span>
@@ -437,10 +448,7 @@ function Bankrupt() {
         </p>
         <button
           type="button"
-          onClick={() => {
-            save.newGame();
-            resetTutorial();
-          }}
+          onClick={() => save.newGame()}
         >
           Új játék
         </button>

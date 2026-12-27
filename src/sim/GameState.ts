@@ -29,6 +29,8 @@ export interface MonthBooks {
   contracts?: number;
   /** Of the income: what the city paid for its electricity (production.ts POWER_PRICE). */
   power?: number;
+  /** Of the income: rewards of the first chapters (guide.ts). */
+  rewards?: number;
 }
 
 const emptyBooks = (): MonthBooks => ({
@@ -211,12 +213,22 @@ export class GameState {
     this.publish();
   }
 
+  /** A chapter's reward (guide.ts). */
+  reward(amount: number): void {
+    if (amount <= 0) return;
+    this.money += amount;
+    this.totalIncome += amount;
+    this.month.cat.income += amount;
+    this.month.rewards = (this.month.rewards ?? 0) + amount;
+    this.publish();
+  }
+
   /**
    * Month over: the city pays for its power; charge the running costs (these may take the balance below
    * zero — then nothing can be bought until it's back), the loan interest,
    * and start new books.
    */
-  closeMonth(costs: { upkeep: number; running: number; wages?: number; power?: number; lineCost: Record<number, number> }): void {
+  closeMonth(costs: { upkeep: number; running: number; wages?: number; power?: number; lineCost: Record<number, number>; learning?: boolean }): void {
     const power = Math.round(costs.power ?? 0);
     if (power > 0) {
       this.money += power;
@@ -236,7 +248,8 @@ export class GameState {
     charge(interest, 'interest');
     for (const [id, c] of Object.entries(costs.lineCost)) this.month.lineCost[Number(id)] = (this.month.lineCost[Number(id)] ?? 0) + c;
     // Below zero at the month's end: one step closer to bankruptcy (it stops the clock).
-    this.negMonths = this.money < 0 ? this.negMonths + 1 : 0;
+    // (Not for who is still learning: guide.ts.)
+    this.negMonths = this.money < 0 && !costs.learning ? this.negMonths + 1 : 0;
     if (this.isBankrupt()) this.speed = 0;
     this.lastMonth = this.month;
     this.month = emptyBooks();
@@ -285,7 +298,7 @@ export class GameState {
     this.totalSpent = s?.totalSpent ?? 0;
     this.dateMs = s?.dateMs ?? START_DATE_MS;
     this.dayAccumulator = 0;
-    this.month = s ? { cat: { ...emptyBooks().cat, ...s.month.cat }, lineIncome: { ...s.month.lineIncome }, lineCost: { ...s.month.lineCost }, contracts: s.month.contracts, power: s.month.power } : emptyBooks();
+    this.month = s ? { cat: { ...emptyBooks().cat, ...s.month.cat }, lineIncome: { ...s.month.lineIncome }, lineCost: { ...s.month.lineCost }, contracts: s.month.contracts, power: s.month.power, rewards: s.month.rewards } : emptyBooks();
     this.lastMonth = s?.lastMonth ? { ...s.lastMonth, cat: { ...emptyBooks().cat, ...s.lastMonth.cat } } : null;
     this.loan = s?.loan ?? 0;
     this.negMonths = s?.negMonths ?? 0;
@@ -366,7 +379,7 @@ export class GameState {
       dateMs: this.dateMs,
       speed: this.speed,
       // Copies: the books keep changing in place.
-      month: { cat: { ...this.month.cat }, lineIncome: { ...this.month.lineIncome }, lineCost: { ...this.month.lineCost }, contracts: this.month.contracts, power: this.month.power },
+      month: { cat: { ...this.month.cat }, lineIncome: { ...this.month.lineIncome }, lineCost: { ...this.month.lineCost }, contracts: this.month.contracts, power: this.month.power, rewards: this.month.rewards },
       lastMonth: this.lastMonth,
       loan: this.loan,
       negMonths: this.negMonths,

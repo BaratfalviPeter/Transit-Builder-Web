@@ -13,6 +13,7 @@ import type { ContractSave } from './contracts';
 import type { HwDir } from './highway';
 import type { CitySave } from './CityDevelopment';
 import type { GameSave } from './GameState';
+import type { GuideSave } from './guide';
 import type { ProductionSave } from './production';
 import type { TerrainMap } from './terrain';
 import type { ControlKind } from './traffic';
@@ -44,6 +45,8 @@ export interface SaveData {
   production: ProductionSave;
   /** (Not in saves from before the contracts.) */
   contracts?: ContractSave;
+  /** The first chapters (not in saves from before them: everything is open). */
+  guide?: GuideSave;
 }
 
 export interface SaveParts {
@@ -54,6 +57,7 @@ export interface SaveParts {
   production: ProductionSave;
   /** (Not in saves from before the contracts.) */
   contracts?: ContractSave;
+  guide?: GuideSave;
 }
 
 export function toSave(p: SaveParts): SaveData {
@@ -76,6 +80,7 @@ export function toSave(p: SaveParts): SaveData {
     city: p.city,
     production: p.production,
     ...(p.contracts ? { contracts: p.contracts } : {}),
+    ...(p.guide ? { guide: p.guide } : {}),
   };
 }
 

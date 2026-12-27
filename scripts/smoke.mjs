@@ -182,6 +182,14 @@ async function factory(page) {
   await back(view, 'a gyár belseje');
 }
 
+/** A new game: the welcome, the first task, and what waits for later. */
+async function chapters(page) {
+  await page.getByText('Kezdjük!').click({ timeout: 30_000 });
+  check(await page.locator('.gd-card', { hasText: 'Építs rakodót a fatelep mellé' }).waitFor({ timeout: 30_000 }).then(() => true, () => false), 'az első feladat kártyája');
+  check((await page.locator('.ui-dock .ui-group').count()) === 4, 'az eszköztárban csak az első fejezet eszközei vannak');
+  check((await page.locator('.bicon.is-locked').count()) > 0, 'a későbbi iparágakon lakat van');
+}
+
 async function play(name, stored) {
   console.log(name);
   const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
@@ -193,7 +201,7 @@ async function play(name, stored) {
   if (stored) await page.addInitScript((s) => localStorage.setItem('transit-builder:save', s), stored);
   await page.goto(url);
   await page.locator('canvas').first().waitFor({ timeout: 60_000 });
-  await page.getByText('Kihagyás').first().click({ timeout: 30_000 });
+  if (!stored) await chapters(page);
   await page.waitForTimeout(1500);
   if (stored) await town(page);
   const clock = () => page.evaluate(() => document.querySelector('.ui')?.textContent?.match(/19\d\d\. \d\d\. \d\d\./)?.[0]);
@@ -201,7 +209,8 @@ async function play(name, stored) {
   const before = await clock();
   await page.waitForFunction((d) => !document.querySelector('.ui')?.textContent?.includes(d), before, { timeout: 60_000 }).catch(() => {});
   check(before && (await clock()) !== before, `telik az idő (${before} → ${await clock()})`);
-  for (const [key, title] of [['j', 'Járatok'], ['p', 'Pénzügyek'], ['i', 'Szerződések'], ['m', 'Játék']]) {
+  // (No contracts during the first chapters.)
+  for (const [key, title] of [['j', 'Járatok'], ['p', 'Pénzügyek'], ...(stored ? [['i', 'Szerződések']] : []), ['m', 'Játék']]) {
     await page.keyboard.press(key);
     const panel = page.locator('.ui-panel');
     check(await panel.first().waitFor({ timeout: 20_000 }).then(() => true, () => false), `panel: ${title}`);

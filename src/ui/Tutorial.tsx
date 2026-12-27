@@ -1,96 +1,13 @@
 /**
- * Tutorial — the first-run help for (beta) players:
- *
- *   - `Intro`: a bigger window, page by page, explaining how the game works
- *     (industries → stops → lines → the city; money; power; the goal). It
- *     pauses the game while open. Shown once on the first visit; "Kihagyás"
- *     skips it.
- *   - `Checklist`: a small list at the screen's edge with the first tasks,
- *     ticking itself off from the game state. It can be closed.
- *
- * Both can be brought back from the help (H). What was seen / done is kept
- * per browser (localStorage, read / written defensively).
+ * Tutorial — `Intro`: how the game works, page by page (industries → stops →
+ * lines → the city; money; power; the goal). From the help (H); it pauses the
+ * game while open. The first steps of a new game: Guide.tsx.
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import {
-  CellType,
-  GOAL_POPULATION, HALF_POPULATION, LINE_STEPS,
-  useCitySnapshot,
-  useGame,
-  useGameSnapshot,
-  useInteriorStore,
-  useProductionVersion,
-  useRoadCount,
-  useTerrainMap,
-  useTransportSnapshot,
-  type GameSpeed,
-} from '../sim';
+import { useState } from 'react';
+import { GOAL_POPULATION, HALF_POPULATION } from '../sim';
+import { usePause } from './Guide';
 import './tutorial.css';
-
-const KEY = 'transit-builder:tutorial';
-
-interface TutorialState {
-  /** The intro was seen (finished or skipped). */
-  introSeen: boolean;
-  /** The checklist is shown. */
-  listOn: boolean;
-  /** Tasks ticked off once (some can't be read back later, e.g. the first income). */
-  done: string[];
-}
-
-function load(): TutorialState {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<TutorialState> | null;
-    if (s) return { introSeen: !!s.introSeen, listOn: s.listOn !== false, done: Array.isArray(s.done) ? s.done : [] };
-  } catch {
-    /* blocked / broken storage: start fresh */
-  }
-  return { introSeen: false, listOn: true, done: [] };
-}
-
-function store(s: TutorialState): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(s));
-  } catch {
-    /* blocked storage: it just won't be remembered */
-  }
-}
-
-// One shared state (GameUI's intro / checklist, the help's buttons, a new game).
-let current: TutorialState = load();
-const listeners = new Set<() => void>();
-function update(patch: Partial<TutorialState>): void {
-  current = { ...current, ...patch };
-  store(current);
-  for (const l of listeners) l();
-}
-
-/** A new game: the intro and the checklist start over. */
-export function resetTutorial(): void {
-  update({ introSeen: false, listOn: true, done: [] });
-}
-
-/** The tutorial's state, shared by GameUI (intro, checklist, the help's buttons). */
-export function useTutorial() {
-  const st = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => current,
-  );
-  return {
-    introOpen: !st.introSeen,
-    listOn: st.listOn,
-    done: st.done,
-    closeIntro: (showList: boolean) => update({ introSeen: true, listOn: showList }),
-    openIntro: () => update({ introSeen: false }),
-    openList: () => update({ listOn: true, done: [] }),
-    closeList: () => update({ listOn: false }),
-    markDone: (ids: string[]) => update({ done: [...new Set([...current.done, ...ids])] }),
-  };
-}
 
 // ------------------------------------------------------------------- intro
 
@@ -101,7 +18,7 @@ interface Page {
 
 const PAGES: Page[] = [
   {
-    title: '👋 Üdv a Transit Builderben!',
+    title: '📖 Így működik a játék',
     body: (
       <>
         <p>
@@ -112,7 +29,6 @@ const PAGES: Page[] = [
           🎯 A cél: nőjön a város <b>{GOAL_POPULATION.toLocaleString('hu-HU')} lakosra</b>. Félúton, {HALF_POPULATION.toLocaleString('hu-HU')} lakosnál is
           szólunk; ez egy bétateszt, a cél után is játszhatsz tovább.
         </p>
-        <p>Pár oldalon elmondjuk, hogyan működik. Bármikor kihagyhatod, és később a Súgóból (H) újra előhozhatod.</p>
       </>
     ),
   },
@@ -236,7 +152,7 @@ const PAGES: Page[] = [
           <kbd>J</kbd> Járatok · <kbd>P</kbd> Pénzügyek · <kbd>I</kbd> Szerződések · <kbd>K</kbd> statisztika · <kbd>M</kbd> mentés, új játék, beállítások
         </div>
         <div>
-          <kbd>H</kbd> súgó (innen a bemutató és a feladatlista is újra elérhető)
+          <kbd>H</kbd> súgó (innen ez a leírás is újra elérhető)
         </div>
         <p>
           ⚙️ <b>Beállítások</b> (M): <b>grafika</b> — ha akad a játék, válaszd az „Energiatakarékos” fokozatot; <b>kamera</b> sebessége; a
@@ -251,16 +167,10 @@ const PAGES: Page[] = [
   },
 ];
 
-/** The intro window: pages, back / next / skip. Pauses the game while open. */
-export function Intro({ onClose }: { onClose: (showList: boolean) => void }) {
-  const game = useGame();
+/** The window: pages, back / next. */
+export function Intro({ onClose }: { onClose: () => void }) {
   const [page, setPage] = useState(0);
-  const resume = useRef<GameSpeed>(1);
-  useEffect(() => {
-    resume.current = game.getSpeed() || 1;
-    game.setSpeed(0);
-    return () => game.setSpeed(resume.current);
-  }, [game]);
+  usePause();
   const last = page === PAGES.length - 1;
   const p = PAGES[page];
   return (
@@ -279,8 +189,8 @@ export function Intro({ onClose }: { onClose: (showList: boolean) => void }) {
           ))}
         </div>
         <div className="tut-intro__foot">
-          <button type="button" className="tut-btn tut-btn--ghost" onClick={() => onClose(false)} title="Bemutató és feladatlista nélkül">
-            Kihagyás
+          <button type="button" className="tut-btn tut-btn--ghost" onClick={onClose}>
+            Bezárás
           </button>
           <span className="tut-intro__spacer" />
           {page > 0 && (
@@ -288,117 +198,11 @@ export function Intro({ onClose }: { onClose: (showList: boolean) => void }) {
               ← Vissza
             </button>
           )}
-          <button type="button" className="tut-btn tut-btn--main" onClick={() => (last ? onClose(true) : setPage(page + 1))}>
-            {last ? 'Kezdjük! →' : 'Tovább →'}
+          <button type="button" className="tut-btn tut-btn--main" onClick={() => (last ? onClose() : setPage(page + 1))}>
+            {last ? 'Rendben' : 'Tovább →'}
           </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-// --------------------------------------------------------------- checklist
-
-interface Task {
-  id: string;
-  text: string;
-  hint?: string;
-  /** Sticky: once true it stays ticked (kept in `done`). */
-  sticky?: boolean;
-}
-
-const TASKS: Task[] = [
-  { id: 'stop', text: 'Rakj le egy rakodót egy iparág mellé', hint: '4 Rakodó — pl. a fatelep vagy a bánya oldalára' },
-  { id: 'stop2', text: 'Rakj le egy második megállót oda, ahová viszed', hint: 'pl. a gyár, az erőmű vagy a város széle' },
-  { id: 'road', text: 'Köss össze két megállót úttal', hint: 'E Földút / 1 Főút — a rakodó egyik végén be, a másikon ki: mindkét végéhez kell út' },
-  { id: 'mill', text: 'Indíts be egy fatelepet vagy egy bányát', hint: 'V, kattints rá, Belépés: ott lépésről lépésre segít' },
-  { id: 'line', text: 'Indíts kamionjáratot', hint: 'J Járatok → Új kamionjárat → kattints a megállókra' },
-  { id: 'income', text: 'Az első bevétel', hint: 'a kamion leszállítja a rakományt', sticky: true },
-  { id: 'power', text: 'Áram: szén a bányából az erőműbe', hint: 'előbb nyisd meg a bányát, és rakd össze az erőművet: V, kattints rá, Belépés' },
-  { id: 'factory', text: 'Rakd össze egy gyár gyártósorát', hint: 'V, kattints a gyárra, Belépés a gyárba: ott lépésről lépésre segít' },
-  { id: 'city', text: 'Szállíts árut vagy deszkát a városba', hint: 'megálló a város szélére', sticky: true },
-  { id: 'grow', text: 'A város elérje a 2000 lakost', hint: 'áru, deszka és áram kell neki' },
-  { id: 'half', text: `Félút: ${HALF_POPULATION.toLocaleString('hu-HU')} lakos`, hint: 'a városban bent buszvonalak segítenek a dugón' },
-  { id: 'goal', text: `Cél: ${GOAL_POPULATION.toLocaleString('hu-HU')} lakos`, hint: 'ez a teszt vége' },
-];
-
-/** The small task list at the screen's edge; ticks itself off from the game. */
-export function Checklist({ done, onDone, onClose }: { done: string[]; onDone: (ids: string[]) => void; onClose: () => void }) {
-  const map = useTerrainMap();
-  const roads = useRoadCount();
-  const tr = useTransportSnapshot();
-  const { totalIncome } = useGameSnapshot();
-  const city = useCitySnapshot();
-  const prod = useInteriorStore().production;
-  useProductionVersion();
-  const [open, setOpen] = useState(true);
-
-  const stops = (map.stations ?? []).length;
-  const industryStop = (map.stations ?? []).some((s) => map.cells[s.anchor[0]][s.anchor[1]] !== CellType.CityCenter);
-  const delivered = city.satisfaction !== null;
-  const live: Record<string, boolean> = {
-    stop: industryStop,
-    stop2: stops >= 2,
-    road: roads > 0,
-    mill: (map.stations ?? []).some(({ anchor: a }) => {
-      const type = map.cells[a[0]][a[1]];
-      return (type === CellType.LumberMill && prod.mill(map, a).report().step >= 3) || (type === CellType.Mine && prod.mine(map, a).report().step >= 4);
-    }),
-    line: tr.lines.some((l) => !tr.noRoute.includes(l.id)),
-    income: totalIncome > 0,
-    power: prod.powerSupply() > 1,
-    factory: (map.stations ?? []).some((s) => map.cells[s.anchor[0]][s.anchor[1]] === CellType.Factory && prod.floor(s.anchor).report(0).step >= LINE_STEPS),
-    city: delivered,
-    grow: city.population >= 2000,
-    half: city.population >= HALF_POPULATION,
-    goal: city.population >= GOAL_POPULATION,
-  };
-  const isDone = (t: Task) => done.includes(t.id) || live[t.id];
-
-  // Keep the sticky ones once reached.
-  const newly = TASKS.filter((t) => t.sticky && live[t.id] && !done.includes(t.id)).map((t) => t.id);
-  useEffect(() => {
-    if (newly.length) onDone(newly);
-  }, [newly.join()]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const count = TASKS.filter(isDone).length;
-  const next = TASKS.find((t) => !isDone(t));
-  return (
-    <div className="tut-list ui-help__card">
-      <div className="tut-list__head">
-        <button type="button" className="tut-list__toggle" onClick={() => setOpen(!open)} title={open ? 'Összecsukás' : 'Kinyitás'}>
-          {open ? '▾' : '▸'} Feladatok
-        </button>
-        <span className="tut-list__count">
-          {count}/{TASKS.length}
-        </span>
-        <button type="button" className="tut-list__close" onClick={onClose} title="Feladatlista bezárása (a Súgóból újra elérhető)">
-          ✕
-        </button>
-      </div>
-      <div className="tut-list__bar">
-        <span style={{ width: `${(count / TASKS.length) * 100}%` }} />
-      </div>
-      {open && (
-        <ul className="tut-list__items">
-          {TASKS.map((t) => {
-            const ok = isDone(t);
-            const cur = t === next;
-            return (
-              <li key={t.id} className={(ok ? 'is-done' : '') + (cur ? ' is-next' : '')}>
-                <span className="tut-list__mark">{ok ? '✔' : cur ? '▶' : '○'}</span>
-                <span>
-                  {t.text}
-                  {t.id === 'grow' || t.id === 'goal' ? (
-                    <span className="tut-list__pop"> ({city.population.toLocaleString('hu-HU')})</span>
-                  ) : null}
-                  {cur && t.hint && <span className="tut-list__hint">{t.hint}</span>}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </div>
   );
 }

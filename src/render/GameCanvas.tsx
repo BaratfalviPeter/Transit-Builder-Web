@@ -71,6 +71,7 @@ import {
   sideAt,
   signalSpot,
   type SignalSpot,
+  guide,
   stationProblem,
   TOOLS,
   usePathPlan,
@@ -436,7 +437,7 @@ function Scene() {
       const tool = game.getActiveTool();
       const ext = tool === 'station' ? platformExt.current : 0;
       const yard = stopToolKind(tool) === 'truck';
-      return t ? { ...t, ext, yard, flip: yard && yardFlip.current, problem: stationProblem(m, t.anchor, t.side, ext, yard) } : null;
+      return t ? { ...t, ext, yard, flip: yard && yardFlip.current, problem: guide.lockText(m.cells[t.anchor[0]][t.anchor[1]]) ?? stationProblem(m, t.anchor, t.side, ext, yard) } : null;
     },
     [terrain, cellOf, game],
   );

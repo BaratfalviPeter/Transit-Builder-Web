@@ -9,6 +9,7 @@
 import { useState } from 'react';
 
 import {
+  guide,
   stopKind,
   stopLabel,
   DEFAULT_WAGONS,
@@ -120,7 +121,7 @@ export function LinesPanel() {
     .sort((a, b) => Number(b.noRoute) - Number(a.noRoute) || (a.profit ?? 0) - (b.profit ?? 0) || a.l.id - b.l.id);
   const sum = rows.reduce((a, r) => a + (r.profit ?? 0), 0);
 
-  const newButton = (k: LineKind, enough: boolean, why: string) => (
+  const newButton = (k: LineKind, enough: boolean, why: string) => (k === 'truck' || guide.allows('rail')) && (
     <button
       type="button"
       className="panel__tool"

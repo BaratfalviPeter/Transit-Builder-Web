@@ -8,6 +8,8 @@
 import { useSyncExternalStore } from 'react';
 import {
   CellType,
+  guide,
+  useGuide,
   TOWN_OPENS,
   useCity,
   useCitySnapshot,
@@ -118,12 +120,23 @@ export function IndustryPanel({ anchor, onLines }: { anchor: readonly [number, n
   const interiors = useInteriorStore();
   const prod = interiors.production;
   useProductionVersion();
+  useGuide();
   const oil = (map.stations ?? []).find((s) => isOilLot(s) && s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
   if (oil) return <OilDepotPanel st={oil} onLines={onLines} />;
   const depot = (map.stations ?? []).find((s) => isDepot(s) && s.anchor[0] === anchor[0] && s.anchor[1] === anchor[1]);
   if (depot) return <DepotPanel st={depot} onLines={onLines} />;
   const type = map.cells[anchor[0]][anchor[1]];
   if (type === CellType.CityCenter) return <CityPanel anchor={anchor} />;
+  const locked = guide.lockText(type);
+  if (locked)
+    return (
+      <div className="ind">
+        <div className="ind__title">
+          {INDUSTRY_ICON[type]} {INDUSTRY_NAME[type] ?? 'Épület'}
+        </div>
+        <div className="panel__hint">{locked}. Addig a bal oldali feladatok visznek tovább.</div>
+      </div>
+    );
   const fixed = FIXED_PRODUCTION[type];
   const makes = fixed?.makes ?? fixed?.turns?.to;
   const takes = ACCEPTS[type] ?? [];
@@ -239,7 +252,7 @@ export function IndustryPanel({ anchor, onLines }: { anchor: readonly [number, n
       )}
 
       <div className="ind__head">Megállók</div>
-      {stops.length === 0 && <div className="panel__hint">Még nincs megállója: rakj le kamionrakodót (4) vagy vasútállomást (3) az épület valamelyik oldalára.</div>}
+      {stops.length === 0 && <div className="panel__hint">Még nincs megállója: rakj le kamionrakodót (4){guide.allows('station') && ' vagy vasútállomást (3)'} az épület valamelyik oldalára.</div>}
       {stops.map((s) => {
         const role = stopRole(s);
         const out = prod.stationStock(s.id);

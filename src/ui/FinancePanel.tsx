@@ -104,6 +104,13 @@ export function FinancePanel() {
               {cell(last, (b) => b.contracts ?? 0, 1)}
             </tr>
           )}
+          {(!!snap.month.rewards || !!last?.rewards) && (
+            <tr title="A fejezetek jutalma (a bevételben benne van)">
+              <th className="fin__dim">ebből jutalom</th>
+              {cell(snap.month, (b) => b.rewards ?? 0, 1)}
+              {cell(last, (b) => b.rewards ?? 0, 1)}
+            </tr>
+          )}
           {(!!snap.month.power || !!last?.power) && (
             <tr title="A város minden hónap végén fizet az áramért, amit kapott (a bevételben benne van)">
               <th className="fin__dim">ebből áram</th>

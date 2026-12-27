@@ -18,6 +18,9 @@ import { RefineryView } from './refinery/RefineryView';
 import { TownView } from './town/TownView';
 import { CityDriver, CityProvider, TownDriver } from './sim/useCityDevelopment';
 import { ContractProvider, EventDriver } from './sim/useContracts';
+import { START_MONEY } from './sim/guide';
+import { GuideDriver } from './sim/useGuide';
+import { GuideWin } from './ui/Guide';
 import { FinanceDriver } from './sim/useFinance';
 import { SaveProvider } from './sim/useSave';
 
@@ -37,6 +40,7 @@ import { SaveProvider } from './sim/useSave';
  *   - SaveProvider: saving / loading in the browser (autosave; useSave()).
  *   - ContractProvider: the orders (contracts.ts); EventDriver feeds them and
  *     the alerts (alerts.ts: what stands still in the network).
+ *   - GuideDriver: the first four chapters (guide.ts), shown by GameUI and <GuideWin>.
  *   - CityProvider: the city — growing buildings + its demand at the market
  *     (CityDriver steps it with the game clock).
  * The canvas fills the viewport; the GameUI (bars, tool dock, panels) and the
@@ -45,7 +49,7 @@ import { SaveProvider } from './sim/useSave';
 export default function App() {
   return (
     <TerrainProvider options={{ size: DEFAULT_MAP_SIZE }}>
-      <GameProvider startingMoney={50000}>
+      <GameProvider startingMoney={START_MONEY}>
         <TerraformPlanProvider>
           <PathPlanProvider>
             <InteriorProvider>
@@ -59,6 +63,7 @@ export default function App() {
             <ProductionDriver />
             <TransportDriver />
             <EventDriver />
+            <GuideDriver />
             <GameCanvas />
             <GameUI />
             <TerraformConfirm />
@@ -71,6 +76,7 @@ export default function App() {
             <PlantView />
             <RefineryView />
             <TownView />
+            <GuideWin />
             </SaveProvider>
             </ContractProvider>
             </CityProvider>

@@ -521,7 +521,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   kapnak, különben az ablakok fölé kerülnek.
 - EGYENSÚLY (2026-11 ellenőrzés, scratchpad `bot.ts`: automatikus játékos, ami havonta bővít: több
   kamion, ahol a megálló telik, 2. bánya áramhiánynál, új fatelep / 2. gyár, ha a város megáll):
-  kezdőtőke 50 000 (`App.tsx`). 2026-11 (a teli rakomány holtpontjának javítása + a bot javítása után: a 2.
+  kezdőtőke 50 000 (most 15 000 + jutalmak, lásd FEJEZETEK). 2026-11 (a teli rakomány holtpontjának javítása + a bot javítása után: a 2.
   fatelepet hivatkozás szerint hasonlította, gyakran ugyanazt választotta): 6 térképből 6 eléri az 5000 lakost a
   648–791. napon (3: 648, 4: 651, 5: 666, 7: 791, 9: 699, 11: 734), csőd nélkül. Embernek kb. 2× ennyi.
   Futtatás: `node bot.cjs <seed> <napok> <tőke>`; a `botd.ts` járatonkénti bontást ad (`diag`).
@@ -538,13 +538,13 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - NAPSZAKVÁLTÁS alapból KI (`visualSettings.ts` `dayCycle: false`; a már elmentett beállításoknál
   egyszer kikapcsolja: `tb.visual.dayCycleOff`), a Látvány panelen (Dev → Látvány beállítás) bekapcsolható.
   A Dev fülnek nincs gombja a menüben (bétateszt), a 0 billentyű nyitja.
-- BEMUTATÓ (`src/ui/Tutorial.tsx`, `tutorial.css`): `Intro` (6 oldalas ablak a játék logikájáról,
-  első indításkor magától, szünetelteti a játékot, „Kihagyás” = feladatlista nélkül) + `Checklist`
-  (bal felső sarokban, 9 feladat, a játék állapotából pipálódik; a `sticky` feladatok — első bevétel,
-  városba szállítás — a `done` listában maradnak). Állapot: localStorage `transit-builder:tutorial`
-  (`useTutorial`, közös modul-tároló). A Súgóból (H) mindkettő újra előhozható. ÚJ JÁTÉK (Játék panel,
-  csőd ablak) → `resetTutorial()`: újra feljön a bemutató, üres feladatlista. Cél: `GOAL_POPULATION` (azóta 10 000, lásd VÁROS BELSEJE, 2. fele)
-  (`CityDevelopment.ts`).
+- **AZ ELSŐ 30 PERC: FEJEZETEK** (2026-12-27, a felhasználó kérte: láncok egymás után zárolva, jutalom, felugró ablak). SZABÁLYOK: `src/sim/guide.ts` (`Guide`, tiszta TS, egyetlen példány: `guide`): `CHAPTERS` (fatelep → gyár → bánya + erőmű → város belseje; fejezetenként
+  `types` / `tools` / `items` = mi nyílik meg, `city` = meddig nőhet a város, `reward`, `tasks`). Kezdőpénz `START_MONEY` 15 000 + jutalmak 5 / 12 / 8 / 10 ezer = 50 000, ugyanannyi, mint a „Mindent nyiss meg” (`skip()` a hátralévő jutalmat adja). `over` = minden nyitva (régi mentés: `guide` mező nélkül).
+  Kérdezd: `allows(tool)`, `lockText(type)`, `knows(item)`, `hushes(kulcs)` (jelzés, ami most nem kell). ÚJ ESZKÖZ / IPAR: magától a fejezetek után nyílik; ha előbb kell, vedd fel egy fejezetbe. A feladat a játék állapotából pipálódik (`done`), a `keep` jelű nem jön vissza.
+  A fejezetek alatt: a város a határnál megvár (`CityDevelopment.setLimit`, 'waiting', a kereslet legalább a 40-es méreté), az áram addig nem számít, amíg nem tanulta; nincs csőd (`closeMonth({ learning })`), nincs szerződés. A 3. fejezethez elég a legkisebb erőmű (`FIRST_POWER` 300 MW), a többi áramot
+  a 4. fejezet feladata kéri (a `hint` függvény is lehet: megmondja, épp mi hiányzik). `placeOf`: melyik fatelepet, gyárat… ajánlja (közel, minden oldalán hely).
+  UI: `src/ui/Guide.tsx` (`Welcome`, `GuideCard` bal fent, `GuideWin` a belső nézetek fölött is), `useGuide.ts` (`GuideDriver`), lakat: `BuildingIcons.tsx`. A régi feladatlista és a `resetTutorial` megszűnt; `Tutorial.tsx` = csak az `Intro` leírás a Súgóból (H). Teszt: `tests/guide.test.ts`; a `smoke` új játéka is ezzel indul.
+  BOT: `npm run bot -- 3,5 1500 15000 guide` (`PACE` 300 nap fejezetenként, mint egy új játékos): a 2 / 3 / 5 / 6 / 7 / 9 / 11-es térképen kész az 1233–1280. napra (~21 perc), csőd nincs; a 13-ason (fatelep 70 mezőre a várostól) a 4. fejezet 1500 napba sem fér bele.
 - HANGOK (`src/audio/`, 2026-12): minden hang KÓDBÓL készül (Web Audio, nincs hangfájl). `synth.ts`: `SOUNDS[név](ctx, out, t)` egyszeri
   hangok + hurkok (`TruckLoop`, `TrainLoop`, `HumLoop`, `NoiseLoop`); `engine.ts`: keverő (effects / vehicles / ambience → master → limiter,
   `MAKEUP`), `play(név, {bus, gain, pan, gap})`; az AudioContext az ELSŐ kattintásra / billentyűre jön létre (böngésző-szabály), némításnál
@@ -796,7 +796,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#129): A VÁROS BELSEJE, 1. fele (tetszett neki) + 2. fele (busz, villamos, metró: „most elsőnek elmegy, majd még finomítunk”).
 - Mergelve (#130): ipari szintek helyett fejlesztések, a bánya kitartása a tényleges elszállítással, a város havi igénye.
 - Mergelve (#131): A NAGY TÉRKÉP ÚJ TÁJA („10/10 lett nagyon tetszik”; a teljesítmény nagyon fontos neki).
-- Folyamatban: ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
+- Folyamatban (#132): AZ ELSŐ 30 PERC (kész, kipróbálásra vár) + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -820,7 +820,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- MOST JÖN (a felhasználó jóváhagyta 2026-12-27): AZ ELSŐ 30 PERC — 4 fejezet zárolt láncokkal (csak a tutorial idejére), kisebb kezdőpénz + pénzjutalom, minden fejezet végén felugró „Gratulálunk!” ablak a pénzzel. Részletek: `ötletek.md`, „MVP”.
+- AZ ELSŐ 30 PERC: KÉSZ (a felhasználó kipróbálja). Utána: pénz hangolása, külső tesztelők.
 - MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része: KÉSZ mind a két fele (a 2. kipróbálásra vár); utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős
   játsszon vele) → 2) értesítések, kihasználtság, forgalmi nézet: KÉSZ → 3) szerződések: KÉSZ → végigjátszás bottal, hangolás: KÉSZ (a felhasználó átnézi) → 4) BELSŐ NÉZET, először csak a

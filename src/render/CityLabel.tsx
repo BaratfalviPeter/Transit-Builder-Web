@@ -13,11 +13,13 @@ import {
   CITY_ITEMS,
   cityBounds,
   GROWTH_ITEMS,
+  guide,
   ITEMS,
   POP_PER_LEVEL,
   POWER_MIN,
   UNSUPPLIED_LEVELS,
   useCitySnapshot,
+  useGuide,
   type CitySnapshot,
   type TerrainMap,
 } from '../sim';
@@ -31,6 +33,7 @@ const GROWTH_TEXT = {
   supplied: 'Nő',
   stalled: 'Nem nő',
   traffic: 'Alig nő — bent nem jutnak el az emberek (Kijelölés → város → Belépés)',
+  waiting: 'Megvár: a következő fejezetben nő tovább',
   nopower: 'Nem nő — kevés az áram (nézz be az erőműbe)',
 } as const;
 
@@ -42,6 +45,7 @@ export function formatPower(mw: number): string {
 /** Does the city grow, how fast, and what it lacks. */
 export function growthText(city: CitySnapshot): string {
   const { growth, missing, pace } = city;
+  if (growth === 'free' && !guide.over) return 'Kisváros: magától nő';
   if (growth === 'supplied') return `Nő, a leggyorsabb ütem ${Math.round(pace * 100)}%-ával — több szállítmánnyal gyorsabban`;
   if (growth !== 'stalled' || !missing) return GROWTH_TEXT[growth];
   const lack = GROWTH_ITEMS.filter((it) => missing[it]).map((it) => `${missing[it]} ${ITEMS[it].label.toLowerCase()}`).join(' és ');
@@ -50,9 +54,10 @@ export function growthText(city: CitySnapshot): string {
 
 /** What comes to the city a month, and what it needs to grow. */
 export function CityNeeds({ city }: { city: CitySnapshot }) {
+  useGuide();
   return (
     <>
-      {CITY_ITEMS.map((it) => {
+      {CITY_ITEMS.filter((it) => guide.knows(it)).map((it) => {
         const now = city.rate[it] ?? 0, need = city.need[it] ?? 0, most = city.demand[it] ?? 0, goal = need || most;
         return (
           <div key={it} className="citycard__row" title={`Teljes áron havonta legfeljebb ${most} darabot vesz meg.${need ? ' Minél többet kap, annál gyorsabban nő.' : ''}`}>
@@ -73,6 +78,7 @@ export function CityNeeds({ city }: { city: CitySnapshot }) {
 
 export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
   const city = useCitySnapshot();
+  const { at: target } = useGuide();
   const half = (map.size - 1) / 2;
 
   const box = useMemo(() => cityBounds(map), [map]);
@@ -88,14 +94,14 @@ export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number
       zIndexRange={[10, 0]}
       occlude={false}
     >
-      <div className="citycard">
+      <div className={`citycard${target && map.cells[Math.round(target[0])]?.[Math.round(target[1])] === CellType.CityCenter ? ' is-target' : ''}`}>
         <div className="citycard__head">
           <span className="citycard__icon">🏙️</span>
           <span className="citycard__title">Város</span>
           <span className="citycard__pop">{city.population.toLocaleString('hu-HU')} lakos</span>
         </div>
         <CityNeeds city={city} />
-        <div className="citycard__row" title="Áram: az erőművek automatikusan ellátják a várost, ha szenet kapnak">
+        {guide.power && <div className="citycard__row" title="Áram: az erőművek automatikusan ellátják a várost, ha szenet kapnak">
           <span className="citycard__item">⚡ Áram</span>
           <span className="citycard__bar">
             <span
@@ -108,7 +114,7 @@ export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number
             igény {formatPower(city.power.demand)}
             {city.powerSat !== null && ` · ellátottság ${Math.round(city.powerSat * 100)}% (min. ${Math.round(POWER_MIN * 100)}%)`}
           </span>
-        </div>
+        </div>}
         <div className={`citycard__growth citycard__growth--${city.growth}`}>{growthText(city)}</div>
       </div>
     </Html>

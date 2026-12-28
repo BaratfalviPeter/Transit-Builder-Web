@@ -160,7 +160,7 @@ export function TripsCard({ town, trips, open, onOpen, onGuide, onClose }: { tow
 export function TownGuide({ page, onPage, onClose }: { page: number; onPage: (n: number) => void; onClose: () => void }) {
   const p = GUIDE[page];
   return (
-    <div className="ui-over" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="ui-over">
       <div className="gdp" role="dialog" aria-label="Hogyan működik a város?">
         <nav>
           <b>📖 Hogyan működik?</b>

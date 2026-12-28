@@ -159,7 +159,8 @@ async function town(page) {
   check(line, 'buszvonal rajzolása egérrel');
   // How people get about: the card, a place opened in it, the pages on how it works.
   await page.keyboard.press('k');
-  await view.locator('.trp-row .trp-line').first().click();
+  // (The slowest are on top, those without a road first: the last one has times.)
+  await view.locator('.trp-row .trp-line').last().click();
   check(/Autóval \d+ mp/.test((await view.locator('.trp-detail').innerText({ timeout: 10_000 }).catch(() => '')).replace(/\s+/g, ' ')), 'közlekedés: mennyi idő odaérni, és miből áll');
   await page.screenshot({ path: `${out}town-trips.png` });
   await view.locator('.trp-tabs button').nth(1).click();

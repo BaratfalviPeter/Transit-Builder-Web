@@ -817,7 +817,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#129): A VÁROS BELSEJE, 1. fele (tetszett neki) + 2. fele (busz, villamos, metró: „most elsőnek elmegy, majd még finomítunk”).
 - Mergelve (#130): ipari szintek helyett fejlesztések, a bánya kitartása a tényleges elszállítással, a város havi igénye.
 - Mergelve (#131): A NAGY TÉRKÉP ÚJ TÁJA („10/10 lett nagyon tetszik”; a teljesítmény nagyon fontos neki).
-- Folyamatban: megállók letétele + városi sor + áram kijelzése + nyereségadó + 10 000 lakos forgalma (#133; a felhasználó 6600 lakosnál jár). A nagyberuházások (kórház, stadion…) az MVP UTÁN, `ötletek.md`.
+- Mergelve (#133): hibanapló (🐞) + megállók letétele + városi sor + áram kijelzése + nyereségadó + 10 000 lakos forgalma (a felhasználó 6600 lakosnál jár). A nagyberuházások (kórház, stadion…) az MVP UTÁN, `ötletek.md`.
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
@@ -842,8 +842,11 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- MOST EZ JÖN (az MVP része, a felhasználó döntése, 2026-12-28): A VÁROS SZINTJEI. Látványterv: `docs/tervek/varos-szintek/README.md` (16 kép), JÓVÁHAGYÁSRA VÁR, addig ne építsd. Lényeg: 0. szint = üres telek, a játékos deszkából és áruból alapítja meg a várost (áram csak utána kell); 1–5. szint gombnyomásra, ünneppel,
+  SOHA nem kell hozzá másik megye; 6–10. a megyékkel, kitáguló térképpel; a végső gratulációnál kis ízelítő a megyékből. A bányamenedzser a megyékkel jön. Utána: mentés fájlba, automatikus grafika, pénz hangolása, városkártya ne takarja a menüt → külső tesztelők.
+- ❗ BESZÉLNI KELL a felhasználóval a NYERESÉGADÓRÓL (ő kérte, hogy jegyezzük fel): hozd szóba a pénz hangolásánál.
 - A NAGY CÉL (2026-12-27, a felhasználó ötlete, tetszik neki, „eléggé fontos”): MEGYÉK. Részletes terv: `docs/tervek/megyek.md`, látványterv (40 kép, tíz megye témája: mind maradhat, tetszett neki; a sínt a megyék közt a játékos maga húzza): `docs/tervek/megyek/README.md` — olvasd el, mielőtt a városhoz, a bányához, a mentéshez vagy a térképhez nyúlsz, és tartsd naprakészen (✅ eldöntve / 💡 javaslat / ❓ nyitott).
-  1. lépés: gombnyomásra növő város + ünnep + bányamenedzser a mostani térképen. NE kezdd el, amíg a felhasználó nem mondja; előtte a látványterv jóváhagyása és a terv 11. pontjának kérdései. A határidős fuvar („visszatérünk rá”) az `ötletek.md`-ben.
+  Az 1. lépés (gombnyomásos város, ünnep) az MVP-be került, lásd fent; a megyéket NE kezdd el, amíg a felhasználó nem mondja. A határidős fuvar („visszatérünk rá”) az `ötletek.md`-ben.
 - AZ ELSŐ 30 PERC: KÉSZ (a felhasználó kipróbálja). Utána: pénz hangolása, külső tesztelők.
 - MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része: KÉSZ mind a két fele (a 2. kipróbálásra vár); utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős

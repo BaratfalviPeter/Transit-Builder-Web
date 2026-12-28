@@ -302,6 +302,19 @@ A 2. és 3. lépés között érdemes megállni és dönteni.
 | A menedzser elveszi a bánya élményét | később nyílik, pénzbe kerül, nem bővít magától |
 | A 80% túl kemény vagy túl könnyű | bottal mérjük lépcsőnként, mielőtt rögzítjük |
 
+### Teljesítmény: mi van meg, mi kell még
+
+A felhasználó két kutatási összefoglalót hozott a Voxel Tycoonról (2026-12-28). A belső működését a fejlesztők nem írták le, ezért ezek nagyrészt általános elvek. A mostani kóddal összevetve:
+
+- 📏 **Megvan:** a szimuláció külön fut a rajzolástól (`src/sim/`, Three.js nélkül), fix lépésekkel (jármű 50 ms, termelés és város belseje 100 ms), a rajz a lépések között simít; a kamionok útvonala gyorsítótárazva (`routeCache`, csak térképváltozáskor számol újra); a táj 24×24-es blokkokban, csak a szerkesztett rész épül újra; fák, városi házak instancolva, távol egyszerűbb fa; az utasok hármas csoportokban.
+- 💡 **Kell a megyékhez, ebben a sorrendben, mindig méréssel:**
+  1. a sínkeresés (`locate`, `pathCells`) gyorsítása: hasznos már most is, megyék nélkül is;
+  2. a várakozó vonat ne próbálkozzon minden lépésben, csak ha felszabadult valami, vagy ritkábban;
+  3. a távoli megyék kamionjai, gyárai, városa havi számok (6. pont);
+  4. a kamionok és vonatok instancolt rajzolása (📏 most egy kamion kb. 6 rajzolási hívás), kizoomolva csak ikonok;
+  5. ha ez kevés: a szimuláció külön szálon (Web Worker). Nagy munka, mert a felület és a rajz most közvetlenül olvassa a szimulációt.
+- **Nem kell most:** számtömbök objektumok helyett (`Float32Array`), új mappaszerkezet, végtelen világ. Nincs mérés, ami szerint ezek fognák a játékot.
+
 ## 11. Nyitott kérdések
 
 **Az 1. lépés előtt kell eldönteni:**

@@ -219,9 +219,12 @@ A megye kártyáján jelvény mutatja: **„✔ Beállt”**, vagy azt, hogy mi 
 - **Saját sín a megyék között** (a felhasználó ötlete, 2026-12-28): ne legyen kész vasút a megyék szélén, a játékos maga húzza a sínt, ahol akarja, a határon át is. A látványterv képein a széleken futó sín csak illusztráció. 💡 Hogyan működne:
   - A sín bárhol átlépheti a két **nyitott** megye határát; zárolt megyébe nem lehet építeni.
   - A vonat egyenesen a gyártól a másik megye városáig mehet, átrakás nélkül, és egy harmadik megyén át is utazhat.
-  - Kötelező határállomás nem kell, a játékos ott tesz raktárat, ahol jónak látja. A lenti határállomás és a 6. pont „határállomás raktára” helyett ilyenkor a megállók készlete számít.
-  - Ahol a játékos épp van, ott igazi vonat jár; a távoli megyékben a lerakott sín hosszából számolt menetidővel halad, a nagy térképen látszik.
-  - ❓ A nehéz rész: ha egy távoli megyében sok vonat osztozik egy vágányon, a havi számnak ezt is tudnia kell (vágányonként legfeljebb ennyi vonat / hó).
+  - ✅ Kötelező határállomás nincs (a felhasználó, 2026-12-28), a játékos ott tesz raktárat, ahol jónak látja. 💡 Később lehet belőle nagyobb **elosztóközpont** (a raktár bővítése vagy külön épület). A lenti határállomás és a 6. pont „határállomás raktára” helyett ilyenkor a megállók készlete számít.
+  - 💡 **A vonatok mindenhol igaziak** (a felhasználó is ezt szeretné: „az lenne a jó, ha menne a vonat mindenhol rendesen”): a sínhálózat és a vonatok az egész országban számolódnak, csak a rajzolás marad el, ahol nem látszanak. Így a közös vágány, a jelző és a dugó magától jó, nem kell külön vonat / hó szabály. A távoli megyék kamionjai, gyárai és városa maradnak havi számok (6. pont). ❓ A felhasználó még nem hagyta jóvá.
+  - 📏 **Mennyi számolás ez** (2026-12-28, a felhős gép egy magján, rajzolás nélkül; 1× sebességen másodpercenként 20 lépés, vagyis lépésenként 50 ms, 3× sebességen kb. 17 ms fér bele):
+    - 64 vonat, 48 állomás egy 330 mezős térképen: 15 ms / lépés. Ebből 63% egyetlen pazarló keresés (`locate`, `src/sim/rail.ts`: mindig az összes sínt végignézi). Egy próbamásolatban ezt javítva 3,6 ms. (Egyszerre csak kb. 16 vonat volt mozgásban, a többi állt vagy várt.) Ezt a javítást a megyék ELŐTT meg kell csinálni.
+    - Egy zsúfolt, valódi mentés 33–42 kamionnal: 1,2–1,5 ms / lépés. Tíz ilyen megye kb. 15 ms: 1× sebességen beleférne, 3×-on már nem maradna idő a rajzolásra. Teljesen részletes országhoz külön szál (Web Worker) kellene, ezért maradnak a távoli kamionok havi számok.
+    - Egy 10 000 lakosú város belseje: 2–4 ms / játékmásodperc, vagyis elenyésző.
 - **Határállomás** (a régi javaslat, a fenti váltaná ki): minden megye szélén, ahol a vasút átmegy. Van raktára, ez köti össze a két megye havi lapját.
 - **Miért vonat:** a kamion a megyehatáron nem megy át, így a vasút végre nélkülözhetetlen.
 - **Hosszabb vonatok:** 📏 most legfeljebb 6 kocsi, kocsinként 30 egység. Távolra 10–16 kocsi kellhet.

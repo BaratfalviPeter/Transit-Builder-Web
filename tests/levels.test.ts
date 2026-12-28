@@ -19,7 +19,7 @@ class Life {
     for (let i = 0; i < n; i++) {
       if (this.now.level) for (const [it, k] of Object.entries(need)) this.city.deliver(it as Item, (k * share) / 30);
       this.city.setPower(this.city.powerDemand(true) * power);
-      this.city.advance(1, Date.UTC(1970, 0, 1) + ++this.d * 864e5, () => 0.4);
+      this.city.advance(1, Date.UTC(1970, 0, 1) + ++this.d * 864e5);
     }
     return this;
   }
@@ -28,7 +28,7 @@ class Life {
 describe('városalapítás', () => {
   it('üres telekről indul: nem lakik ott senki, nem kér áramot, és magától nem történik semmi', () => {
     const l = new Life().days(200);
-    expect(l.now).toMatchObject({ level: 0, population: 0, buildings: [], ready: false, next: null, holiday: null, lit: false });
+    expect(l.now).toMatchObject({ level: 0, population: 0, built: 0, ready: false, next: null, holiday: null, lit: false });
     expect(l.city.powerDemand()).toBe(0);
   });
   it('deszkából és áruból épül fel, a szállítmányt kifizeti, és csak gombnyomásra lesz város', () => {
@@ -150,7 +150,7 @@ describe('szintek előtti mentés', () => {
   });
   it('aki még az első fejezetekben járt, az alapítja majd meg; a hozott anyag megvan', () => {
     const s = old(1600, { chapter: 1, got: { plank: 40 } });
-    expect(s.city).toMatchObject({ level: 0, people: 0, buildings: [], site: { plank: 40 } });
+    expect(s.city).toMatchObject({ level: 0, people: 0, homes: 0, site: { plank: 40 } });
     expect(old(1600, { chapter: 2, got: {} }).guide!.chapter).toBe(3);
   });
 });

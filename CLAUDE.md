@@ -146,6 +146,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Mentés: `SAVE_VERSION` 2 (`cityFromV1`: a lakók maradnak, a nekik járó szint; aki még a 0–1. fejezetben járt, az alapítja majd meg); minta: `save-v2.json.gz`. Cél: az 5. szint (`game.reachGoal()`); a félút és a 2000 lakosos nyitás megszűnt.
   UI: `CityCard.tsx` (`CityProgress`: a térkép feletti kártyán, a várospanelen és bent ugyanaz; a térkép fölötti külön React-gyökér, ezért kapja a `dev`-et), `CityWindows.tsx` (`cityWindow`: 'ask' | 'won' | 'beyond' = szürke, lakatos megyetérkép), `CityLabel.tsx`.
   LÁTVÁNY: `src/town/halls.ts` (5 városháza: `hallAt(level)`, építkezés: `site(step)`, díszek, emberek), `src/town/CityShow.ts` (a `TownStage` része: állványos épülés, füzérek, tömeg, este tűzijáték, sötét város az első áramig; nincs pontfény, a lámpafény a földre rajzolt folt), `src/render/CityPlot.tsx` (a telek a nagy térképen). Teszt: `tests/levels.test.ts`; a `smoke` végigjátszik egy szintlépést.
+- **A VÁROS KÍVÜLRŐL** (2026-12-28, látványterv után jóváhagyva: `docs/tervek/varos-kivulrol/`; a régi `CityBuildings.tsx` / `cityModels.ts` törölve). Csak RAJZ: `src/render/city/`. `plan.ts` (tiszta: `cityPlan(level, seed)`: utcák, telkek, fák, cellában a 11×11-es telek közepétől), `houses.ts` (épületenként egy modell: `lotModel`, építkezés: `siteModel`),
+  `scenery.ts` (talaj, park, emberek, ünnep), `traffic.ts` (két kör a főtér körül, ellenkező irányban: nem keresztezik egymást), `CityTown.tsx`. SZABÁLY (a felhasználó nyomatékosan kérte): ÉPÜLET NEM ÉRHET EGYBE MÁSIKKAL: minden ház külön `Lot`, a szomszédok közt `ALLEY`; ami kilóg a falból, `REACH`-en belül maradjon; a `tests/city-plan.test.ts` a kész modelleket méri (0,13 rés).
+  A házak szintlépés után egymás után épülnek (`CitySnapshot.built`, a mentésben `homes`; a régi mentés `buildings` listájából számolja). Áramhiánynál az ablakok egy része sötét (`lamp` attribútum, `POWER`). Busz / villamos csak, ha bent van vonala. TELJESÍTMÉNY: egy összevont háló + egy az ablakoknak, csak új háznál épül újra (~10 ms, szintlépéskor ~130 ms); emberek, autók csak `LIFE_FROM` 42-n belül.
 - **VÁROS BELSEJE, 1. fele** (2026-12-27; „tényleg ilyen mini motorways hangulatú legyen”). A városalapításkor nyílik (előtte az üres telek / építkezés nézhető meg). SZABÁLYOK: `src/sim/town.ts` (`TownSim`, tiszta TS, `CityDevelopment.town`): 48×30 mező (`TW`, `TH`),
   folyó, városháza (`HALL`) kész utcákkal; `spawn`: házak (`Home`, 4 szint, `carsOf`) és helyek (`Place`, `KINDS`: piac / irodaház / üzem / iskola / mozi) maguktól; minden ház a színének megfelelő helyre jár. Utak: `arms[cella]` = 8 irány bitjei, `link` / `erase` (1 út / cella, minden
   visszajár), `Pen` (`src/town/pen.ts`: húzás, magától híd), `light`, `round` (3×3), `fly` (gyorsút, magas épület nem lehet az útjában: `under`). Ára: lásd A VÁROS UTCÁI PÉNZÉRT. Várakozók: `pins` → `heat` → `shut`; üres piac nem forrósodik.
@@ -593,9 +596,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Stílus: meleg falak, krém szegély, épületenként egy hangsúlyszín, rácsos világító ablak. BÁNYA: csigavonalú külszíni gödör (a telek
   lyuk a terepben), aknatorony, mosó, silók. FATELEP: rönktó, vízikerék, fűrészcsarnok. RAKTÁR: kapunként színes, számozott oromzat, a
   foglalt kapu redőnye felhúzva (`openGate`). OLAJFÚRÓ: csak új színek (sárga lábak, piros-fehér torony). OLAJDEPÓ: fehér tartályok
-  narancs sávval, téglaépületek (`tankGeoms`, `houseGeoms`; a finomító telke is ezt az irodát / szivattyúházat kapja). VÁROS: `cityModels.ts`
-  (5 szint × 4 kinézet: kertes ház → emeletes ház → bérház bolttal → erkélyes tömb → torony), fajtánként instancolva
-  (`CityBuildings.tsx`, ~700 háromszög / épület, egész város < 90 000); növekedéskor újrasüti az árnyékot.
+  narancs sávval, téglaépületek (`tankGeoms`, `houseGeoms`; a finomító telke is ezt az irodát / szivattyúházat kapja). VÁROS: lásd A VÁROS KÍVÜLRŐL.
 - GYÁR MODELL (2026-12): `GoodsFactoryModel.tsx` — a játékhoz igazítva deszkából árut készít (a régi acélmű volt): deszkarakások →
   görgősor be → fűrészfogtetős csarnok → dobozok ki szalagon → robotkar raklapra rakja → konténerek, furgon; torony forgó
   fogaskerekekkel és víztartállyal, fűrészpor-ciklonok, téglakémény. ~17 000 háromszög. A régi `FactoryModel.tsx` a nézőben
@@ -820,7 +821,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#131): A NAGY TÉRKÉP ÚJ TÁJA („10/10 lett nagyon tetszik”; a teljesítmény nagyon fontos neki).
 - Mergelve (#133): hibanapló (🐞) + megállók letétele + városi sor + áram kijelzése + nyereségadó + 10 000 lakos forgalma (a felhasználó 6600 lakosnál jár). A nagyberuházások (kórház, stadion…) az MVP UTÁN, `ötletek.md`.
 - Mergelve (#134): A VÁROS SZINTJEI + „Közlekedés” fül + fizetős városi utcák.
-- Folyamatban: mentés fájlba, városkártya mérete, automatikus grafika (az MVP végének 1. lépése).
+- Folyamatban: mentés fájlba, városkártya mérete, automatikus grafika (az MVP végének 1. lépése), a város új külseje.
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
@@ -843,7 +844,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- A VÁROS KÍVÜLRŐL (2026-12-28, a felhasználó kérte: „kívülről elég béna”): látványterv kész, JÓVÁHAGYÁSRA VÁR: `docs/tervek/varos-kivulrol/` (a képek kódja: `vazlat.ts.txt`, kiindulásnak). Addig NE építsd meg.
+- A VÁROS KÍVÜLRŐL: KÉSZ (a felhasználó kipróbálja).
 - A VÁROS SZINTJEI + ÜNNEP: KÉSZ (a felhasználó kipróbálja). Terv: `docs/tervek/varos-szintek/README.md`. A 6–10. szint és a bányamenedzser a megyékkel jön.
 - „KÖZLEKEDÉS” FÜL: KÉSZ (a felhasználó kipróbálja). Buszsáv nincs eldöntve.
 - MOST EZ JÖN (az MVP vége): mentés fájlba, automatikus grafika, városkártya: KÉSZ → pénz hangolása (ELŐBB BESZÉLNI a felhasználóval, ő kérte) → külső tesztelők.

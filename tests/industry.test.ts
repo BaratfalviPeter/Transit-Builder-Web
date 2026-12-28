@@ -77,7 +77,7 @@ describe('mennyi kell a városnak havonta', () => {
     for (let d = 1; d <= days; d++) {
       for (const [it, n] of [['goods', goods], ['plank', plank]] as const) if ((due[it] += n / 30) >= 20) c.deliver(it, (due[it] -= 20) * 0 + 20);
       c.setPower(1e5);
-      c.advance(1, DAY1 + d * DAY, () => 0);
+      c.advance(1, DAY1 + d * DAY);
     }
     return c;
   };

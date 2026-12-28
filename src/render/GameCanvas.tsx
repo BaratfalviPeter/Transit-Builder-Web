@@ -41,7 +41,7 @@ import { DepotPlacement, OilDepotPlacement } from './Stations';
 import { PipePreview, Pipes } from './Pipes';
 import { Structures, StructurePreview, type StructPlan } from './Structures';
 import { BuildingIcons } from './BuildingIcons';
-import { CityBuildings } from './CityBuildings';
+import { CityTown } from './city/CityTown';
 import { CityPlot } from './CityPlot';
 import { CityLabel } from './CityLabel';
 import { usePointerBuild } from './usePointerBuild';
@@ -77,7 +77,6 @@ import {
   TOOLS,
   usePathPlan,
   usePathPlanSnapshot,
-  useCitySnapshot,
   useGame,
   useGameSnapshot,
   useTerraformPlan,
@@ -356,9 +355,6 @@ function Scene() {
       if (plan.getPhase() === 'selecting') plan.clear();
     }
   }, [activeTool, plan]);
-
-  // The growing city buildings (CityDriver steps them with the game clock).
-  const { buildings } = useCitySnapshot();
 
   // Remember the last cell acted on during a drag so we don't re-process the
   // same cell many times as the pointer wiggles within it.
@@ -1091,8 +1087,8 @@ function Scene() {
       <Structures map={map} cellSize={cellSize} />
       <Pipes map={map} cellSize={cellSize} />
 
-      {/* Auto-spawned city buildings that grow taller as they level up. */}
-      <CityBuildings buildings={buildings} map={map} cellSize={cellSize} />
+      {/* The city: its streets, town hall and houses, by its level. */}
+      <CityTown map={map} cellSize={cellSize} />
       <CityPlot map={map} cellSize={cellSize} />
 
       {/* Pending terraform selection: red while selecting, yellow while the

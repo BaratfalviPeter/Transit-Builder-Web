@@ -124,6 +124,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 
 - A 2. szinttől az **áram 80%-a** is kell, és hogy bent az **emberek 80%-a odaérjen**, ahova menne.
 - Mindennek **egyszerre, 30 napig** kell meglennie. Ha valami elmarad, a napok lassan visszacsúsznak; ha megvolt, a gomb ott marad, amíg meg nem nyomod.
+- **A térképen is látszik:** minden szinten más a város, a faluból tornyos megyeszékhely lesz. Szintlépés után a házak egymás után épülnek fel, áramhiánynál sötétek az ablakok, és ha bent van busz vagy villamos, kint is jár.
 - **Ünnep:** minden szintlépés után megáll az élet a városban (kint minden megy tovább). Nem kér semmit, a szállítmányok árát félreteszi, te pedig nyugodtan átépítheted az utakat. A „▶ Kezdődjön az élet!” indítja újra, vagy 60 nap után magától.
 - Régi mentésben a lakók maradnak, a város a nekik megfelelő szintet kapja.
 

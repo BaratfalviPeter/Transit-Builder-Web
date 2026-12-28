@@ -35,7 +35,7 @@ export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number
 
   const box = useMemo(() => cityBounds(map), [map]);
   // Above the middle of the city, over its tallest buildings.
-  const y = (FLAT_TOP + (city.level ? 4.5 : 5.2)) * cellSize;
+  const y = (FLAT_TOP + [5.2, 4.5, 4.5, 4.5, 4.5, 5.6][city.level]) * cellSize;
   const x = box ? ((box.x0 + box.x1) / 2 - half) * cellSize : 0, z = box ? ((box.z0 + box.z1) / 2 - half) * cellSize : 0;
 
   const card = useRef<HTMLDivElement>(null);

@@ -89,7 +89,7 @@ describe('mentés', () => {
     game.borrow();
     game.closeMonth({ upkeep: 5, running: 6, lineCost: { 3: 6 } });
     const city = new CityDevelopment(map);
-    for (let d = 1; d < 70; d++) city.advance(1, Date.UTC(1970, 0, 1) + d * DAY, random(d));
+    for (let d = 1; d < 70; d++) city.advance(1, Date.UTC(1970, 0, 1) + d * DAY);
     const prod = new ProductionSim();
     for (let i = 0; i < 200; i++) prod.tick(0.5, map);
     prod.closeMonth();

@@ -358,7 +358,7 @@ function play(seed: number, DAYS: number, start: number): string {
       if (mayor.spent > townSpent) game.spend(mayor.spent - townSpent);
       townSpent = mayor.spent;
     }
-    city.advance(1, now, rng);
+    city.advance(1, now);
     for (const [line, amount] of city.takeDue()) game.earn(amount, line);
     board.advance(now);
     follow();

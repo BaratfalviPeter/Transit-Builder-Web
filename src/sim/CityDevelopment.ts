@@ -1,43 +1,45 @@
 /**
- * CityDevelopment — the city: its growing buildings and its economy.
+ * CityDevelopment — the city: what it needs, and how it gets on.
  *
  * Pure TypeScript: no React, no Three.js. Driven by the in-game clock: the
  * React layer calls `advance(days, dateMs)` as whole game days pass (see
- * useCityDevelopment.ts), so growth follows the game speed and pause.
+ * useCityDevelopment.ts).
  *
- * Buildings: each growth step picks a random cell of the central CityCenter
- * zone — empty: a level-1 building; below MAX_LEVEL: one level up.
+ * LEVELS (cityLevels.ts): it never grows by itself; the player raises it.
+ *   - Level 0 is an empty plot: the planks and goods brought there pile up
+ *     (`site`) and are paid for as usual; when there is enough of both, the
+ *     player founds the city.
+ *   - Then `next()`: so much of each item a month, power, and people who get
+ *     where they want to inside (town.ts). All of it at once for STEADY_DAYS,
+ *     and the player may raise it a level (`rise`).
+ *   - After that there is a HOLIDAY: life inside stands still, nothing is used
+ *     or asked for (what is brought is put aside and paid for afterwards,
+ *     `takeDue`), until the player starts it again (`startLife`).
  *
  * Economy (the city as a consumer, through the stops on its square's sides —
  * stations.ts):
- *   - size = the sum of building levels; population = size × POP_PER_LEVEL;
- *   - monthly DEMAND per item (DEMAND: base + per level): the most it takes at
- *     the full price, more only at OVERSUPPLY_PRICE;
+ *   - monthly DEMAND per item (DEMAND: base + per 40 people): the most it takes
+ *     at the full price, more only at OVERSUPPLY_PRICE;
  *   - RATE = what comes in a month: the deliveries of the last WINDOW days (they
- *     come in loads, not evenly); SATISFACTION = rate / demand (per item, max 1);
- *   - NEED = what it wants a month to grow at all: SUPPLY_MIN of the demand (more
- *     of one makes up for less of the other: their mean counts);
- *   - growth: up to UNSUPPLIED_LEVELS the town grows on its own (GROWTH_BASE a
- *     day); beyond that only as fast as it is supplied (GROWTH_SUPPLIED × the
- *     mean satisfaction) — an unsupplied city stops growing, and so does one
- *     short of power (below POWER_MIN of POWER_PER_POP per inhabitant);
- *   - from TOWN_OPENS inhabitants its inside opens (town.ts): then it grows only
- *     while its people get around there.
+ *     come in loads, not evenly); SATISFACTION = rate / demand (per item, max 1).
+ *
+ * Buildings (on the map): as many as its people need, a few more every day.
  */
 
 import type { Item } from './interior';
 import { winterOf } from './plant';
 import { CellType, type TerrainMap } from './terrain';
-import { TOWN_OPENS, TownSim, type Side4, type TownSave } from './town';
+import { TownSim, type Side4, type TownSave } from './town';
+import { ARRIVE_MIN, CITY_LEVELS, HOLIDAY_DAYS, STEADY_DAYS, TOP_LEVEL, WAKE_DAYS, levelOf } from './cityLevels';
 
 /** Maximum development level a building can reach. */
 export const MAX_LEVEL = 5;
-/** The beta test's goal: this many inhabitants; and halfway there. */
-export const GOAL_POPULATION = 10000, HALF_POPULATION = 5000;
-/** Inhabitants per building level (display only). */
+/** Inhabitants per building level. */
 export const POP_PER_LEVEL = 40;
+/** From here on its needs grow slower. */
+const BIG_FROM = 5000;
 /**
- * Beyond HALF_POPULATION every further level asks for this much of what the
+ * Beyond BIG_FROM every further level asks for this much of what the
  * first ones did: a city twice as big isn't fed by twice as many trucks (its
  * own streets are the challenge by then, not the ones outside).
  */
@@ -51,31 +53,21 @@ export const DEMAND: Readonly<Partial<Record<Item, { base: number; perLevel: num
 };
 /** The items the city takes (its stops' ACCEPTS). */
 export const CITY_ITEMS = Object.keys(DEMAND) as Item[];
-/** The items its growth depends on (the mean supply); fuel only speeds it up (FUEL_BONUS). */
-export const GROWTH_ITEMS: readonly Item[] = ['goods', 'plank'];
-/** Growth bonus when fully supplied with fuel (×(1 + FUEL_BONUS × supply)). */
-export const FUEL_BONUS = 0.5;
 /** Price factor for deliveries beyond this month's demand. */
 export const OVERSUPPLY_PRICE = 0.25;
 /**
- * POWER: the city needs POWER_PER_POP MW per inhabitant (fewer for those beyond HALF_POPULATION), from the power
- * plants (automatic, see production.ts), more in winter (plant.ts `winterOf`). Beyond the small town, below
- * POWER_MIN of it it stops growing. Counted day by day: it takes a while without
- * power to feel it (POWER_FADE days), and it is soon over once there is enough.
+ * POWER: the city needs POWER_PER_POP MW per inhabitant (fewer for those beyond BIG_FROM), from the power
+ * plants (automatic, see production.ts), more in winter (plant.ts `winterOf`): POWER_MIN of it for the next level.
  */
 export const POWER_PER_POP = 0.5;
 export const POWER_MIN = 0.8;
-const POWER_FADE = 45, POWER_BACK = 15;
-/** Mean supply of goods + planks below which a city past the small town doesn't grow. */
-export const SUPPLY_MIN = 0.25;
+/** Days over which its power is averaged, for the statistics. */
+const POWER_FADE = 30;
 /** Days the deliveries are counted over (its rate a month is their mean). */
 const WINDOW = 60;
 const MONTH = 30;
-/** Size (sum of levels) the town reaches without any supply. */
-export const UNSUPPLIED_LEVELS = 40;
-/** Expected growth steps per game day: on its own / when fully supplied. */
-const GROWTH_BASE = 0.4;
-const GROWTH_SUPPLIED = 0.6;
+/** Until it is founded, the builders buy as much a month as a town of this size (levels). */
+const BUILDERS = 40;
 
 /** A single growing building, addressed by its grid cell. */
 export interface Building {
@@ -84,44 +76,100 @@ export interface Building {
   level: number;
 }
 
+/** One of the things the next level asks for. */
+export interface CityCheck {
+  id: Item | 'power' | 'trips';
+  now: number;
+  need: number;
+  ok: boolean;
+}
+
 export interface CitySnapshot {
   buildings: Building[];
-  /** Sum of building levels. */
-  size: number;
+  /** 0 an empty plot … (cityLevels.ts). */
+  level: number;
   population: number;
-  /** Units a month, per item: the most it takes at the full price; what it needs to grow (0: grows without it); what comes now. */
+  /** Before it is founded: what it is to be built of, and how far that is (0–1). */
+  site: { parts: CityCheck[]; done: number } | null;
+  /** The next level, and how far it is: days (of STEADY_DAYS) everything has been right. Null: there is none, or it isn't founded. */
+  next: { level: number; checks: CityCheck[]; days: number } | null;
+  /** The player may press the button (if there is the money). */
+  ready: boolean;
+  /** Days left of the holiday; null: there is none. What was put aside meanwhile ($). */
+  holiday: number | null;
+  due: number;
+  /** Units a month, per item: the most it takes at the full price; what comes now. */
   demand: Partial<Record<Item, number>>;
-  need: Partial<Record<Item, number>>;
   rate: Partial<Record<Item, number>>;
-  /** With these more a month it would grow (null: it has enough). */
-  missing: Partial<Record<Item, number>> | null;
-  /** Growth from its supply: share of the fastest (0…1). */
-  pace: number;
   /** Supply (0…1) per item: rate / demand; null before the first delivery. */
   satisfaction: Partial<Record<Item, number>> | null;
-  /** Growing right now: 'free' (small town), 'supplied', 'stalled' (needs supply), 'nopower', 'traffic' (its streets are jammed or missing) or 'waiting' (for the next chapter: guide.ts). */
-  growth: 'free' | 'supplied' | 'stalled' | 'nopower' | 'traffic' | 'waiting';
   /** Power: the plants' output now / what the city needs now (MW). */
   power: { supply: number; demand: number };
-  /** Power supply (0…1) of the last months, smoothed; null before the first month ends. */
+  /** Power supply (0…1) of the last weeks; null before it needs any. */
   powerSat: number | null;
-  /** There is enough power again: so many days until it counts; null: there isn't, or nothing was wrong. */
-  powerBack: number | null;
+  /** The lamps are on (it has had power). */
+  lit: boolean;
 }
 
 /** The saved part of the city. */
 export interface CitySave {
   seed: number;
+  level: number;
+  people: number;
   buildings: Building[];
+  /** What has been brought to build it of. */
+  site: Partial<Record<Item, number>>;
+  /** Days everything the next level asks for has been right. */
+  steady: number;
+  holiday: number | null;
+  /** Put aside during the holiday: units per item, money per line. */
+  aside: Partial<Record<Item, number>>;
+  due: Array<[number, number]>;
+  /** Days since life began again. */
+  awake: number;
   /** Deliveries of the last days (today first), and days since the first of them, per item. */
   recent?: Partial<Record<Item, { days: number[]; age: number }>>;
-  /** (From before `recent`: smoothed shares of the demand.) */
-  satisfaction?: Partial<Record<Item, number>> | null;
   month: number | null;
-  growthCarry: number;
-  powerSat?: number | null;
-  /** Its inside, once it has opened. */
+  powerSat: number | null;
+  lit: boolean;
+  /** Its inside, once it is founded. */
   town?: TownSave;
+}
+
+/** What a save of version 1 had instead (it grew by itself then). */
+export interface CitySaveV1 {
+  seed: number;
+  buildings: Building[];
+  recent?: CitySave['recent'];
+  month: number | null;
+  powerSat?: number | null;
+  town?: TownSave;
+}
+
+/**
+ * Such a city as one with levels: it keeps its people and gets the level they
+ * are enough for. `building`: its player was still in the first chapters,
+ * before the power: then it is to be founded yet, with what it `got`.
+ */
+export function cityFromV1(old: CitySaveV1, building: boolean, got: Partial<Record<Item, number>>): CitySave {
+  const had = old.buildings.reduce((a, b) => a + b.level, 0) * POP_PER_LEVEL, people = building ? 0 : Math.max(CITY_LEVELS[1].people, had);
+  return {
+    seed: old.seed,
+    level: levelOf(people),
+    people,
+    buildings: building ? [] : old.buildings,
+    site: building ? { plank: got.plank ?? 0, goods: got.goods ?? 0 } : {},
+    steady: 0,
+    holiday: null,
+    aside: {},
+    due: [],
+    awake: WAKE_DAYS,
+    recent: old.recent,
+    month: old.month,
+    powerSat: old.powerSat ?? null,
+    lit: (old.powerSat ?? 0) > 0.1,
+    town: building ? undefined : old.town,
+  };
 }
 
 type Listener = () => void;
@@ -146,19 +194,24 @@ export class CityDevelopment {
   private readonly byCell = new Map<string, Building>();
   private readonly listeners = new Set<Listener>();
   private size = 0;
+  private level = 0;
+  private people = 0;
+  private site: Partial<Record<Item, number>> = {};
+  private steady = 0;
+  private holiday: number | null = null;
+  private aside: Partial<Record<Item, number>> = {};
+  private due = new Map<number, number>();
+  private awake = WAKE_DAYS;
   /** Per item: deliveries of the last WINDOW days (today first), and days since the first of them. */
   private recent: Partial<Record<Item, { days: number[]; age: number }>> = {};
   private month: number | null = null;
-  /** Fractional growth steps carried between days. */
-  private growthCarry = 0;
   /** The map (seed) the city belongs to. */
   private seed: number | null = null;
-  /** Power now (MW) / Σ supply × days this month / days counted / smoothed supply share. */
+  /** Power now (MW), the winter's share of the need, the supply of the last weeks. */
   private powerNow = 0;
   private winter = 1;
   private powerSat: number | null = null;
-  /** It grows no bigger than this (levels), and does without power; null: free. */
-  private limit: number | null = null;
+  private lit = false;
 
   // Cached immutable snapshot so React's useSyncExternalStore gets a stable
   // reference between mutations (no re-render loops).
@@ -181,12 +234,17 @@ export class CityDevelopment {
     }
     this.cityCells = cells;
     this.byCell.clear();
-    this.size = 0;
+    this.size = this.level = this.people = this.steady = 0;
+    this.site = {};
+    this.holiday = null;
+    this.aside = {};
+    this.due.clear();
+    this.awake = WAKE_DAYS;
     this.recent = {};
     this.month = null;
-    this.growthCarry = 0;
     this.powerSat = null;
-    this.town.reset();
+    this.lit = false;
+    this.town.reset(map.seed);
     this.emit();
   }
 
@@ -194,11 +252,19 @@ export class CityDevelopment {
   exportState(): CitySave {
     return {
       seed: this.seed ?? 0,
+      level: this.level,
+      people: this.people,
       buildings: Array.from(this.byCell.values()).map((b) => ({ ...b })),
+      site: { ...this.site },
+      steady: this.steady,
+      holiday: this.holiday,
+      aside: { ...this.aside },
+      due: [...this.due],
+      awake: this.awake,
       recent: Object.fromEntries(Object.entries(this.recent).map(([k, r]) => [k, { days: r.days.map((n) => Math.round(n * 100) / 100), age: r.age }])),
       month: this.month,
-      growthCarry: this.growthCarry,
       powerSat: this.powerSat,
+      lit: this.lit,
       town: this.town.exportState(),
     };
   }
@@ -209,36 +275,40 @@ export class CityDevelopment {
     this.reset(map); // city cells + a clean slate, seed = map.seed
     for (const b of s.buildings) this.byCell.set(key(b.x, b.z), { x: b.x, z: b.z, level: b.level });
     this.size = s.buildings.reduce((a, b) => a + b.level, 0);
+    this.level = Math.min(TOP_LEVEL, s.level);
+    this.people = s.people;
+    this.site = { ...s.site };
+    this.steady = s.steady;
+    this.holiday = s.holiday;
+    this.aside = { ...s.aside };
+    this.due = new Map(s.due);
+    this.awake = s.awake;
     for (const it of CITY_ITEMS) {
-      const r = s.recent?.[it], share = s.satisfaction?.[it] ?? 0;
+      const r = s.recent?.[it];
       if (r) this.recent[it] = { days: Array.from({ length: WINDOW }, (_, i) => r.days[i] ?? 0), age: r.age };
-      // (An old save: as if its share of the demand had come evenly.)
-      else if (!s.recent && share > 0) this.recent[it] = { days: Array.from({ length: WINDOW }, () => (this.demandOf(it) * share) / MONTH), age: WINDOW };
     }
     this.month = s.month;
-    this.growthCarry = s.growthCarry;
-    this.powerSat = s.powerSat ?? null;
+    this.powerSat = s.powerSat;
+    this.lit = s.lit;
     this.town.importState(s.town);
     this.emit();
   }
 
-  /** The size as its needs see it. */
-  private asking(share: number): number {
-    const full = HALF_POPULATION / POP_PER_LEVEL;
-    return Math.min(full, this.size) + Math.max(0, this.size - full) * share;
+  /** Its size (in 40s of people) as its needs see it. */
+  private asking(share: number, people = this.people): number {
+    const full = BIG_FROM / POP_PER_LEVEL, size = people ? people / POP_PER_LEVEL : BUILDERS;
+    return Math.min(full, size) + Math.max(0, size - full) * share;
   }
   /** Units of `item` a month it takes at the full price (0 if the city doesn't take it). */
-  demandOf(item: Item): number {
+  demandOf(item: Item, people = this.people): number {
     const d = DEMAND[item];
-    // (While it is held back it buys like the whole small town: else what a beginner builds wouldn't pay.)
-    const levels = this.limit === null ? this.asking(BIG.items) : Math.max(this.size, UNSUPPLIED_LEVELS);
-    return d ? Math.round(d.base + d.perLevel * levels) : 0;
+    return d ? Math.round(d.base + d.perLevel * this.asking(BIG.items, people)) : 0;
+  }
+  /** What it would need with `people` in it: units a month, and power (MW, now). */
+  needsWith(people: number): { items: Partial<Record<Item, number>>; power: number } {
+    return { items: Object.fromEntries(CITY_ITEMS.map((it) => [it, people ? this.demandOf(it, people) : 0])), power: people ? this.asking(BIG.power, people) * POP_PER_LEVEL * POWER_PER_POP * this.winter : 0 };
   }
 
-  /** Units of `item` a month it needs to grow (as much of each; 0: it grows without it). */
-  needOf(item: Item): number {
-    return GROWTH_ITEMS.includes(item) ? Math.ceil(this.demandOf(item) * SUPPLY_MIN) : 0;
-  }
   /** Units of `item` that come a month now. */
   rateOf(item: Item): number {
     const r = this.recent[item];
@@ -258,11 +328,35 @@ export class CityDevelopment {
    */
   deliver(item: Item, n: number): number {
     if (n <= 0 || !DEMAND[item]) return 0;
-    const r = (this.recent[item] ??= { days: Array.from({ length: WINDOW }, () => 0), age: 0 });
-    const full = Math.min(n, Math.max(0, ((this.demandOf(item) - this.rateOf(item)) * this.counted(item)) / MONTH));
-    r.days[0] += n;
+    let full: number;
+    if (this.holiday !== null) {
+      // (Put aside: what it takes in the days it lasts at the most.)
+      const had = this.aside[item] ?? 0;
+      full = Math.min(n, Math.max(0, (this.demandOf(item) * HOLIDAY_DAYS) / MONTH - had));
+      this.aside[item] = had + n;
+    } else {
+      const r = (this.recent[item] ??= { days: Array.from({ length: WINDOW }, () => 0), age: 0 });
+      full = Math.min(n, Math.max(0, ((this.demandOf(item) - this.rateOf(item)) * this.counted(item)) / MONTH));
+      r.days[0] += n;
+      if (!this.level && item in CITY_LEVELS[1].need) this.site[item] = (this.site[item] ?? 0) + n;
+    }
     this.emit();
     return full + (n - full) * OVERSUPPLY_PRICE;
+  }
+  /** (transport) During the holiday the money for a delivery waits until life begins again. */
+  hold(amount: number, line: number): boolean {
+    if (this.holiday === null) return false;
+    this.due.set(line, (this.due.get(line) ?? 0) + amount);
+    this.emit();
+    return true;
+  }
+  /** What waited for the end of the holiday, per line; nothing while it lasts. */
+  takeDue(): Array<[line: number, amount: number]> {
+    if (this.holiday !== null || !this.due.size) return [];
+    const out = [...this.due];
+    this.due.clear();
+    this.emit();
+    return out;
   }
 
   /** The power plants' output now (MW); counted day by day in `advance`. */
@@ -278,37 +372,89 @@ export class CityDevelopment {
     if (this.town.founded) this.town.setGates(sides);
   }
 
-  /** It is to wait at this size (levels; guide.ts), or (null) not any more: its power counts from then on. */
-  setLimit(levels: number | null): void {
-    if (levels === this.limit) return;
-    this.limit = levels;
-    this.emit();
-  }
-
-  /** What the city needs now (MW). */
-  powerDemand(): number {
-    return this.asking(BIG.power) * POP_PER_LEVEL * POWER_PER_POP * this.winter;
+  /** What the city needs (MW); `now`: at this moment (nothing during the holiday, then a little more every day). */
+  powerDemand(now = false): number {
+    if (!this.level) return 0;
+    const all = this.asking(BIG.power) * POP_PER_LEVEL * POWER_PER_POP * this.winter;
+    return !now ? all : this.holiday !== null ? 0 : (all * Math.min(WAKE_DAYS, this.awake)) / WAKE_DAYS;
   }
   /** How much of the power it needs it gets now (0–1). */
   private powerShare(): number {
-    const need = this.powerDemand();
+    const need = this.powerDemand(true);
     return need > 0 ? Math.min(1, this.powerNow / need) : 1;
-  }
-  /** Short of power until now, but there is enough again: days until it grows on; null: not so. */
-  private powerBack(): number | null {
-    const now = this.powerShare();
-    if (this.powerSat === null || this.powerSat >= POWER_MIN || now <= POWER_MIN + 0.01) return null;
-    return Math.max(1, Math.ceil(POWER_BACK * Math.log((now - this.powerSat) / (now - POWER_MIN))));
   }
   /** The winter's share of it now: 1 in summer … WINTER in January (plant.ts). */
   winterShare(): number {
     return this.winter;
   }
 
+  // ------------------------------------------------------------------ levels
+
+  /** What the next level asks for. (The people inside only if somebody runs that.) */
+  private checks(): CityCheck[] {
+    const { need } = CITY_LEVELS[this.level + 1];
+    const items = (Object.entries(need) as Array<[Item, number]>).map(([id, n]) => {
+      const now = this.level ? this.rateOf(id) : (this.site[id] ?? 0);
+      return { id, now, need: n, ok: now >= n - 0.5 };
+    });
+    if (!this.level) return items;
+    const power = this.powerShare(), out: CityCheck[] = [...items, { id: 'power', now: power, need: POWER_MIN, ok: power >= POWER_MIN }];
+    if (this.town.founded) {
+      const now = this.town.arriving();
+      out.push({ id: 'trips', now: now ?? 0, need: ARRIVE_MIN, ok: now !== null && now >= ARRIVE_MIN && this.town.report().state !== 'cut' });
+    }
+    return out;
+  }
+  private get ready(): boolean {
+    if (this.level >= TOP_LEVEL || this.holiday !== null) return false;
+    return this.level ? this.steady >= STEADY_DAYS : this.checks().every((c) => c.ok);
+  }
+  /** The player pressed the button (and paid the price): one level up, and a holiday. False: it isn't ready. */
+  rise(): boolean {
+    if (!this.ready) return false;
+    this.level++;
+    this.people = Math.max(this.people, CITY_LEVELS[this.level].people);
+    this.steady = 0;
+    this.holiday = HOLIDAY_DAYS;
+    this.site = {};
+    this.aside = {};
+    if (!this.town.founded) this.found();
+    this.town.setOutside(this.people, this.shelves());
+    this.town.rest();
+    this.emit();
+    return true;
+  }
+  /** The holiday is over. */
+  startLife(): void {
+    if (this.holiday === null) return;
+    this.holiday = null;
+    this.awake = 1;
+    this.town.wake();
+    this.emit();
+  }
+  private found(): void {
+    if (this.level && !this.town.founded && this.sides) this.town.found(this.seed ?? 1, this.sides, this.people);
+  }
+
   /** `days` whole game days passed; it is now `dateMs`. */
   advance(days: number, dateMs: number, rng: () => number = Math.random): void {
     if (days <= 0) return;
     this.winter = winterOf(dateMs);
+    this.month = monthOf(dateMs);
+    if (this.holiday !== null) {
+      this.holiday -= days;
+      if (this.holiday <= 0) this.startLife();
+    } else this.live(days);
+    this.found();
+    this.town.setOutside(this.people, this.shelves());
+    this.town.month(this.month);
+    // The houses on the map: soon as many as there are people for.
+    for (let left = Math.round(this.people / POP_PER_LEVEL) - this.size, n = days * Math.max(1, Math.ceil(left / 15)); left > 0 && n > 0; left--, n--) this.grow(rng);
+    this.emit();
+  }
+  /** Days with life in it: what is used and counted. */
+  private live(days: number): void {
+    this.awake += days;
     for (const it of CITY_ITEMS) {
       const r = this.recent[it];
       if (!r) continue;
@@ -316,19 +462,16 @@ export class CityDevelopment {
       r.age += days;
       if (!r.days.some((n) => n > 0)) delete this.recent[it];
     }
-    const m = monthOf(dateMs), sat = this.powerSat;
-    if (this.limit === null) {
-      const was = sat ?? 1, now = this.powerShare();
-      this.powerSat = now + (was - now) * Math.exp(-days / (now > was ? POWER_BACK : POWER_FADE));
-    }
-    let changed = this.tendTown(m) || m !== this.month || Math.round((sat ?? -1) * 100) !== Math.round((this.powerSat ?? -1) * 100);
-    this.month = m;
-    this.growthCarry += days * this.growthPerDay();
-    while (this.growthCarry >= 1) {
-      this.growthCarry -= 1;
-      if (this.grow(rng)) changed = true;
-    }
-    if (changed) this.emit();
+    if (!this.level) return;
+    const share = this.powerShare();
+    this.powerSat = share + ((this.powerSat ?? share) - share) * Math.exp(-days / POWER_FADE);
+    this.lit = share > 0.1;
+    if (this.level >= TOP_LEVEL || this.steady >= STEADY_DAYS) return;
+    this.steady = this.checks().every((c) => c.ok) ? Math.min(STEADY_DAYS, this.steady + days) : Math.max(0, this.steady - days / 2);
+  }
+  /** How well the shops inside are supplied (0–1). */
+  private shelves(): number {
+    return Math.max(0.25, Object.keys(this.recent).length ? this.share('goods') : 0.6);
   }
 
   getSnapshot(): CitySnapshot {
@@ -350,45 +493,6 @@ export class CityDevelopment {
   }
 
   // ------------------------------------------------------------------ inner
-
-  private meanSatisfaction(): number {
-    return GROWTH_ITEMS.reduce((a, it) => a + this.share(it), 0) / GROWTH_ITEMS.length;
-  }
-
-  /** Open the inside when its time has come; tell it about the city outside. True: something changed. */
-  private tendTown(month: number): boolean {
-    const people = this.size * POP_PER_LEVEL, was = this.snapshot.growth;
-    if (!this.town.founded && this.sides && people >= TOWN_OPENS) this.town.found(this.seed ?? 1, this.sides);
-    this.town.setOutside(people, Math.max(0.25, Object.keys(this.recent).length ? this.share('goods') : 0.6));
-    this.town.month(month);
-    return this.growthMode() !== was;
-  }
-
-  private growthMode(): CitySnapshot['growth'] {
-    if (this.limit !== null && this.size >= this.limit) return 'waiting';
-    if (this.size < UNSUPPLIED_LEVELS) return 'free';
-    if (this.powerSat !== null && this.powerSat < POWER_MIN) return 'nopower';
-    if (this.meanSatisfaction() < SUPPLY_MIN) return 'stalled';
-    return this.town.growth() > 0.25 ? 'supplied' : 'traffic';
-  }
-
-  private growthPerDay(): number {
-    const mode = this.growthMode();
-    if (mode === 'free') return GROWTH_BASE;
-    if (mode !== 'supplied') return 0;
-    // Fuel isn't needed to grow, but a city that gets it grows faster.
-    return GROWTH_SUPPLIED * this.supplyPace() * this.town.growth();
-  }
-  private missing(): Partial<Record<Item, number>> | null {
-    const lack = SUPPLY_MIN - this.meanSatisfaction();
-    if (lack <= 0) return null;
-    // (What it has more than enough of makes up for some of the other.)
-    const short = GROWTH_ITEMS.map((it) => [it, Math.ceil(Math.min(this.needOf(it) - this.rateOf(it), lack * GROWTH_ITEMS.length * this.demandOf(it)))] as const);
-    return Object.fromEntries(short.filter(([, n]) => n > 0));
-  }
-  private supplyPace(): number {
-    return this.meanSatisfaction() * (1 + FUEL_BONUS * this.share('fuel'));
-  }
 
   /** One growth step: a new building or a level up. False if it hit a maxed one. */
   private grow(rng: () => number): boolean {
@@ -414,19 +518,24 @@ export class CityDevelopment {
       // Shallow copies so consumers can't mutate state and identities change
       // when levels change (helps React diffing).
       buildings: Array.from(this.byCell.values()).map((b) => ({ ...b })),
-      size: this.size,
-      population: this.size * POP_PER_LEVEL,
+      level: this.level,
+      population: this.people,
+      site: this.level ? null : this.building(),
+      next: this.level && this.level < TOP_LEVEL ? { level: this.level + 1, checks: this.checks(), days: this.steady } : null,
+      ready: this.ready,
+      holiday: this.holiday === null ? null : Math.ceil(this.holiday),
+      due: [...this.due.values()].reduce((a, n) => a + n, 0),
       demand: per((it) => this.demandOf(it)),
-      need: per((it) => this.needOf(it)),
       rate: per((it) => this.rateOf(it)),
-      missing: this.missing(),
-      pace: this.supplyPace() / (1 + FUEL_BONUS),
       satisfaction: Object.keys(this.recent).length ? per((it) => this.share(it)) : null,
-      growth: this.growthMode(),
-      power: { supply: this.powerNow, demand: this.powerDemand() },
+      power: { supply: this.powerNow, demand: this.powerDemand(true) },
       powerSat: this.powerSat,
-      powerBack: this.powerBack(),
+      lit: this.lit,
     };
+  }
+  private building(): CitySnapshot['site'] {
+    const parts = this.checks();
+    return { parts, done: parts.reduce((a, c) => a + Math.min(1, c.now / c.need), 0) / parts.length };
   }
 
   private emit(): void {

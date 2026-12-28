@@ -7,13 +7,14 @@ import { chromium } from 'playwright';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { createServer, preview } from 'vite';
 
-/** The saved game (the city just big enough for buses inside), with a refinery put in near the middle of the map (it has none), and where that is. */
+/** The saved game (its village ready to become a small town), with a refinery put in near the middle of the map (it has none), and where that is. */
 async function savedGame() {
-  const data = JSON.parse(gunzipSync(readFileSync(new URL('../tests/fixtures/save-v1.json.gz', import.meta.url))).toString());
-  const houses = data.city.buildings;
-  for (let k = 0; houses.reduce((a, b) => a + b.level, 0) < 90; k++) if (houses[k % houses.length].level < 5) houses[k % houses.length].level++;
+  const raw = JSON.parse(gunzipSync(readFileSync(new URL('../tests/fixtures/save-v1.json.gz', import.meta.url))).toString());
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   const S = await vite.ssrLoadModule('/src/sim/index.ts');
+  const data = S.migrate(raw);
+  Object.assign(data.city, { steady: S.STEADY_DAYS, lit: true });
+  data.game.money = Math.max(data.game.money, 60_000);
   const terrain = new S.TerrainStore({ seed: 1 });
   terrain.load(S.mapOf(data));
   const n = data.map.size, spots = [];
@@ -96,17 +97,26 @@ async function plant(page) {
   await page.screenshot({ path: `${out}plant.png` });
   await back(view, 'az erőmű belseje');
 }
-/** The city opens by itself at 2000 people; a road is drawn in it. */
+/** The village is raised to a small town: the question, the holiday, life again; then a road and buses are drawn in it. */
 async function town(page) {
-  const name = 'a város belseje', enter = page.getByText('Belépek a városba');
-  if (!check(await enter.waitFor({ timeout: 60_000 }).then(() => true, () => false), `${name}: megnyílik 2000 lakosnál`)) return;
-  await enter.click();
-  const view = page.locator('.fv');
-  // (Big enough for buses, too: said once.)
-  check(await page.getByText('Jöhet a busz!').waitFor({ timeout: 60_000 }).then(() => true, () => false), `${name}: a busz bejelentése`);
+  const name = 'a város belseje', view = page.locator('.fv'), seen = (what) => what.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+  const raise = page.locator('.citycard .cty__go');
+  if (!check(await seen(raise), 'a város kártyáján ott a gomb')) return;
+  // (Far away the card is tiny.)
+  await raise.dispatchEvent('click');
+  const box = page.locator('.ctw .ui-over__box');
+  check((await seen(box)) && /1\. szint → 2\. szint/i.test(await box.innerText()), 'szintlépés előtt: mi jön, és mennyi kell majd');
+  await page.screenshot({ path: `${out}town-ask.png` });
+  await box.locator('.is-main').click();
+  check(await seen(page.getByText('Gratulálunk!')), 'szintlépés: gratuláció, bent a városban');
+  await page.waitForTimeout(5000);
+  await page.screenshot({ path: `${out}town-feast.png` });
+  await page.getByText('Ünnepeljünk!').click();
+  await view.getByText('Kezdődjön az élet!').click();
+  check(await seen(view.getByText('A 3. szinthez')), 'az ünnep után: mi kell a következő szinthez');
+  check(await seen(page.getByText('Jöhet a busz!')), `${name}: a busz bejelentése`);
   await page.getByText('Később').first().click();
   check(await view.getByText('Hogy megy a város?').waitFor({ timeout: 90_000 }).then(() => true, () => false), 'a város kártyája');
-  const roads = async () => Number.parseInt(await view.locator('.fv-tool__cost').first().innerText(), 10), had = await roads();
   // Down from the end of the street below the town hall: always free there.
   const camera = new PerspectiveCamera(26, 1280 / 760, 1, 260), far = 42, turn = 0.12, tilt = 0.98;
   camera.position.set(-5 + Math.sin(turn) * Math.cos(tilt) * far, Math.sin(tilt) * far, 0.5 + Math.cos(turn) * Math.cos(tilt) * far);
@@ -117,17 +127,17 @@ async function town(page) {
     return [((p.x + 1) / 2) * 1280, ((1 - p.y) / 2) * 760];
   };
   // (A slow machine takes long to glide to the opening view: again, until it is there.)
-  let left = had;
-  for (let i = 0; i < 12 && left >= had; i++) {
+  let cost = '';
+  for (let i = 0; i < 12 && !cost; i++) {
     await page.waitForTimeout(4000);
     await page.mouse.move(...at(21, 19));
     await page.mouse.down();
     for (const z of [20, 21, 22]) await page.mouse.move(...at(21, z), { steps: 3 });
-    await page.mouse.up();
     await page.waitForTimeout(1500);
-    left = await roads();
+    cost = /Ez az út eddig: \$\d+/.exec(await view.locator('.fv-hint').innerText())?.[0] ?? '';
+    await page.mouse.up();
   }
-  check(left < had, `út rajzolása egérrel (${had} → ${left})`);
+  check(cost, `út rajzolása egérrel, és kiírja az árát (${cost})`);
   // A line of buses along the street below the town hall.
   await view.locator('.fv-tool', { hasText: 'Busz' }).click();
   let line = false;
@@ -146,6 +156,21 @@ async function town(page) {
     line = await view.locator('.twn-line').first().waitFor({ timeout: 5000 }).then(() => true, () => false);
   }
   check(line, 'buszvonal rajzolása egérrel');
+  // How people get about: the card, a place opened in it, the pages on how it works.
+  await page.keyboard.press('k');
+  // (The slowest are on top, those without a road first: the last one has times.)
+  await view.locator('.trp-row .trp-line').last().click();
+  check(/Autóval \d+ mp/.test((await view.locator('.trp-detail').innerText({ timeout: 10_000 }).catch(() => '')).replace(/\s+/g, ' ')), 'közlekedés: mennyi idő odaérni, és miből áll');
+  await page.screenshot({ path: `${out}town-trips.png` });
+  await view.locator('.trp-tabs button').nth(1).click();
+  const pages = view.locator('.gdp nav button'), titles = new Set();
+  for (let i = 0; i < (await pages.count()); i++) {
+    await pages.nth(i).click();
+    titles.add(await view.locator('.gdp h2').innerText());
+  }
+  check(titles.size === 7, `közlekedés: a leírás oldalai (${titles.size})`);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('k');
   await page.screenshot({ path: `${out}town.png` });
   await back(view, name);
 }

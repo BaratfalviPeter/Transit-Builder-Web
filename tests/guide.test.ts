@@ -29,7 +29,6 @@ class Newcomer {
     return { map: this.terrain.getMap(), transport: this.transport, production: this.production, city: this.city.getSnapshot(), town: this.city.town };
   }
   look(): string | undefined {
-    this.city.setLimit(this.guide.cityLimit());
     this.guide.update(this.world);
     return CHAPTERS[this.guide.getSnapshot().chapter]?.tasks[this.guide.getSnapshot().now]?.id;
   }
@@ -99,7 +98,7 @@ describe('fejezetek', () => {
     expect(guide.claim()).toBe(CHAPTERS[0].reward);
     expect(guide.claim()).toBe(0);
     expect(guide.lockOf(CellType.Factory)).toBeNull();
-    expect(guide.lockOf(CellType.Mine)).toBe(2);
+    expect(guide.lockOf(CellType.Mine)).toBe(3);
     expect(n.look()).toBe('factory stop');
   });
 
@@ -115,18 +114,12 @@ describe('fejezetek', () => {
     expect(guide.getSnapshot().done[3]).toBe(true);
   });
 
-  it('a város a fejezet végéig megvár, és addig nem számít az áram', () => {
-    n.days(300);
-    const c = n.city.getSnapshot();
-    expect(c.size).toBe(CHAPTERS[0].city);
-    expect(c.growth).toBe('waiting');
-    expect(c.powerSat).toBeNull();
-    // It buys as much as the whole small town.
-    expect(c.demand.plank).toBe(60);
-    n.guide.skip();
-    n.look();
-    n.days(40);
-    expect(n.city.getSnapshot().size).toBeGreaterThan(c.size);
+  it('a várost a harmadik fejezetben alapítja meg a játékos, és csak utána jön az áram', () => {
+    expect(CHAPTERS.map((c) => c.tasks.map((t) => t.id)).findIndex((t) => t.includes('found'))).toBe(2);
+    expect(CHAPTERS.findIndex((c) => c.tasks.some((t) => t.id === 'power'))).toBe(3);
+    n.days(200);
+    expect(n.city.getSnapshot()).toMatchObject({ level: 0, population: 0, powerSat: null });
+    expect(n.city.powerDemand()).toBe(0);
   });
 
   it('minden eszköz és ipar kinyílik, a kihagyás ugyanannyi pénzt ad, mint a végigjátszás', () => {
@@ -138,7 +131,6 @@ describe('fejezetek', () => {
     expect(guide.skip()).toBe(0);
     expect(tools.every((t) => guide.allows(t))).toBe(true);
     expect(guide.lockOf(CellType.OilRig)).toBeNull();
-    expect(guide.cityLimit()).toBeNull();
   });
 
   it('a mentés megőrzi; a fejezetek előtti mentésben minden nyitva', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CellType, CityDevelopment, GameState, GOAL_POPULATION, TerrainStore, type Item } from '../src/sim';
+import { CellType, CityDevelopment, GameState, TerrainStore } from '../src/sim';
 import { Pace } from '../src/sim/pace';
 import { ProductionSim } from '../src/sim/production';
 import { flatWorld, stop } from './helpers/world';
@@ -67,64 +67,16 @@ describe('termelés', () => {
   });
 });
 
-describe('város', () => {
-  /** `months` of a city that gets `share` of what it asks for (and `power` of its electricity). */
-  const live = (months: number, share: number, power = 1) => {
-    const city = new CityDevelopment(new TerrainStore({ seed: 5 }).getMap());
-    let q = 1;
-    const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647;
-    for (let d = 1; d <= months * 30; d++) {
-      for (const it of ['goods', 'plank'] as Item[]) if (share) city.deliver(it, (city.demandOf(it) * share) / 28);
-      city.setPower(city.powerDemand() * power);
-      city.advance(1, Date.UTC(1970, 0, 1) + d * DAY, rnd);
-    }
-    return city.getSnapshot();
-  };
-
-  it('ellátás nélkül kisvárosként megáll', () => {
-    const c = live(18, 0);
-    expect(c.growth).toBe('stalled');
-    expect(c.population).toBeLessThan(GOAL_POPULATION / 2);
-    expect(live(24, 0).population).toBe(c.population);
-  });
-
-  it('ellátva tovább nő, áram nélkül nem', () => {
-    const fed = live(18, 1);
-    expect(fed.growth).toBe('supplied');
-    expect(fed.population).toBeGreaterThan(live(18, 0).population * 1.5);
-    expect(live(18, 1, 0.3).growth).toBe('nopower');
-  });
-  it('ha megint van elég áram, megmondja, mikor nő tovább, és akkor nő is', () => {
-    const map = new TerrainStore({ seed: 5 }).getMap(), c = new CityDevelopment(map);
-    c.importState({ ...c.exportState(), buildings: Array.from({ length: 10 }, (_, i) => ({ x: i, z: 0, level: 5 })), powerSat: 0.54 }, map);
-    let d = 0;
-    const day = () => {
-      for (const it of ['goods', 'plank'] as Item[]) c.deliver(it, c.demandOf(it) / 28);
-      c.setPower(c.powerDemand() * 1.4);
-      c.advance(1, Date.UTC(1970, 0, 1) + ++d * DAY, () => 0);
-      return c.getSnapshot();
-    };
-    const first = day(), left = first.powerBack!;
-    expect(first.growth).toBe('nopower');
-    expect(left).toBeGreaterThan(5);
-    expect(left).toBeLessThan(20);
-    for (let i = 1; i < left; i++) day();
-    for (let i = 0; i < 2; i++) day();
-    expect(c.getSnapshot()).toMatchObject({ growth: 'supplied', powerBack: null });
-  });
-});
-
 describe('mennyi kell a városnak havonta', () => {
   const DAY1 = Date.UTC(1970, 0, 1);
-  /** A city of 2000, `days` of it with `goods` / `plank` a month coming in loads of 20. */
+  /** A village of 2000, `days` of it with `goods` / `plank` a month coming in loads of 20. */
   const city = (days: number, goods: number, plank: number) => {
     const map = new TerrainStore({ seed: 5 }).getMap(), c = new CityDevelopment(map);
-    c.importState({ ...c.exportState(), buildings: Array.from({ length: 10 }, (_, i) => ({ x: i, z: 0, level: 5 })), powerSat: 1 }, map);
+    c.importState({ ...c.exportState(), level: 1, people: 2000, powerSat: 1 }, map);
     const due = { goods: 0, plank: 0 };
     for (let d = 1; d <= days; d++) {
       for (const [it, n] of [['goods', goods], ['plank', plank]] as const) if ((due[it] += n / 30) >= 20) c.deliver(it, (due[it] -= 20) * 0 + 20);
       c.setPower(1e5);
-      // (It doesn't grow meanwhile: what it asks for stays the same.)
       c.advance(1, DAY1 + d * DAY, () => 0);
     }
     return c;
@@ -138,30 +90,14 @@ describe('mennyi kell a városnak havonta', () => {
     }
   });
 
-  it('amennyit kér a fejlődéshez, annyi elég; ha kevés, megmondja, mennyi hiányzik', () => {
-    const { need } = city(1, 0, 0).getSnapshot();
-    expect(city(200, need.goods! + 10, need.plank! + 10).getSnapshot()).toMatchObject({ growth: 'supplied', missing: null });
-    const few = city(200, need.goods! * 0.4, 0).getSnapshot();
-    expect(few.growth).toBe('stalled');
-    // What is on its card adds up: needed − delivered = missing.
-    for (const it of ['goods', 'plank'] as const) expect(Math.abs(few.need[it]! - few.rate[it]! - few.missing![it]!)).toBeLessThanOrEqual(1);
-    // Plenty of one makes up for the other.
-    expect(city(200, need.goods! * 2 + 10, 0).getSnapshot().growth).toBe('supplied');
-  });
-
   it('teljes áron annyit vesz, amennyit havonta kér', () => {
     const c = city(1, 0, 0), most = c.demandOf('goods');
     expect(c.deliver('goods', most)).toBe(most);
     expect(c.deliver('goods', 40)).toBe(10);
   });
 
-  it('a régi mentés ellátottsága megmarad, az új mentés oda-vissza ugyanaz', () => {
-    const map = new TerrainStore({ seed: 5 }).getMap(), c = city(100, 60, 30);
-    const { recent: _, ...old } = c.exportState();
-    const was = new CityDevelopment(map);
-    was.importState({ ...old, satisfaction: { goods: 0.5, plank: 0.3 } }, map);
-    expect(was.getSnapshot().satisfaction!.goods).toBeCloseTo(0.5, 1);
-    const again = new CityDevelopment(map);
+  it('oda-vissza mentve ugyanannyi jön', () => {
+    const map = new TerrainStore({ seed: 5 }).getMap(), c = city(100, 60, 30), again = new CityDevelopment(map);
     again.importState(JSON.parse(JSON.stringify(c.exportState())), map);
     expect(again.getSnapshot().rate).toEqual(c.getSnapshot().rate);
   });

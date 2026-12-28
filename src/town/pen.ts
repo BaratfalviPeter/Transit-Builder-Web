@@ -18,6 +18,7 @@ export class Pen {
   why: string | null = null;
   /** Cells drawn since the button went down. */
   drawn = 0;
+  private had = 0;
   private x = 0;
   private z = 0;
 
@@ -27,12 +28,18 @@ export class Pen {
     return this.at >= 0;
   }
 
+  /** What was drawn since the button went down has cost so much. */
+  cost(): number {
+    return this.town.value - this.had;
+  }
+
   /** The button went down at a point (in cells). */
   begin(x: number, z: number): void {
     this.at = -1;
     this.over = null;
     this.why = null;
     this.drawn = 0;
+    this.had = this.town.value;
     const cx = Math.round(x), cz = Math.round(z);
     if (!inTown(cx, cz)) return;
     const c = cell(cx, cz), t = this.town, p = t.placeAt(c);

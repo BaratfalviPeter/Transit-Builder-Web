@@ -11,7 +11,7 @@
 
 import type { ContractSave } from './contracts';
 import type { HwDir } from './highway';
-import type { CitySave } from './CityDevelopment';
+import { cityFromV1, type CitySave, type CitySaveV1 } from './CityDevelopment';
 import type { GameSave } from './GameState';
 import type { GuideSave } from './guide';
 import type { ProductionSave } from './production';
@@ -21,7 +21,7 @@ import type { Line } from './transport';
 
 export const SAVE_KEY = 'transit-builder:save';
 /** Bump when the format changes incompatibly, with a step in MIGRATIONS (below). */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /** The map as plain JSON (its Set / Map fields as arrays). */
 type MapSave = Omit<TerrainMap, 'cleared' | 'controls' | 'dirt' | 'highway' | 'ramps' | 'roadDiag' | 'roadCut'> & {
@@ -114,7 +114,20 @@ export function writeSave(p: SaveParts): boolean {
  * format changes: raise SAVE_VERSION, add the step here, and add a save of the
  * old version to tests/fixtures (tests/save.test.ts loads them all).
  */
-export const MIGRATIONS: Readonly<Record<number, (old: SaveData) => SaveData>> = {};
+export const MIGRATIONS: Readonly<Record<number, (old: SaveData) => SaveData>> = {
+  // The city got levels (it grew by itself), and its chapter comes before the power's.
+  1: (old) => {
+    const g = old.guide, early = !!g && g.chapter < 2;
+    const { halfAt, ...game } = old.game as GameSave & { halfAt?: number | null };
+    return {
+      ...old,
+      city: cityFromV1(old.city as unknown as CitySaveV1, early, g?.got ?? {}),
+      // (Before the lines inside, 5000 people were the goal.)
+      game: { ...game, goalAt: halfAt === undefined ? null : game.goalAt },
+      ...(g ? { guide: { ...g, chapter: [0, 1, 3, 2][g.chapter] ?? g.chapter } } : {}),
+    };
+  },
+};
 
 /** A parsed save brought up to version `to`; null if it isn't a save, or there is no way to (e.g. it's newer). */
 export function migrate(raw: unknown, to = SAVE_VERSION, steps = MIGRATIONS): SaveData | null {

@@ -7,7 +7,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 | Kész | Következik (megbeszélt sorrend) | Csak ötlet |
 |---|---|---|
-| utak, autópálya, vasút, raktár | pénz hangolása, külső tesztelők | munkások a városból |
+| utak, autópálya, vasút, raktár | mentés fájlba, automatikus grafika, pénz hangolása, külső tesztelők | munkások a városból |
 | olajlánc a finomítóig | új árulánc (élelmiszer) | sokszínű ipar, épületek anyagból |
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
 | a gyár, a bánya, a fatelep, az erőmű, a finomító és a város belseje (busz, villamos, metró is) | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
@@ -15,18 +15,26 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 | új felület: csoportos eszköztár, járattáblázat, ☰ menü | | |
 | az első 30 perc: négy fejezet, jutalmakkal | | |
 | busz, villamos, metró: előbb a megállók, aztán a vonalak; nyereségadó | | |
+| a város szintjei: alapítás üres telekről, 5 szint gombnyomásra, ünnep, ízelítő a megyékből | | |
 | hibanapló (🐞): kép, hely, megjegyzés egy fájlban | | |
 
 ## MVP (2026-12-27, a felhasználóval megbeszélve)
 
 - A **város belseje az MVP része** („úgy a kerek”). Utána csiszolás és külső tesztelők, csak azután új tartalom.
+- **A város szintjei + ünnep: KÉSZ** (2026-12-28, kipróbálásra vár). Üres telek (0. szint), amit deszkából és áruból a játékos alapít meg, aztán 5 szint gombnyomásra; mind elérhető másik megye nélkül. A végén kis ízelítő a többi megyéből.
+  Terv képekben: [`docs/tervek/varos-szintek/`](docs/tervek/varos-szintek/README.md).
+- **Utána a tesztelőknek:** mentés fájlba, automatikus grafikai fokozat, pénz hangolása, a városkártya ne takarja a menüt.
+- **❗ BESZÉLNÜNK KELL RÓLA: a nyereségadó** (a felhasználó kérte, hogy jegyezzük fel). Most: havi $4000-ig 0, fölötte 30%, $10 000 fölött 50%.
 - **Az első 20–30 perc kritikus:** egy új játékosnak se legyen túl nehéz és túl sok egyszerre.
   KÉSZ (kipróbálásra vár): 4 fejezet lakatokkal, egyszerre egy feladat, jutalom és „Gratulálunk!” ablak, „Mindent nyiss meg”. A részletek a README-ben és a `CLAUDE.md`-ben.
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.
 - **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
-- Javaslat, még nem döntött: mentés letöltése fájlba, automatikus grafikai fokozat.
+
+## A város közlekedése (a „Közlekedés” fül kész, 2026-12-28: [`docs/tervek/varos-kozlekedes`](docs/tervek/varos-kozlekedes/README.md))
+
+- 💡 **Buszsáv** (ötlet, nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
 
 ## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; terv, még nincs elkezdve)
 
@@ -39,7 +47,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 - **Bányamenedzser**: $20 000 + havi $2000, magától nyitja az új járatokat.
 - **Beállt értékek**: csak a közeli megye fut részletesen, a többi havi számokkal (termel / fogyaszt / szállít) megy tovább, és úgy marad, ahogy a játékos beállította.
 - **Egy nagy térkép**: kizoomolva vázlat ikonokkal, bezoomolva a mostani nézet köddel.
-- Sorrend: 1) gombnyomásos város, ünnep, bányamenedzser a mostani térképen, 2) külső tesztelők, 3) második megye és a vasút köztük, 4) a többi.
+- Sorrend: 1) gombnyomásos város és ünnep a mostani térképen: KÉSZ, 2) külső tesztelők, 3) második megye, a vasút köztük és a bányamenedzser, 4) a többi.
 
 ## Fuvar határidővel (a felhasználó: „nagyon jó ötlet, visszatérünk rá, ez még kelleni fog”; még nincs elkezdve)
 
@@ -52,7 +60,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 Hogy a nagy hálózat pénzének legyen célja: kórház, park, stadion, egyetem.
 
 - Egyenként nagyon drága (több százezer $), a játékos teszi le a város belsejében, és helyet foglal.
-- Mindegyik ad valamit: gyorsabb növekedés a 10 000 lakos felé, és új úti cél (több forgalom!).
+- Mindegyik ad valamit: valami kézzelfoghatót a városnak, és új úti cél (több forgalom!).
 - Lehetne lépésekben épülő: a térképről deszkát, árut is kér hozzá, így a szállításnak is van dolga.
 
 ## Makro és mikro nézet
@@ -177,7 +185,7 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
   - Javaslat: mindenki a leggyorsabbat választja (gyalog / autó / tömegközlekedés, a sétát és a várakozást is beleszámolva); a vonal akkor jó, ha közel a megálló, sűrűn jár, és nincs tele. A metró korlátja a férőhely és az ár, a busz és a villamos hordja rá az utasokat.
   - Nyitás (a bottal hangolva): 2000 utak, 3500 busz, 5500 villamos, 8000 metró. A mostani utak 5000–6000 lakos körül telnek meg, a busznak akkorra kell jönnie.
   - LÁTVÁNYTERV (2026-12-27, jóváhagyva, megépítve): `docs/tervek/varos/k1-busz.jpg` … `k5-dontes.jpg`, a kész belső város stílusában. Busz a mostani utcákon (beáll a dugóba), villamos füves, kettős sínen az út mellett (a kereszteződésben ő kap zöldet), metrónézet (a város elhalványul, a vonalak és szerelvények világosak), vonal húzása megállótól megállóig + járműszám.
-  - PÉNZ ÉS KIHÍVÁS (megépítve): az út véges marad (a boltban negyedévenként 2 csomag), a pénz a tömegközlekedésre megy: jármű, sín, alagút és havi fenntartás, amit a jegyek csak részben hoznak vissza. A végső cél 10 000 lakos (12 000 volt a terv, de azt az automata játékos sem érte el), az 5000 félidő. 5000 fölött a kereslet és az áramigény laposabban nő, különben kint nem lehetne ellátni.
+  - PÉNZ ÉS KIHÍVÁS (megépítve): az út 2026-12-28 óta mezőnként pénzbe kerül (előtte véges készlet volt), a pénz nagyobb része a tömegközlekedésre megy: jármű, sín, alagút és havi fenntartás, amit a jegyek csak részben hoznak vissza. A végső cél 10 000 lakos (12 000 volt a terv, de azt az automata játékos sem érte el), az 5000 félidő. 5000 fölött a kereslet és az áramigény laposabban nő, különben kint nem lehetne ellátni.
   - KÉSŐBBI ÖTLET: látszódjon, melyik ház melyik vonallal jár; éjszakai járat; végállomás-hurok; a villamos sínje az utca közepén.
 
 > A felhasználó jóváhagyta irányként („ez mehet a tervekbe”). Kint Transport

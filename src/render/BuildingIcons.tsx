@@ -31,7 +31,7 @@ import {
   type TerrainMap,
 } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
-import { formatPower } from './CityLabel';
+import { formatPower } from '../ui/CityCard';
 import './buildingIcons.css';
 
 /** Grass surface top, in cellSize units (icons float above the cell top). */

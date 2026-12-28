@@ -17,15 +17,6 @@
 .ind__dim {
   color: var(--ui-dim);
 }
-.ind__city .citycard__row {
-  grid-template-columns: 78px 1fr auto;
-  column-gap: 8px;
-}
-.ind__city .citycard__last,
-.ind__city .citycard__growth {
-  font-size: 12px;
-  white-space: normal;
-}
 .ind__head {
   margin-top: 6px;
   font-weight: 700;

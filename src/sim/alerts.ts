@@ -11,7 +11,8 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import type { CitySnapshot } from './CityDevelopment';
+import { POWER_MIN, type CitySnapshot } from './CityDevelopment';
+import { CITY_LEVELS } from './cityLevels';
 import { KINDS, type TownSim } from './town';
 import { CROWD, RIDES } from './transit';
 import type { MonthRecord } from './GameState';
@@ -219,24 +220,18 @@ export function findProblems({ map, transport, production, city, town, history }
     }
   }
 
-  if (city.growth === 'stalled' || (city.growth === 'nopower' && city.powerBack === null)) {
-    const b = cityBounds(map);
-    out.push({
-      key: `city ${city.growth}`,
-      icon: city.growth === 'nopower' ? '⚡' : '🏙️',
-      text: city.growth === 'nopower' ? 'A város nem nő: kevés az áram' : 'A város nem nő: kevés az áru és a deszka',
-      hint: city.growth === 'nopower' ? 'Nézz be az erőműbe: elég-e a szén, a kazán, a gép?' : 'Vigyél több árut és deszkát a város kapuihoz.',
-      at: b ? [(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2] : undefined,
-      tone: 'bad',
-      after: 10,
-    });
+  if (city.ready || (city.level && city.holiday === null && city.powerSat !== null && city.powerSat < POWER_MIN)) {
+    const b = cityBounds(map), up = CITY_LEVELS[city.level + 1];
+    const at = b ? ([(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2] as const) : undefined;
+    if (city.ready) out.push({ key: `city ready ${city.level}`, icon: '🎉', text: city.level ? `A város továbbfejleszthető: ${up.name}` : 'Minden megvan: megalapíthatod a várost', hint: 'A gomb a város kártyáján van.', at, tone: 'warn', after: 0 });
+    else out.push({ key: 'city power', icon: '⚡', text: 'Kevés az áram a városban', hint: 'Nézz be az erőműbe: elég-e a szén, a kazán, a gép?', at, tone: 'bad', after: 10 });
   }
 
-  if (town?.founded) {
+  if (town?.founded && city.holiday === null) {
     const b = cityBounds(map), r = town.report();
     const at = b ? ([(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2] as const) : undefined, say = (key: string, text: string, hint: string, tone: Problem['tone'], after: number) => out.push({ key: `town ${key}`, icon: '🏙️', text, hint, at, tone, after });
-    if (r.state === 'cut') say('cut', `A város nem nő: ${r.cut} ház nincs bekötve`, 'Kijelölés → város → Belépés: húzz hozzájuk utat.', 'bad', 5);
-    else if (r.state === 'jam') say('jam', 'A város alig nő: bedugultak az utcái', 'Bent egy második út, híd, lámpa vagy körforgalom segít.', 'bad', 5);
+    if (r.state === 'cut') say('cut', `A városban ${r.cut} ház nincs bekötve`, 'Kijelölés → város → Belépés: húzz hozzájuk utat.', 'bad', 5);
+    else if (r.state === 'jam') say('jam', 'Bedugultak a város utcái', 'Bent egy második út, híd, lámpa vagy körforgalom segít.', 'bad', 5);
     else if (r.hot && r.hot.heat > 0.4) say('hot', `A városban túl sokan várnak: ${KINDS[r.hot.kind].label.toLowerCase()}`, 'Nézz be: ha megtelik a piros kör, egy időre bezár.', 'warn', 3);
     else if (r.cut + r.cutPlaces > 1) say('loose', `A városban ${r.cut + r.cutPlaces} új épület vár útra`, 'Kijelölés → város → Belépés.', 'warn', 15);
   }

@@ -8,9 +8,9 @@
 import { useSyncExternalStore } from 'react';
 import {
   CellType,
+  CITY_LEVELS,
   guide,
   useGuide,
-  TOWN_OPENS,
   useCity,
   useCitySnapshot,
   MAX_RAIL_TRACKS,
@@ -53,7 +53,7 @@ import {
   type Station,
   type StopRole,
 } from '../sim';
-import { CityNeeds, formatPower, growthText } from '../render/CityLabel';
+import { CityProgress, formatPower, levelName } from './CityCard';
 import './industryPanel.css';
 
 const SIDE: Record<Side, string> = { N: 'északi', S: 'déli', W: 'nyugati', E: 'keleti' };
@@ -294,38 +294,43 @@ export function IndustryPanel({ anchor, onLines }: { anchor: readonly [number, n
   );
 }
 
-/** The city's: how it does, and the way inside (from TOWN_OPENS inhabitants). */
+/** The city's: its level, what the next one asks for, and the way inside. */
 function CityPanel({ anchor }: { anchor: readonly [number, number] }) {
   const interiors = useInteriorStore();
-  const { town } = useCity();
+  const dev = useCity(), { town } = dev;
   const city = useCitySnapshot();
   useSyncExternalStore(town.subscribe, town.getVersion);
   const r = town.founded ? town.report() : null;
-  const opens = `${TOWN_OPENS.toLocaleString('hu-HU')} lakosnál nyílik meg`;
   return (
     <div className="ind">
-      <div className="ind__title">🏙️ Város</div>
-      <div className="ind__row">
-        <span>👥 {city.population.toLocaleString('hu-HU')} lakos</span>
-        <span className="ind__dim">{r ? `${r.homes} ház, ${r.places} úti cél` : opens}</span>
+      <div className="ind__title">
+        {CITY_LEVELS[city.level].icon} {levelName(city.level)}
       </div>
+      {r && (
+        <div className="ind__row">
+          <span>👥 {city.population.toLocaleString('hu-HU')} lakos</span>
+          <span className="ind__dim">
+            {r.homes} ház, {r.places} úti cél
+          </span>
+        </div>
+      )}
       <div className="ind__city">
-        <CityNeeds city={city} />
-        <div className={`citycard__growth citycard__growth--${city.growth}`}>{growthText(city)}</div>
+        <CityProgress city={city} dev={dev} />
       </div>
-      <button type="button" className="ind__enter" disabled={!r} onClick={() => interiors.open(anchor)}>
-        <b>{r ? '🏙️ Belépés a városba' : '🔒 A város belseje'}</b>
+      <button type="button" className="ind__enter" onClick={() => interiors.open(anchor)}>
+        <b>{r ? '🏙️ Belépés a városba' : '🪧 Megnézem a telket'}</b>
         <span>
           {!r
-            ? `${opens}: onnantól te építed az utcáit`
-            : r.state === 'cut'
-              ? `${r.cut} ház nincs bekötve: addig nem nő a város`
-              : r.state === 'jam'
-                ? 'bedugultak az utcák: addig nem nő a város'
-                : `az emberek ${Math.round(r.flow * 100)}%-a odaér, ahova menne`}
+            ? 'épül, ahogy jön az anyag'
+            : city.holiday !== null
+              ? 'ünnepel a város'
+              : r.state === 'cut'
+                ? `${r.cut} ház nincs bekötve: így nem fejleszthető tovább`
+                : r.state === 'jam'
+                  ? 'bedugultak az utcák'
+                  : `az emberek ${Math.round(r.flow * 100)}%-a odaér, ahova menne`}
         </span>
       </button>
-      {town.gifts.length > 0 && <div className="panel__hint">🎁 Negyedévi ajándék vár bent: válassz belőle.</div>}
     </div>
   );
 }

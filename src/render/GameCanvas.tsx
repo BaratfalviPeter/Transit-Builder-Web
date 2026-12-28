@@ -42,6 +42,7 @@ import { PipePreview, Pipes } from './Pipes';
 import { Structures, StructurePreview, type StructPlan } from './Structures';
 import { BuildingIcons } from './BuildingIcons';
 import { CityBuildings } from './CityBuildings';
+import { CityPlot } from './CityPlot';
 import { CityLabel } from './CityLabel';
 import { usePointerBuild } from './usePointerBuild';
 import { TerraformSelection } from './TerraformSelection';
@@ -1092,6 +1093,7 @@ function Scene() {
 
       {/* Auto-spawned city buildings that grow taller as they level up. */}
       <CityBuildings buildings={buildings} map={map} cellSize={cellSize} />
+      <CityPlot map={map} cellSize={cellSize} />
 
       {/* Pending terraform selection: red while selecting, yellow while the
           short build timer runs. */}

@@ -55,7 +55,7 @@ export function LinesCard({ town, kind, acts, poor, onClose }: { town: TownSim; 
               <small className="is-bad">⛔ Megszakadt az út a megállói közt</small>
             ) : (
               <small title="Utasok a múlt hónapban · mennyire vannak tele a járművek · milyen sűrűn jönnek">
-                👤 {l.last}/hó · {use}% tele · {n ? `${Math.max(1, Math.round(T.headway(l)))} naponta` : 'indul…'}
+                👤 {l.last}/hó · {use}% tele · {n ? `${Math.max(1, Math.round(T.headway(l)))} mp-enként` : 'indul…'}
                 {wait > CROWD ? ` · ${wait} vár` : ''}
               </small>
             )}

@@ -1,7 +1,7 @@
 /**
- * The first half hour, in four chapters: the lumber mill (planks for the
- * city) → the factory (goods) → the mine and the power plant (power) → the
- * inside of the city. Each opens its industries and tools once the one before
+ * The first half hour, in four chapters: the lumber mill (planks to build the
+ * city of) → the factory (goods) → the city is founded, and its inside → the
+ * mine and the power plant (power). Each opens its industries and tools once the one before
  * is DONE (never by the clock); its end is paid for. After the last one
  * everything is open, as in a save from before the chapters, or when the
  * player skips them.
@@ -16,10 +16,11 @@ import { PLANT_STEPS } from './plant';
 import type { ProductionSim } from './production';
 import { stationProblem, type Side, type Station } from './stations';
 import { CellType, type TerrainMap } from './terrain';
-import { TOWN_OPENS, type TownSim } from './town';
+import type { TownSim } from './town';
 import type { ToolId } from './tools';
 import type { TransportSim } from './transport';
 import type { CitySnapshot } from './CityDevelopment';
+import { CITY_LEVELS } from './cityLevels';
 
 /** What the tasks are judged by. */
 export interface GuideWorld {
@@ -58,8 +59,6 @@ export interface Chapter {
   types: CellType[];
   tools: ToolId[];
   items: Item[];
-  /** Levels the city grows to while it lasts (null: as far as it gets). */
-  city: number | null;
   reward: number;
   tasks: GuideTask[];
 }
@@ -69,8 +68,8 @@ export const START_MONEY = 15_000;
 /** Units of the first deliveries that count as "it works". */
 const FIRST_LOADS = 20;
 /** People who are to get where they want to inside the city. */
-const FIRST_TRIPS = 60;
-/** Power (MW) that counts as "it works": the smallest complete plant gives more. (What the city needs to grow is the next chapter's.) */
+const FIRST_TRIPS = 30;
+/** Power (MW) that counts as "it works": the smallest complete plant gives more. (What the city needs comes to more.) */
 const FIRST_POWER = 300;
 
 const TYPE_OF: Record<GuidePlace, CellType> = {
@@ -101,16 +100,15 @@ export const CHAPTERS: readonly Chapter[] = [
   {
     title: 'A fatelep',
     icon: '🪓',
-    about: 'Az első üzleted: deszkát viszel a városba.',
+    about: 'A város helye még üres. Vigyél oda deszkát: abból épülnek az első házak, és az építésvezető fizet érte.',
     news: ['🪓 Fatelep: fából deszka', '🛣️ Utak és kamionrakodók'],
     types: [CellType.LumberMill, CellType.CityCenter],
     tools: ['select', 'bulldoze', 'dirtroad', 'road', 'truckstop'],
     items: ['plank'],
-    city: 20,
     reward: 5000,
     tasks: [
       { id: 'mill stop', text: 'Építs rakodót a fatelep mellé', hint: 'Megállók → Kamionrakodó (4), és kattints a fatelep telkének az egyik oldalára.', at: 'mill', tool: 'truckstop', done: (w) => stopsAt(w.map, 'mill').length > 0 },
-      { id: 'city stop', text: 'Építs egy másikat a város szélére', hint: 'Ugyanazzal az eszközzel kattints a város szürke négyzetének az egyik oldalára.', at: 'city', tool: 'truckstop', done: (w) => stopsAt(w.map, 'city').length > 0 },
+      { id: 'city stop', text: 'Építs egy másikat a leendő város szélére', hint: 'Ugyanazzal az eszközzel kattints a kitűzött telek egyik oldalára.', at: 'city', tool: 'truckstop', done: (w) => stopsAt(w.map, 'city').length > 0 },
       { id: 'mill road', text: 'Kösd össze a kettőt úttal', hint: ROAD_HINT, at: 'mill', tool: 'dirtroad', done: (w) => joined(w, 'mill', 'city') },
       {
         id: 'mill in',
@@ -121,7 +119,7 @@ export const CHAPTERS: readonly Chapter[] = [
         keep: true,
         done: (w) => inside(w, 'mill', (at) => w.production.mill(w.map, at).report().step >= 4),
       },
-      { id: 'mill line', text: 'Indíts járatot a fateleptől a városba', hint: LINE_HINT, at: 'mill', lines: true, done: (w) => served(w, 'mill', 'city') },
+      { id: 'mill line', text: 'Indíts járatot a fateleptől az építkezésre', hint: LINE_HINT, at: 'mill', lines: true, done: (w) => served(w, 'mill', 'city') },
       {
         id: 'planks',
         text: 'Érkezzen meg az első deszka',
@@ -136,12 +134,11 @@ export const CHAPTERS: readonly Chapter[] = [
   {
     title: 'A gyár',
     icon: '⚙️',
-    about: 'A deszkánál többet ér, ami készül belőle. A gyár árut csinál, és a város jól megfizeti.',
+    about: 'A deszkánál többet ér, ami készül belőle. A gyár árut csinál, és a városhoz az is kell.',
     news: ['⚙️ Gyár: deszkából áru', '🌉 Hidak és alagutak', '⛰️ Tereprendezés'],
     types: [CellType.Factory],
     tools: ['bridge', 'tunnel', 'raise', 'lower'],
     items: ['goods'],
-    city: 30,
     reward: 12_000,
     tasks: [
       { id: 'factory stop', text: 'Építs rakodót a gyár mellé', hint: 'Megállók → Kamionrakodó (4), a gyár telkének az egyik oldalára.', at: 'factory', tool: 'truckstop', done: (w) => stopsAt(w.map, 'factory').length > 0 },
@@ -156,7 +153,7 @@ export const CHAPTERS: readonly Chapter[] = [
         keep: true,
         done: (w) => inside(w, 'factory', (at) => w.production.floor(at).report(0).step >= LINE_STEPS),
       },
-      { id: 'goods line', text: 'Indíts járatot a gyárból a városba', hint: LINE_HINT, at: 'factory', lines: true, done: (w) => served(w, 'factory', 'city') },
+      { id: 'goods line', text: 'Indíts járatot a gyárból az építkezésre', hint: LINE_HINT, at: 'factory', lines: true, done: (w) => served(w, 'factory', 'city') },
       {
         id: 'goods',
         text: 'Érkezzen meg az első áru',
@@ -169,14 +166,68 @@ export const CHAPTERS: readonly Chapter[] = [
     ],
   },
   {
+    title: 'Városalapítás',
+    icon: '🎉',
+    about: 'Ha megvan a deszka és az áru, megalapíthatod a várost. Utána bent te építed az utcáit.',
+    news: ['🎉 Városalapítás', '🏙️ A város belseje: utcák, hidak, lámpák', '🚦 Lámpák, táblák, körforgalom'],
+    types: [],
+    tools: ['yield', 'stop', 'light', 'roundabout', 'biground'],
+    items: [],
+    reward: 10_000,
+    tasks: [
+      {
+        id: 'site',
+        text: 'Gyűljön össze az anyag az építkezésen',
+        hint: ({ city }) => {
+          const lack = city.site?.parts.filter((c) => !c.ok).map((c) => `${Math.ceil(c.need - c.now)} ${c.id === 'goods' ? 'áru' : 'deszka'}`).join(' és ');
+          return lack ? `Még ${lack} kell. Több kamionnal gyorsabb.` : '';
+        },
+        at: 'city',
+        keep: true,
+        done: (w) => w.city.level > 0 || w.city.ready,
+        count: (w) => [100 * (w.city.site?.done ?? 1), 100, '%'],
+      },
+      {
+        id: 'found',
+        text: 'Alapítsd meg a várost!',
+        hint: 'Minden megvan. Nyomd meg a gombot a város kártyáján, vagy kattints a telekre.',
+        at: 'city',
+        tool: 'select',
+        done: (w) => w.city.level > 0,
+      },
+      {
+        id: 'streets',
+        text: 'Lépj be a városba, és kösd be a házakat',
+        hint: 'Kattints a városra, majd: Belépés a városba. Húzz utat minden háztól ahhoz a helyhez, amelyik ugyanolyan színű.',
+        at: 'city',
+        tool: 'select',
+        keep: true,
+        done: (w) => {
+          if (!w.town.founded || !w.town.welcomed) return false;
+          const r = w.town.report();
+          return r.homes > 0 && r.behind === 0 && r.cut + r.cutPlaces === 0;
+        },
+      },
+      {
+        id: 'trips',
+        text: `Jusson célba ${FIRST_TRIPS} ember a városban`,
+        hint: ({ city }) => (city.holiday === null ? 'Ha dugó van, egy második út segít.' : 'Most ünnep van, mindenki pihen. Ha kész vagy az utakkal, nyomd meg bent: Kezdődjön az élet!'),
+        at: 'city',
+        tool: 'select',
+        keep: true,
+        done: (w) => w.town.trips >= FIRST_TRIPS,
+        count: (w) => [w.town.trips, FIRST_TRIPS, 'ember'],
+      },
+    ],
+  },
+  {
     title: 'Áram a városnak',
     icon: '⚡',
-    about: 'A növekvő városnak áram kell. Az erőmű szénből csinálja, a szén a bányából jön.',
-    news: ['⛏️ Bánya: szén', '⚡ Erőmű: szénből áram, magától eljut a városba', '🚦 Lámpák, táblák, körforgalom'],
+    about: 'Este sötét a város: áram kell neki. Az erőmű szénből csinálja, a szén a bányából jön.',
+    news: ['⛏️ Bánya: szén', '⚡ Erőmű: szénből áram, magától eljut a városba'],
     types: [CellType.Mine, CellType.PowerPlant],
-    tools: ['yield', 'stop', 'light', 'roundabout', 'biground'],
+    tools: [],
     items: ['ore'],
-    city: 40,
     reward: 8000,
     tasks: [
       { id: 'mine stop', text: 'Építs rakodót a bánya mellé', hint: 'Megállók → Kamionrakodó (4), a bánya telkének az egyik oldalára.', at: 'mine', tool: 'truckstop', done: (w) => stopsAt(w.map, 'mine').length > 0 },
@@ -212,63 +263,13 @@ export const CHAPTERS: readonly Chapter[] = [
       },
     ],
   },
-  {
-    title: 'A város',
-    icon: '🏙️',
-    about: `Innentől a város addig nő, ameddig ellátod. ${TOWN_OPENS.toLocaleString('hu-HU')} lakosnál megnyílik a belseje: ott te építed az utcákat.`,
-    news: ['🏙️ A város tovább nőhet', '🛣️ Bent: utcák, hidak, lámpák'],
-    types: [],
-    tools: [],
-    items: [],
-    city: null,
-    reward: 10_000,
-    tasks: [
-      {
-        id: 'grow',
-        text: `Nőjön a város ${TOWN_OPENS.toLocaleString('hu-HU')} lakosra`,
-        hint: ({ city }) =>
-          city.growth === 'nopower' || city.power.supply < 0.8 * city.power.demand
-            ? 'Több áram kell neki: az erőműbe még egy kazán és egy gép, hozzá elég szén.'
-            : city.growth === 'stalled'
-              ? 'Több deszka és áru kell neki: bővítsd bent a fatelepet, vagy nyiss egy másodikat, és adj kamiont a járatokhoz.'
-              : 'Most nő. Minél több árut és deszkát kap, annál gyorsabban.',
-        at: 'city',
-        keep: true,
-        done: (w) => w.town.founded,
-        count: (w) => [w.city.population, TOWN_OPENS, 'lakos'],
-      },
-      {
-        id: 'streets',
-        text: 'Lépj be a városba, és kösd be a házakat',
-        hint: 'Kattints a városra, majd: Belépés a városba. Húzz utat minden háztól ahhoz a helyhez, amelyik ugyanolyan színű.',
-        at: 'city',
-        tool: 'select',
-        keep: true,
-        done: (w) => {
-          if (!w.town.founded || !w.town.welcomed) return false;
-          const r = w.town.report();
-          return r.homes > 0 && r.cut + r.cutPlaces === 0;
-        },
-      },
-      {
-        id: 'trips',
-        text: `Jusson célba ${FIRST_TRIPS} ember a városban`,
-        hint: 'Az új házakat is kösd be; ha dugó van, egy második út segít.',
-        at: 'city',
-        tool: 'select',
-        keep: true,
-        done: (w) => w.town.trips >= FIRST_TRIPS,
-        count: (w) => [w.town.trips, FIRST_TRIPS, 'ember'],
-      },
-    ],
-  },
 ];
 
 /** What opens after the last chapter. */
-export const FREE_NEWS: readonly string[] = ['🚆 Vasút: sín, állomás, jelzők', '🛢️ Olaj: vezeték, depó, finomító', '🛣️ Autópálya, csomópontok, raktár', '📜 Szerződések: külön jutalom, ha időre szállítasz'];
+export const FREE_NEWS: readonly string[] = ['🚆 Vasút: sín, állomás, jelzők', '🛢️ Olaj: vezeték, depó, finomító', '🛣️ Autópálya, csomópontok, raktár', '📜 Szerződések: külön jutalom, ha időre szállítasz', `🏘️ A következő szint: ${CITY_LEVELS[2].name}`];
 
 /** Problems that are the current task anyway, or only news to who knows the game. */
-const HUSHED = /^(mill setup|mill plant|line|mine setup|plant setup|full|weak|input|loss) /;
+const HUSHED = /^(mill setup|mill plant|line|mine setup|plant setup|full|weak|input|loss|city ready|city power) ?/;
 
 export interface GuideSave {
   /** The chapter played (0…); CHAPTERS.length: everything is open. */
@@ -340,10 +341,6 @@ export class Guide {
   /** Has the power come up? */
   get power(): boolean {
     return this.knows('ore');
-  }
-  /** Levels the city may grow to now. */
-  cityLimit(): number | null {
-    return this.chapter?.city ?? null;
   }
   /** Not worth an alert now. */
   hushes(key: string): boolean {

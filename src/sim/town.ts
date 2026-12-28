@@ -1,5 +1,5 @@
 /**
- * town — the inside of the city (opens at TOWN_OPENS inhabitants): homes and
+ * town — the inside of the city (from the day it is founded, CityDevelopment.ts): homes and
  * the places people go to turn up by themselves, scattered; every road between
  * them is the player's. Pure TypeScript.
  *
@@ -8,10 +8,13 @@
  *     car of a home of its colour drives there, and home again.
  *   - Too many waiting: the place heats up (`heat`) and in the end shuts for a
  *     while. No sudden game over — but a town whose people don't get around
- *     stops growing (`flow`, see CityDevelopment.ts).
+ *     doesn't get to the next level (`flow`, see CityDevelopment.ts).
+ *   - After each level there is a HOLIDAY (`rest` … `wake`): nobody goes
+ *     anywhere, the new homes turn up, and the roads can be laid in peace.
  *   - Roads run from cell to cell in 8 directions, only where they were drawn.
- *     There is a stock of them (`stock`); taking one up gives it back. Every
- *     quarter brings some more, and a choice of two gifts; anything can be bought.
+ *     What stands there has its price (GOODS): building costs it, taking it up
+ *     gives all of it back (`till`), and it wants its upkeep every month. The
+ *     streets the town was founded with were free (`given`): no money for them.
  *   - What the lorries bring to the city's stops waits at the gates; vans take
  *     it to the markets. An empty market has no customers.
  *
@@ -21,7 +24,8 @@
 import { Traffic, flyHeight, type Fly } from './townTraffic';
 import { RIDE_KINDS, Transit, type Ride, type TransitSave } from './transit';
 
-export const TOWN_OPENS = 2000;
+/** A town of this many people is the measure of the numbers below. */
+const USUAL = 2000;
 /** Cells of the land. */
 export const TW = 48, TH = 30;
 /** The 8 directions, clockwise from east (z grows southwards); `d ^ 4` is the opposite. */
@@ -41,50 +45,58 @@ export const KINDS: Readonly<Record<PlaceKind, { label: string; icon: string; co
 };
 export const PLACE_KINDS = Object.keys(KINDS) as PlaceKind[];
 
-/** What roads are made of; `n`: how many a gift or a purchase brings. */
+/** What roads are made of: the price of one (a road: of a cell), and its upkeep a month. */
 export type Good = 'road' | 'bridge' | 'light' | 'round' | 'fly';
-export const GOODS: Readonly<Record<Good, { label: string; icon: string; n: number; price: number; hint: string }>> = {
-  road: { label: 'Út', icon: '🛣️', n: 10, price: 1500, hint: 'Húzd egyik mezőről a másikra' },
-  bridge: { label: 'Híd', icon: '🌉', n: 1, price: 6000, hint: 'Húzd át az utat a folyón' },
-  light: { label: 'Lámpa', icon: '🚦', n: 2, price: 2500, hint: 'Kereszteződésbe: felváltva engedi az irányokat, zöldnél nem kell lassítani' },
-  round: { label: 'Körforgalom', icon: '🔄', n: 1, price: 5000, hint: 'Kereszteződésbe: folyamatosan halad rajta a sor (3×3 mező kell)' },
-  fly: { label: 'Gyorsút', icon: '🏎️', n: 1, price: 14000, hint: 'Két útmező közt a házak fölött, több mint kétszer olyan gyors' },
+export const GOODS: Readonly<Record<Good, { label: string; icon: string; price: number; keep: number; hint: string }>> = {
+  road: { label: 'Út', icon: '🛣️', price: 100, keep: 2, hint: 'Húzd egyik mezőről a másikra' },
+  bridge: { label: 'Híd', icon: '🌉', price: 4000, keep: 40, hint: 'Húzd át az utat a folyón' },
+  light: { label: 'Lámpa', icon: '🚦', price: 1500, keep: 30, hint: 'Kereszteződésbe: felváltva engedi az irányokat, zöldnél nem kell lassítani' },
+  round: { label: 'Körforgalom', icon: '🔄', price: 4000, keep: 40, hint: 'Kereszteződésbe: folyamatosan halad rajta a sor (3×3 mező kell)' },
+  fly: { label: 'Gyorsút', icon: '🏎️', price: 15000, keep: 150, hint: 'Két útmező közt a házak fölött, több mint kétszer olyan gyors' },
 };
 export const GOOD_KINDS = Object.keys(GOODS) as Good[];
-/** Each purchase makes the next of its kind dearer. */
-const DEARER = 1.15;
-/** What the town starts with, and what every quarter brings besides the gift. */
-const START_STOCK: Record<Good, number> = { road: 18, bridge: 1, light: 1, round: 0, fly: 0 };
-const QUARTER_ROADS = 6;
-/** The shop has so many packs of roads a quarter: room stays scarce, however rich one is. */
-export const ROAD_PACKS = 2;
-/** At most this many gifts wait to be chosen. */
-const MAX_GIFTS = 3;
-/** A gift of roads is bigger than a pack bought. */
-const GIFT_ROADS = 12;
+const none = (): Record<Good, number> => ({ road: 0, bridge: 0, light: 0, round: 0, fly: 0 });
+/** (Old saves: so many came with a purchase.) */
+const OLD_PACK: Record<Good, number> = { road: 10, bridge: 1, light: 2, round: 1, fly: 1 };
+/** Who pays for the building: the money there is, and what to take of it (below zero: to give back). */
+export interface Till {
+  has: () => number;
+  take: (n: number) => void;
+}
 
 /** People per home (level), homes (levels) per place (size). */
-const PEOPLE_PER_HOME = 125, HOMES_PER_PLACE = 6;
+const PEOPLE_PER_HOME = 125, FIRST_HOMES = 4, HOMES_PER_PLACE = 6;
 export const HOME_LEVELS = 4, PLACE_SIZES = 3;
 /** Days between two things turning up, at least. */
-const SPAWN_GAP = 5;
+const SPAWN_GAP = 5, PARTY_GAP = 1.2;
+/** Visits wanted lately before their share means anything; days until life is as it was after a holiday. */
+const ENOUGH = 4, WAKING = 10;
 /** People a place of size 1 draws, per day; more in a bigger town. */
 const PINS_A_DAY = 0.28;
 /** Days a new place waits before its first visitor. */
 const QUIET = 20;
 /** Waiting people a place bears; days it takes to shut then / to calm; days shut. */
 export const patience = (size: number) => 5 + 2 * size;
-const HEAT_UP = 45, COOL_DOWN = 25, SHUT = 45;
+export const HEAT_UP = 45, SHUT = 45;
+const COOL_DOWN = 25;
 /** What the town pays for a visit ($). */
 export const TRIP_PAY = 25;
 /** Cars of a home. */
 export const carsOf = (level: number) => level + 2;
+/**
+ * A place draws no more people than the cars of its colour can bring on good roads (`able`), so it never shuts for having
+ * too few homes. A visit: days for getting out, parking and turning, days per cell there and back; of a car's day only
+ * this share. A way round longer than this many times the bee line is the player's doing: it doesn't count as an excuse.
+ */
+const TRIP_FIXED = 4.4, TRIP_CELL = 0.8, CAR_SHARE = 0.75, ROUNDABOUT_WAY = 1.6;
 /** Goods: a market's shelves, a van's load; vans of a gate at first. */
 export const SHELF = 20, VAN_LOAD = 8, VANS = 2;
-/** The town grows only if the people get around (flow) and most homes have a road. */
-export const FLOW_MIN = 0.5;
+/** Fewer of the people than this get where they want: jammed. */
+const FLOW_MIN = 0.5;
 /** Days over which the flow is averaged. */
 const FLOW_DAYS = 45;
+/** Days over which it is remembered how people came to a place. */
+const TRIP_DAYS = 60;
 
 /** 0 grass, 1 water, 2 the town hall's square, 3 round a roundabout. */
 export const enum Land { Grass, Water, Square, Island }
@@ -125,6 +137,9 @@ export interface Place {
   next: number;
   /** Cars standing in the car park (slot numbers). */
   parked: number[];
+  /** Who got here lately (fading, TRIP_DAYS): by car, with a line. (Missing in older saves.) */
+  byCar?: number;
+  byLine?: number;
 }
 export type Side4 = 'N' | 'S' | 'W' | 'E';
 export interface Gate {
@@ -147,20 +162,23 @@ export interface TownSave {
   rounds: number[];
   lights: number[];
   flies: Array<Omit<Fly, 'len'>>;
-  stock: Record<Good, number>;
-  bought: Record<Good, number>;
-  gifts: Good[][];
+  /** What it got for nothing. (Not in old saves: they have a stock of pieces, and what was bought.) */
+  given?: Record<Good, number>;
+  stock?: Record<Good, number>;
+  bought?: Record<Good, number>;
+  /** Money still to be paid back. */
+  back?: number;
   day: number;
-  quarter: number | null;
   spawned: number;
   goods: number;
   flow: { made: number; served: number };
   trips: number;
   welcomed: boolean;
-  /** Packs of roads bought this quarter. */
-  packs?: number;
   /** Which kinds of lines the player knows have opened. */
   shown?: number;
+  /** There is a holiday; the day life began again. */
+  resting?: boolean;
+  woke?: number;
   transit?: TransitSave;
 }
 
@@ -183,7 +201,7 @@ export interface TownReport {
   jam: { at: number; secs: number } | null;
   /** Homes and places without a way (their cells). */
   loose: number[];
-  /** Buildings still to turn up (the town outside has grown ahead). */
+  /** Buildings still to turn up. */
   behind: number;
 }
 
@@ -200,9 +218,13 @@ const GATE_AT: Record<Side4, readonly [number, number]> = { W: [0, 16], E: [TW -
 export const HALL: readonly [number, number] = [18, 13];
 
 type Listener = () => void;
+const tidy = (seed: number) => Math.abs(Math.round(seed)) || 1;
 
 export class TownSim {
   founded = false;
+  /** There is a holiday: nobody goes anywhere. */
+  resting = false;
+  private woke = -99;
   /** The player has seen that it opened. */
   welcomed = false;
   land = new Uint8Array(TW * TH);
@@ -216,12 +238,16 @@ export class TownSim {
   rounds: Round[] = [];
   lights = new Set<number>();
   flies: Fly[] = [];
-  stock: Record<Good, number> = { ...START_STOCK };
-  bought: Record<Good, number> = { road: 0, bridge: 0, light: 0, round: 0, fly: 0 };
-  /** Gifts to choose from, oldest first. */
-  gifts: Good[][] = [];
-  /** Road pieces there are altogether: laid + in stock. */
-  private pieces = 0;
+  /** What stands there now, how much of it was free, and what the rest is worth. */
+  there = none();
+  given = none();
+  value = 0;
+  /** Pays for whatever is built, and gets it back; null: everything is free. */
+  till: Till | null = null;
+  /** The town is being set up: nothing is paid for. */
+  private setup = true;
+  /** Paid back at the next chance (an old save's stock). */
+  private back = 0;
   day = 0;
   /** Goods waiting at the gates. */
   goods = VAN_LOAD * 2;
@@ -229,7 +255,6 @@ export class TownSim {
   trips = 0;
   readonly traffic: Traffic;
   readonly transit: Transit;
-  packs = 0;
   /** So many kinds of lines (RIDE_KINDS) have been announced. */
   shown = 0;
   /** When (ms) the last step in time was made, and how long after the one before: the picture runs between the two. */
@@ -239,7 +264,6 @@ export class TownSim {
   roads = 0;
   private seed = 1;
   private rng = 1;
-  private quarter: number | null = null;
   people = 0;
   private monthNow: number | null = null;
   private lastSpawn = 0;
@@ -290,13 +314,12 @@ export class TownSim {
   // ------------------------------------------------------------------ a new town
 
   /** Nothing yet (a new map). */
-  reset(): void {
+  reset(seed = 1): void {
     this.founded = this.welcomed = false;
-    this.clear(1);
+    this.clear(tidy(seed));
     this.publish();
   }
 
-  /** The player has been told that it opened. */
   /** The kind of ride that opened and hasn't been told of yet. */
   opened(): Ride | null {
     const k = RIDE_KINDS[this.shown];
@@ -306,6 +329,7 @@ export class TownSim {
     this.shown++;
     this.touched();
   }
+  /** The player has been told that it opened. */
   welcome(): void {
     if (this.welcomed) return;
     this.welcomed = true;
@@ -325,20 +349,21 @@ export class TownSim {
     this.rounds = [];
     this.lights.clear();
     this.flies = [];
-    this.stock = { ...START_STOCK };
-    this.bought = { road: 0, bridge: 0, light: 0, round: 0, fly: 0 };
-    this.gifts = [];
-    this.pieces = START_STOCK.road;
+    this.there = none();
+    this.given = none();
+    this.value = this.back = 0;
+    this.setup = true;
     this.day = this.lastSpawn = 0;
     this.goods = VAN_LOAD * 2;
     this.trips = this.made = this.served = this.owed = 0;
-    this.quarter = null;
+    this.resting = false;
+    this.woke = -99;
     this.byId.clear();
     this.nextId = 1;
     this.news = [];
     this.traffic.clear();
     this.transit.clear();
-    this.packs = this.shown = 0;
+    this.shown = 0;
     this.monthNow = null;
     this.roads++;
     this.layLand();
@@ -355,8 +380,8 @@ export class TownSim {
   }
 
   /** The old town, its streets ready, and a road from the first gate. */
-  found(seed: number, sides: readonly Side4[]): void {
-    this.clear(Math.abs(Math.round(seed)) || 1);
+  found(seed: number, sides: readonly Side4[], people = USUAL): void {
+    this.clear(tidy(seed));
     this.founded = true;
     const [hx, hz] = HALL;
     const street = (x0: number, z0: number, x1: number, z1: number) => {
@@ -367,23 +392,23 @@ export class TownSim {
     street(hx + 3, hz - 4, hx + 3, hz + 6);
     street(hx - 3, hz - 3, hx - 3, hz + 3);
     street(hx - 3, hz - 3, hx + 3, hz - 3);
-    const home = (x: number, z: number, kind: PlaceKind, tx: number, tz: number, level = 1) => {
-      this.addHome(cell(hx + x, hz + z), kind, level);
+    const home = (x: number, z: number, kind: PlaceKind, tx: number, tz: number) => {
+      this.addHome(cell(hx + x, hz + z), kind);
       this.join(cell(hx + x, hz + z), cell(hx + tx, hz + tz));
     };
     // (Six streets of a small town: the red ones by the market, the blue ones by the offices.)
     home(-6, 4, 'market', -6, 3);
-    home(-5, 2, 'market', -5, 3, 2);
+    home(-5, 2, 'market', -5, 3);
     home(-3, 4, 'office', -3, 3);
-    home(-1, 4, 'office', -1, 3, 2);
+    home(-1, 4, 'office', -1, 3);
     home(1, 4, 'market', 1, 3);
     home(5, 2, 'office', 5, 3);
     home(-4, -2, 'office', -3, -2);
-    home(-4, 0, 'market', -3, 0, 2);
+    home(-4, 0, 'market', -3, 0);
     home(0, -4, 'market', 0, -3);
     home(4, -1, 'office', 3, -1);
     home(4, 1, 'market', 3, 1);
-    home(2, 6, 'office', 3, 6, 2);
+    home(2, 6, 'office', 3, 6);
     const market = this.addPlace('market', hx + 3, hz - 7, 1);
     this.join(market.at, cell(hx + 3, hz - 4));
     const office = this.addPlace('office', hx + 5, hz + 5, 3);
@@ -392,10 +417,11 @@ export class TownSim {
     for (const p of this.places) p.born = -QUIET;
     this.setGates(sides.length ? sides : ['W']);
     if (this.gates[0]) this.approach(this.gates[0].at);
-    this.people = TOWN_OPENS;
-    this.pieces = this.laid + START_STOCK.road;
-    this.tell('🏙️', 'Megnyílt a város belseje!');
+    this.people = people;
+    this.given = this.count();
+    this.tell('🏙️', 'Megalakult a város!');
     this.changed();
+    this.setup = false;
   }
 
   /** The road that led to the old town's first gate all along. */
@@ -485,19 +511,17 @@ export class TownSim {
     this.arms[a] &= ~(1 << d);
     this.arms[b] &= ~(1 << (d ^ 4));
   }
-  /** After any change of the roads: what lost its road goes back to the stock, the pieces are counted. */
+  /** After any change of the roads: what lost its road goes too, and the difference is paid. */
   private changed(): void {
     for (let c = 0; c < this.arms.length; c++) if (this.arms[c] && this.land[c] === Land.Water && this.armCount(c) < 2) this.dropBridge(c);
-    for (const l of [...this.lights])
-      if (this.ways(l) < 3) {
-        this.lights.delete(l);
-        this.stock.light++;
-      }
+    for (const l of [...this.lights]) if (this.ways(l) < 3) this.lights.delete(l);
     const flies = this.flies.filter((f) => this.isRoad(f.a) && this.isRoad(f.b));
-    this.stock.fly += this.flies.length - flies.length;
     if (flies.length < this.flies.length) this.flies = flies;
     this.shaded = new Set(this.flies.flatMap((f) => [...this.under(f).keys()]));
-    this.stock.road = this.pieces - this.laid;
+    this.there = this.count();
+    const was = this.value;
+    this.value = this.worth(this.there);
+    if (!this.setup && this.value !== was) this.till?.take(this.value - was);
     this.roads++;
     this.traffic.roadsChanged();
     this.publish();
@@ -516,7 +540,6 @@ export class TownSim {
         if (n >= 0 && this.land[n] === Land.Water) all.add(n);
       }
     for (const at of all) this.wipe(at);
-    this.stock.bridge++;
   }
   /** Part a cell from everything. */
   private wipe(c: number): void {
@@ -552,8 +575,7 @@ export class TownSim {
       if (this.arms[p] & (1 << e) || this.arms[q] & (1 << (e ^ 4))) return 'Itt már átmegy egy ferde út';
       if (this.transit.between(p, q)) return 'Itt ferdén megy át a sín';
     }
-    if (this.fresh(a) + this.fresh(b) > this.stock.road) return 'Elfogyott az út: bonts el egyet, vagy vegyél';
-    return null;
+    return this.short({ road: this.fresh(a) + this.fresh(b) });
   }
   /** Would a road here take a new piece? */
   private fresh(c: number): number {
@@ -589,16 +611,17 @@ export class TownSim {
     }
     if (this.land[a] !== Land.Grass || this.isEnd(a)) return 'A híd útról induljon';
     if (this.land[c] !== Land.Grass || this.isEnd(c) || this.ringOf(c) || this.ringOf(a) || this.transit.taken(c) || this.transit.taken(a)) return 'A túloldalon nincs hely a hídfőnek';
-    if (this.stock.bridge < 1) return 'Nincs több hidad: válassz ajándékba, vagy vegyél';
-    if (this.fresh(a) + this.fresh(c) + out.length - 1 > this.stock.road) return 'Elfogyott az út: a híd is útból épül';
-    return out;
+    return this.short(this.bridgeOf(a, out)) ?? out;
+  }
+  /** What a bridge from the bank `a` over `way` takes. */
+  bridgeOf(a: number, way: readonly number[]): Partial<Record<Good, number>> {
+    return { bridge: 1, road: this.fresh(a) + this.fresh(way[way.length - 1]) + way.length - 1 };
   }
   /** Build the bridge; the cell it lands on, or null. */
   bridge(a: number, d: number): number | null {
     const way = this.crossing(a, d);
     if (typeof way === 'string') return null;
     const end = way[way.length - 1];
-    this.stock.bridge--;
     let c = a;
     for (const n of way) {
       this.join(c, n);
@@ -608,14 +631,13 @@ export class TownSim {
     return end;
   }
 
-  /** Take up what is on a cell (road, bridge, roundabout, a home's drive); the pieces go back to the stock. */
+  /** Take up what is on a cell (road, bridge, roundabout, a home's drive). */
   erase(c: number): boolean {
     const round = this.rounds.find((r) => r.at === c) ?? this.ringOf(c);
     if (round) {
       for (const d of [0, 2, 4, 6]) this.wipe(this.to(round.at, d));
       for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (this.land[round.at + x + z * TW] === Land.Island) this.land[round.at + x + z * TW] = Land.Grass;
       this.rounds = this.rounds.filter((r) => r !== round);
-      this.stock.round++;
     } else if (!this.arms[c] || this.gateAt(c)) return false;
     else if (this.land[c] === Land.Water) this.dropBridge(c);
     else this.wipe(c);
@@ -627,8 +649,7 @@ export class TownSim {
     if (this.lights.has(c)) return null;
     if (!this.isRoad(c) || this.land[c] === Land.Water || this.ringOf(c)) return 'Lámpa csak kereszteződésbe kerülhet';
     if (this.ways(c) < 3) return 'Itt nem találkozik három út';
-    if (this.stock.light < 1) return 'Nincs több lámpád: válassz ajándékba, vagy vegyél';
-    return null;
+    return this.short({ light: 1 });
   }
   /** Streets meeting at a cell (a home's drive isn't one). */
   ways(c: number): number {
@@ -639,11 +660,9 @@ export class TownSim {
   }
   /** Put a light up, or take it down. */
   light(c: number): boolean {
-    if (this.lights.delete(c)) this.stock.light++;
-    else {
+    if (!this.lights.delete(c)) {
       if (this.lightProblem(c)) return false;
       this.lights.add(c);
-      this.stock.light--;
     }
     this.changed();
     return true;
@@ -658,24 +677,22 @@ export class TownSim {
       if (i && j && this.arms[n]) return 'A sarkokban nem lehet út';
       if (this.flies.some((f) => f.a === n || f.b === n)) return 'Gyorsút vége van itt';
     }
-    if (this.stock.round < 1) return 'Nincs több körforgalmad: válassz ajándékba, vagy vegyél';
-    return null;
+    return this.short({ round: 1 });
   }
   round(c: number): boolean {
     if (this.roundProblem(c)) return false;
     this.wipe(c);
-    if (this.lights.delete(c)) this.stock.light++;
+    this.lights.delete(c);
     const ring = [0, 6, 4, 2].map((d) => this.to(c, d)); // east, north, west, south: the way they drive
     for (const n of ring) {
       // Only the way straight out stays.
       const out = this.dirOf(c, n);
       for (let d = 0; d < 8; d++) if (d !== out && this.arms[n] & (1 << d)) this.part(n, this.to(n, d));
-      if (this.lights.delete(n)) this.stock.light++;
+      this.lights.delete(n);
     }
     ring.forEach((n, i) => (this.arms[n] |= 1 << this.dirOf(n, ring[(i + 1) % 4])));
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i && j) || (!i && !j)) this.land[c + i + j * TW] = Land.Island;
     this.rounds.push({ at: c });
-    this.stock.round--;
     this.changed();
     return true;
   }
@@ -685,8 +702,8 @@ export class TownSim {
       if (!this.isRoad(c) || this.land[c] === Land.Water || this.ringOf(c) || this.transit.crossing(c) || this.transit.busStops.has(c)) return 'A gyorsút útmezőről útmezőre vezet';
       if (this.flies.some((f) => f.a === c || f.b === c)) return 'Itt már van egy gyorsút vége';
     }
-    if (this.stock.fly < 1) return 'Nincs több gyorsutad: válassz ajándékba, vagy vegyél';
-    if (b === undefined) return null;
+    const poor = this.short({ fly: 1 });
+    if (poor || b === undefined) return poor;
     const far = Math.hypot(cellX(a) - cellX(b), cellZ(a) - cellZ(b));
     if (far < 4) return 'Túl rövid: legalább 4 mező legyen';
     if (far > 20) return 'Túl hosszú: legfeljebb 20 mező lehet';
@@ -725,48 +742,57 @@ export class TownSim {
   fly(a: number, b: number): boolean {
     if (this.flyProblem(a, b)) return false;
     this.flies = [...this.flies, { a, b, da: this.ramp(a, b), db: this.ramp(b, a), len: 0 }];
-    this.stock.fly--;
     this.changed();
     return true;
   }
 
-  // ------------------------------------------------------------------ the stock
+  // ------------------------------------------------------------------ what it costs
 
-  price(g: Good): number {
-    return Math.round((GOODS[g].price * DEARER ** this.bought[g]) / 100) * 100;
+  private count(): Record<Good, number> {
+    const seen = new Set<number>();
+    let bridge = 0;
+    for (let c = 0; c < this.arms.length; c++) {
+      if (!this.arms[c] || this.land[c] !== Land.Water || seen.has(c)) continue;
+      bridge++;
+      const open = [c];
+      while (open.length) {
+        const at = open.pop()!;
+        seen.add(at);
+        for (let d = 0; d < 8; d++) {
+          const n = this.arms[at] & (1 << d) ? this.to(at, d) : -1;
+          if (n >= 0 && this.land[n] === Land.Water && !seen.has(n)) open.push(n);
+        }
+      }
+    }
+    return { road: this.laid, bridge, light: this.lights.size, round: this.rounds.length, fly: this.flies.length };
   }
-  /** Is there any left in the shop this quarter? */
-  inShop(g: Good): boolean {
-    return g !== 'road' || this.packs < ROAD_PACKS;
+  private worth(n: Readonly<Record<Good, number>>): number {
+    return GOOD_KINDS.reduce((a, g) => a + Math.max(0, n[g] - this.given[g]) * GOODS[g].price, 0);
   }
-  buy(g: Good): void {
-    if (!this.inShop(g)) return;
-    if (g === 'road') this.packs++;
-    this.bought[g]++;
-    this.give(g, GOODS[g].n);
+  /** What building so many more costs. */
+  costOf(more: Partial<Record<Good, number>>): number {
+    const then = { ...this.there };
+    for (const g of GOOD_KINDS) then[g] += more[g] ?? 0;
+    return this.worth(then) - this.value;
   }
-  /** Take one of the oldest gift's two. */
-  choose(g: Good): void {
-    if (!this.gifts[0]?.includes(g)) return;
-    this.gifts = this.gifts.slice(1);
-    this.give(g, g === 'road' ? GIFT_ROADS : GOODS[g].n);
+  /** Why they can't be paid for; null: they can. */
+  private short(more: Partial<Record<Good, number>>): string | null {
+    const cost = this.till ? this.costOf(more) : 0;
+    return cost > 0 && this.till!.has() < cost ? `Nincs rá elég pénzed: $${cost.toLocaleString('hu-HU')} kell` : null;
   }
-  private give(g: Good, n: number): void {
-    if (g === 'road') this.pieces += n;
-    this.stock[g] += n;
-    this.publish();
+  /** The next so many cost nothing (free streets were taken up). */
+  freeLeft(g: Good): number {
+    return Math.max(0, this.given[g] - this.there[g]);
   }
-  giftSize(g: Good): number {
-    return g === 'road' ? GIFT_ROADS : GOODS[g].n;
+  /** Upkeep a month. */
+  upkeep(): number {
+    return this.founded ? GOOD_KINDS.reduce((a, g) => a + this.there[g] * GOODS[g].keep, 0) : 0;
   }
-  private quarterOver(): void {
-    this.packs = 0;
-    this.pieces += QUARTER_ROADS;
-    this.stock.road += QUARTER_ROADS;
-    if (this.gifts.length >= MAX_GIFTS) return;
-    const rest = GOOD_KINDS.filter((g) => g !== 'fly' || this.people >= 3500);
-    const first = rest.splice(Math.floor(this.random() * rest.length), 1)[0];
-    this.gifts = [...this.gifts, [first, rest[Math.floor(this.random() * rest.length)]]];
+  /** Money to be paid back since the last call. */
+  takeBack(): number {
+    const n = this.back;
+    this.back = 0;
+    return n;
   }
 
   // ------------------------------------------------------------------ what turns up
@@ -870,7 +896,7 @@ export class TownSim {
   private sizes = (kind?: PlaceKind) => this.places.reduce((a, p) => a + (!kind || p.kind === kind ? p.size : 0), 0);
   /** Homes still to come for the people there are. */
   private get missing(): number {
-    return Math.max(0, Math.floor(this.people / PEOPLE_PER_HOME) - this.levels());
+    return Math.max(0, Math.floor(this.people / PEOPLE_PER_HOME) + FIRST_HOMES - this.levels());
   }
 
   /** One thing turns up, or grows. */
@@ -921,17 +947,11 @@ export class TownSim {
     for (const side of more) this.gates.push({ side, at: cell(...GATE_AT[side]), vans: this.fleet });
     this.changed();
   }
-  /** A calendar month began (its index): every third brings a gift. */
+  /** A calendar month began (its index). */
   month(m: number): void {
     if (!this.founded) return;
     if (this.monthNow !== null && m !== this.monthNow) this.transit.month();
     this.monthNow = m;
-    const q = Math.floor(m / 3);
-    if (this.quarter !== null && q !== this.quarter) {
-      this.quarterOver();
-      this.publish();
-    }
-    this.quarter = q;
   }
 
   /**
@@ -958,6 +978,25 @@ export class TownSim {
     return n;
   }
 
+  /** Everybody goes home for the holiday; who waited somewhere gives up. */
+  rest(): void {
+    if (!this.founded || this.resting) return;
+    this.resting = true;
+    this.traffic.allHome();
+    for (const p of this.places) {
+      p.pins = p.heat = 0;
+      p.shut = null;
+    }
+    this.publish();
+  }
+  /** Life begins again, a little more every day. */
+  wake(): void {
+    if (!this.resting) return;
+    this.resting = false;
+    this.woke = this.day;
+    this.publish();
+  }
+
   /** `dt` game seconds (= days). */
   tick(dt: number): void {
     if (!this.founded || dt <= 0) return;
@@ -966,6 +1005,11 @@ export class TownSim {
     for (let left = dt; left > 1e-6; left -= 0.1) {
       const s = Math.min(0.1, left);
       this.day += s;
+      if (this.day - this.lastSpawn >= (this.resting ? PARTY_GAP : SPAWN_GAP)) {
+        this.lastSpawn = this.day;
+        this.spawn();
+      }
+      if (this.resting) continue;
       this.live(s);
       this.traffic.step(s);
       this.transit.tick(s);
@@ -976,18 +1020,44 @@ export class TownSim {
     }
   }
 
+  /** Visits a day the cars of its colour can make to each place (by id); worked out every few days. */
+  private readonly can = new Map<number, number>();
+  private canAt = -Infinity;
+  private canRoads = -1;
+  /** Visits a day the homes' cars can make to a place, whatever the jams. */
+  able(p: Place): number {
+    if (this.day - this.canAt > 4 || this.canRoads !== this.roads || !this.can.has(p.id)) {
+      this.canAt = this.day;
+      this.canRoads = this.roads;
+      this.can.clear();
+      const pull = (q: Place) => 0.35 + 0.65 * q.size;
+      for (const q of this.places) {
+        // (Homes with several places of their colour share their cars among them.)
+        const share = pull(q) / this.places.reduce((n, o) => n + (o.kind === q.kind ? pull(o) : 0), 0), dist = this.traffic.field(q.at).dist;
+        let n = 0;
+        for (const h of this.homes) {
+          if (h.kind !== q.kind) continue;
+          const far = Math.hypot(cellX(h.at) - cellX(q.at), cellZ(h.at) - cellZ(q.at));
+          n += carsOf(h.level) / (TRIP_FIXED + TRIP_CELL * Math.min(dist[h.at], far * ROUNDABOUT_WAY));
+        }
+        this.can.set(q.id, n * share * CAR_SHARE);
+      }
+    }
+    return this.can.get(p.id)!;
+  }
+
   /** Vans of a gate: more as the town grows. */
   fleet = VANS;
   private live(dt: number): void {
-    const fleet = VANS + Math.max(0, Math.floor((this.people - TOWN_OPENS) / 1500));
+    const fleet = VANS + Math.max(0, Math.floor((this.people - USUAL) / 1500));
     if (fleet > this.fleet) {
       for (const g of this.gates) g.vans += fleet - this.fleet;
       this.fleet = fleet;
     }
-    const grown = 1 + Math.max(0, this.people - TOWN_OPENS) / 12_000;
+    const grown = 1 + Math.max(0, this.people - USUAL) / 12_000;
     let need = 0;
     for (const p of this.places) {
-      const rate = PINS_A_DAY * (0.35 + 0.65 * p.size) * grown;
+      const rate = Math.min(PINS_A_DAY * (0.35 + 0.65 * p.size) * grown, this.able(p)) * Math.min(1, (this.day - this.woke) / WAKING);
       if (p.kind === 'market') need += rate;
       if (p.shut !== null) {
         this.made += rate * dt;
@@ -1024,11 +1094,12 @@ export class TownSim {
     const fade = Math.exp(-dt / FLOW_DAYS);
     this.made *= fade;
     this.served *= fade;
-    this.goods = Math.min(VAN_LOAD * 6, this.goods + need * 1.4 * this.supply * dt);
-    if (this.day - this.lastSpawn >= SPAWN_GAP) {
-      this.lastSpawn = this.day;
-      this.spawn();
+    const forget = Math.exp(-dt / TRIP_DAYS);
+    for (const p of this.places) {
+      p.byCar = (p.byCar ?? 0) * forget;
+      p.byLine = (p.byLine ?? 0) * forget;
     }
+    this.goods = Math.min(VAN_LOAD * 6, this.goods + need * 1.4 * this.supply * dt);
   }
 
   /** Somebody who wants to a place may go there by bus, tram or underground. */
@@ -1038,6 +1109,7 @@ export class TownSim {
   /** (transit) Somebody got there with a line; a ticket. */
   arrived(p: Place): void {
     p.riding = Math.max(0, p.riding - 1);
+    p.byLine = (p.byLine ?? 0) + 1;
     this.serve(p);
   }
   ticket(n: number): void {
@@ -1046,6 +1118,7 @@ export class TownSim {
   /** (traffic) Somebody got there. */
   visited(p: Place): void {
     p.coming = Math.max(0, p.coming - 1);
+    p.byCar = (p.byCar ?? 0) + 1;
     this.serve(p);
   }
   private serve(p: Place): void {
@@ -1061,14 +1134,9 @@ export class TownSim {
   get flow(): number {
     return this.made < 1 ? 1 : Math.min(1, (this.served + 1.5) / this.made);
   }
-  /** The town outside grows this much faster / slower; 0: it doesn't. */
-  growth(): number {
-    if (!this.founded) return 1;
-    const r = this.report();
-    if (r.state === 'cut') return 0;
-    // (Jammed it hardly grows, but never stands still: a poor city gets out of it too.)
-    if (r.state === 'jam') return 0.2;
-    return 0.5 + 0.75 * r.flow;
+  /** The same, once enough of them have wanted to go somewhere to tell; null: too early. */
+  arriving(): number | null {
+    return this.made < ENOUGH ? null : this.flow;
   }
 
   report(): TownReport {
@@ -1116,24 +1184,23 @@ export class TownSim {
       rounds: this.rounds.map((r) => r.at),
       lights: [...this.lights],
       flies: this.flies.map(({ len: _, ...f }) => f),
-      stock: { ...this.stock },
-      bought: { ...this.bought },
-      gifts: this.gifts.map((g) => [...g]),
+      given: { ...this.given },
+      back: this.back,
       day: this.day,
-      quarter: this.quarter,
       spawned: this.lastSpawn,
       goods: this.goods,
       flow: { made: this.made, served: this.served },
       trips: this.trips,
       welcomed: this.welcomed,
-      packs: this.packs,
       shown: this.shown,
+      resting: this.resting,
+      woke: this.woke,
       transit: this.transit.exportState(),
     };
   }
 
   importState(s: TownSave | undefined): void {
-    this.reset();
+    this.reset(this.seed);
     if (!s) return;
     this.clear(s.seed);
     this.founded = true;
@@ -1161,20 +1228,26 @@ export class TownSim {
     this.gates = s.gates.map((side) => ({ side, at: cell(...GATE_AT[side]), vans: this.fleet }));
     this.lights = new Set(s.lights);
     this.flies = s.flies.map((f) => ({ ...f, len: 0 }));
-    this.stock = { ...s.stock };
-    this.bought = { ...s.bought };
-    this.gifts = s.gifts.map((g) => [...g]);
     this.day = this.told = s.day;
-    this.quarter = s.quarter;
     this.lastSpawn = s.spawned;
     this.goods = s.goods;
     this.made = s.flow.made;
     this.served = s.flow.served;
     this.trips = s.trips;
-    this.pieces = this.laid + s.stock.road;
-    this.packs = s.packs ?? 0;
     this.shown = s.shown ?? 0;
+    this.resting = s.resting ?? false;
+    this.woke = s.woke ?? -99;
+    this.back = s.back ?? 0;
+    // (There was a stock once: what is left of it is paid back; what wasn't bought had been free.)
+    const { stock, bought } = s, laid = this.count();
+    this.given = s.given ? { ...s.given } : none();
+    if (!s.given && stock)
+      for (const g of GOOD_KINDS) {
+        this.back += stock[g] * GOODS[g].price;
+        this.given[g] = Math.max(0, laid[g] - (bought?.[g] ?? 0) * OLD_PACK[g]);
+      }
     this.changed();
+    this.setup = false;
     this.transit.importState(s.transit);
   }
 }

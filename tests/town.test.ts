@@ -1,23 +1,29 @@
-/** The inside of the city: roads and their stock, what turns up, the traffic, saving, and what it does to the city's growth. */
+/** The inside of the city: roads and what they cost, what turns up, the traffic, saving. (The city's levels: levels.test.ts.) */
 import { describe, expect, it } from 'vitest';
-import { CityDevelopment, POP_PER_LEVEL, TerrainStore } from '../src/sim';
-import { DIR, HALL, Land, TOWN_OPENS, TW, TownSim, carsOf, cell, cellX, cellZ, placeCells } from '../src/sim/town';
+import { DIR, GOODS, HALL, Land, TW, TownSim, carsOf, cell, cellX, cellZ, placeCells } from '../src/sim/town';
 import type { Car } from '../src/sim/townTraffic';
 import { Pen } from '../src/town/pen';
 import { Mayor, overlaps } from './helpers/mayor';
 
 const [HX, HZ] = HALL;
+const FIRST = 2000;
 const at = (x: number, z: number) => cell(HX + x, HZ + z);
 const town = (seed = 5) => {
   const t = new TownSim();
   t.found(seed, ['W']);
   return t;
 };
-/** Days under a mayor who joins everything; the people outside grow as the town lets them. */
+/** Somebody pays for it. */
+const till = (t: TownSim, money: number) => {
+  const purse = { money };
+  t.till = { has: () => purse.money, take: (n) => void (purse.money -= n) };
+  return purse;
+};
+/** Days under a mayor who joins everything; its people grow `perDay` while it does well. */
 function run(t: TownSim, days: number, perDay: number, mayor: Mayor | null = new Mayor(t, true)): number {
-  let people = TOWN_OPENS, near = 0;
+  let people = FIRST, near = 0;
   for (let d = 0; d < days; d++) {
-    people += perDay * t.growth();
+    people += perDay * { cut: 0, jam: 0.2, busy: 0.8, good: 1.2 }[t.report().state];
     t.setOutside(people, 0.8);
     if (d % 30 === 0) t.month(d / 30);
     if (d % 4 === 0) mayor?.work();
@@ -36,69 +42,73 @@ describe('a new town', () => {
       expect(t.trips).toBeGreaterThan(5);
     }
   });
-  it('opens for the city only where somebody runs it, at 2000 people', () => {
-    const terrain = new TerrainStore({ seed: 5 }), date = Date.UTC(1971, 0, 1);
-    const grown = (sides: boolean) => {
-      const city = new CityDevelopment(terrain.getMap());
-      city.importState({ ...city.exportState(), buildings: Array.from({ length: 10 }, (_, i) => ({ x: i, z: 0, level: 5 })), recent: undefined, satisfaction: { goods: 1, plank: 1 }, powerSat: 1 }, terrain.getMap());
-      if (sides) city.setSides(['N']);
-      city.advance(1, date);
-      return city;
-    };
-    expect(50 * POP_PER_LEVEL).toBe(TOWN_OPENS);
-    expect(grown(false).town.founded).toBe(false);
-    const city = grown(true);
-    expect(city.town.founded).toBe(true);
-    expect(city.getSnapshot().growth).toBe('supplied');
-    // Without its streets it stops growing.
-    for (let x = -6; x <= 6; x++) city.town.erase(at(x, 3));
-    city.advance(1, date);
-    expect(city.getSnapshot().growth).toBe('traffic');
-    const size = city.getSnapshot().size;
-    for (let i = 0; i < 20; i++) city.advance(1, date);
-    expect(city.getSnapshot().size).toBe(size);
-  });
 });
 
 describe('roads', () => {
-  it('cost a piece a cell and give it back', () => {
-    const t = town(), had = t.stock.road;
+  it('cost the same a cell and give it all back', () => {
+    const t = town(), purse = till(t, 5000);
     expect(t.link(at(3, 6), at(3, 7))).toBe(true);
     expect(t.link(at(3, 7), at(4, 8))).toBe(true);
-    expect(t.stock.road).toBe(had - 2);
+    expect(purse.money).toBe(4800);
     // A road between two that are there costs nothing.
     expect(t.link(at(4, 8), at(3, 8))).toBe(true);
     expect(t.link(at(3, 8), at(3, 7))).toBe(true);
-    expect(t.stock.road).toBe(had - 3);
+    expect(purse.money).toBe(4700);
     // Two slanting roads don't cross.
     expect(t.linkProblem(at(3, 8), at(4, 7))).toMatch(/ferde/);
     for (const c of [at(3, 7), at(4, 8), at(3, 8)]) t.erase(c);
-    expect(t.stock.road).toBe(had);
+    expect(purse.money).toBe(5000);
     expect(t.erase(at(3, 7))).toBe(false);
   });
-  it('stop when there are none left', () => {
-    const t = town();
+  it('stop when the money is out', () => {
+    const t = town(), purse = till(t, 850);
     let n = 0;
     for (let z = 7; z < 15 && t.link(at(3, z - 1), at(3, z)); z++) n++;
     for (let x = 2; t.link(at(x + 1, 14), at(x, 14)); x--) n++;
-    expect(n).toBe(18);
-    expect(t.stock.road).toBe(0);
-    expect(t.linkProblem(at(-7, 14), at(-8, 14))).toMatch(/Elfogyott/);
+    expect([n, purse.money]).toEqual([8, 50]);
+    expect(t.linkProblem(at(-7, 14), at(-8, 14))).toMatch(/elég pénz.*200/);
+    expect(t.lightProblem(at(3, 3))).toMatch(/elég pénz/);
+  });
+  it('the streets of the start were free: there is no money for them, but they can be laid again', () => {
+    const t = town(), purse = till(t, 0), had = t.upkeep();
+    expect(t.erase(at(3, 5))).toBe(true);
+    expect([purse.money, t.freeLeft('road')]).toEqual([0, 1]);
+    expect(t.upkeep()).toBe(had - GOODS.road.keep);
+    expect(t.link(at(3, 4), at(3, 5))).toBe(true);
+    expect(t.linkProblem(at(3, 6), at(3, 7))).toMatch(/elég pénz/);
+    expect([purse.money, t.value]).toEqual([0, 0]);
+  });
+  it('an old save gets the price of its stock back, once', () => {
+    const t = town();
+    for (let z = 7; z < 13; z++) t.link(at(3, z - 1), at(3, z));
+    const { given: _g, back: _b, ...s } = JSON.parse(JSON.stringify(t.exportState())), laid = t.there.road;
+    const u = new TownSim(), purse = till(u, 0);
+    u.importState({ ...s, stock: { road: 7, bridge: 1, light: 2, round: 0, fly: 0 }, bought: { road: 1, bridge: 0, light: 0, round: 0, fly: 0 }, gifts: [], quarter: 3 });
+    expect(purse.money).toBe(0);
+    expect(u.given.road).toBe(laid - 10);
+    const again = new TownSim();
+    again.importState(JSON.parse(JSON.stringify(u.exportState())));
+    expect([u.takeBack(), u.takeBack()]).toEqual([700 + 4000 + 3000, 0]);
+    expect(again.takeBack()).toBe(7700);
+    again.importState(JSON.parse(JSON.stringify(u.exportState())));
+    expect(again.takeBack()).toBe(0);
   });
   it('go over the river as one bridge, by hand too', () => {
     const t = town(), z = HZ + 1, first = Array.from({ length: TW }, (_, x) => x).find((x) => t.land[cell(x, z)] === Land.Water)!;
-    const pen = new Pen(t), had = { ...t.stock };
+    const pen = new Pen(t), purse = till(t, 9000), had = t.there.bridge;
     pen.begin(first - 3, z);
     pen.to(first + 1, z);
     expect(pen.over).not.toBeNull();
     pen.to(first + 6, z);
     pen.end();
-    expect(t.stock.bridge).toBe(had.bridge - 1);
+    expect(t.there.bridge).toBe(had + 1);
+    expect(purse.money).toBe(9000 - pen.cost());
+    expect(pen.cost()).toBe(4000 + (pen.drawn + 1) * 100);
     expect(t.arms[cell(first, z)]).not.toBe(0);
     expect(t.isRoad(cell(first + 4, z))).toBe(true);
     // Taken up at one cell it goes as a whole.
     t.erase(cell(first + 1, z));
-    expect(t.stock.bridge).toBe(had.bridge);
+    expect(t.there.bridge).toBe(had);
     expect(t.arms[cell(first, z)]).toBe(0);
   });
   it('drawn fast still go cell by cell, and end at a home', () => {
@@ -114,24 +124,21 @@ describe('roads', () => {
     expect(pen.on).toBe(false);
   });
   it('a roundabout is one-way, everybody still gets there, and it comes up again', () => {
-    const t = town(), c = at(3, 3);
-    t.buy('round');
-    t.buy('light');
+    const t = town(), c = at(3, 3), purse = till(t, 9000);
     expect(t.light(c)).toBe(true);
-    const lights = t.stock.light;
+    expect(purse.money).toBe(7500);
     expect(t.round(c)).toBe(true);
-    expect(t.stock.light).toBe(lights + 1);
+    // (The light in its place is paid back.)
+    expect(purse.money).toBe(5000);
     expect(t.report().cut + t.report().cutPlaces).toBe(0);
     expect(run(t, 60, 0, null)).toBeLessThan(4);
     expect(t.trips).toBeGreaterThan(5);
     t.erase(c);
-    expect(t.stock.round).toBe(1);
+    expect(purse.money).toBe(9000);
     expect(t.land[c]).toBe(Land.Grass);
   });
   it('a fast road is quicker, and keeps clear of buildings', () => {
-    const t = town();
-    t.buy('fly');
-    t.buy('road');
+    const t = town(), purse = till(t, 20_000);
     expect(t.flyProblem(at(-3, 0), at(3, 0))).toMatch(/magas épület/);
     const pen = new Pen(t);
     pen.begin(HX - 6, HZ + 3);
@@ -144,8 +151,9 @@ describe('roads', () => {
     expect(t.flyProblem(a, b)).toBeNull();
     expect(t.fly(a, b)).toBe(true);
     expect(t.traffic.field(b).dist[a]).toBeLessThan(before * 0.6);
+    expect(purse.money).toBe(20_000 - 15_000 - 600);
     t.erase(b);
-    expect(t.stock.fly).toBe(1);
+    expect(purse.money).toBe(19_500);
   });
 });
 
@@ -170,7 +178,6 @@ function busy(what: 'plain' | 'light' | 'round', ways: number, mixed: boolean): 
         T.join(c, cell(cx + dx * k, cz + dz * k));
       }
   });
-  t.stock = { road: 99, bridge: 9, light: 9, round: 9, fly: 9 };
   T.changed();
   if (what === 'light') t.light(cell(cx, cz));
   if (what === 'round') t.round(cell(cx, cz));
@@ -201,7 +208,6 @@ describe('a full roundabout', () => {
     const t = town(5);
     (t as unknown as { clear(s: number): void }).clear(5);
     t.land.fill(0);
-    t.stock = { road: 99, bridge: 9, light: 9, round: 9, fly: 9 };
     const T = t.traffic as unknown as { cars: Car[]; steps(cells: number[]): Car['way']; step(dt: number): void };
     const c = at(3, 8);
     for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) for (let k = 0; k < 3; k++) t.link(c + dx * k + dz * k * TW, c + dx * (k + 1) + dz * (k + 1) * TW);
@@ -234,7 +240,7 @@ describe('a growing town', () => {
     for (const seed of [9, 2, 3]) {
       const t = town(seed), m = new Mayor(t);
       for (let d = 0; d < 240; d++) {
-        t.setOutside(TOWN_OPENS + d * 20, 0.8);
+        t.setOutside(FIRST + d * 20, 0.8);
         if (d % 30 === 0) t.month(d / 30);
         if (d % 4 === 0) m.work();
         for (let k = 0; k < 10; k++) t.tick(0.1);
@@ -245,11 +251,10 @@ describe('a growing town', () => {
     expect(cars).toBeGreaterThan(20_000);
     expect(near / cars).toBeLessThan(0.003);
   });
-  it('left alone it stops growing: nobody joins the new homes', () => {
+  it('left alone it says so: nobody joins the new homes', () => {
     const t = town(5);
     run(t, 200, 20, null);
     expect(t.report().state).toBe('cut');
-    expect(t.growth()).toBe(0);
   });
   it('never stands still for ever, whatever happens to its roads', () => {
     const t = town(11), m = new Mayor(t, false);
@@ -258,7 +263,7 @@ describe('a growing town', () => {
     for (let round = 0; round < 12; round++) {
       run(t, 15, 40, m);
       for (let i = 0; i < 6; i++) t.erase(rnd(t.arms.length));
-      expect(t.stock.road).toBeGreaterThanOrEqual(0);
+      expect(t.value).toBeGreaterThanOrEqual(0);
     }
     const trips = t.trips;
     run(t, 60, 0, m);
@@ -269,27 +274,15 @@ describe('a growing town', () => {
   it('is the same after saving and loading', () => {
     const t = town(5);
     run(t, 120, 20);
-    t.buy('round');
     const s = JSON.parse(JSON.stringify(t.exportState())), u = new TownSim();
     u.importState(s);
     expect(JSON.parse(JSON.stringify(u.exportState()))).toEqual(s);
     expect(u.report().cut).toBe(t.report().cut);
-    expect(u.stock).toEqual(t.stock);
+    expect([u.there, u.value]).toEqual([t.there, t.value]);
     run(u, 30, 0, null);
     expect(u.trips).toBeGreaterThan(s.trips);
     u.importState(undefined);
     expect(u.founded).toBe(false);
-  });
-  it('brings roads and a gift every quarter', () => {
-    const t = town(), had = t.stock.road;
-    for (let m = 0; m < 4; m++) t.month(m);
-    expect(t.stock.road).toBe(had + 6);
-    const [a, b] = t.gifts[0];
-    expect(a).not.toBe(b);
-    const n = t.stock[a];
-    t.choose(a);
-    expect(t.stock[a]).toBe(n + t.giftSize(a));
-    expect(t.gifts).toHaveLength(0);
   });
 });
 
@@ -332,5 +325,37 @@ describe('a big town', () => {
     t.erase(t.waysOver(h.at)!.ways[0][1]);
     expect(t.waysOver(h.at)).toMatchObject({ ways: [], cut: 1 });
     expect(t.waysOver(cell(40, 25))).toBeNull();
+  });
+});
+
+describe('a place with few homes of its colour', () => {
+  it('draws no more people than their cars can bring: on a good road it never shuts', () => {
+    for (const long of [10, 16, 22]) {
+      const t = town(), z = 14;
+      // Bare land: a cinema, a straight road, two purple homes at its end; nothing else turns up.
+      t.land.fill(Land.Grass);
+      t.arms.fill(0);
+      t.homes = [];
+      t.places = [];
+      t.gates = [];
+      const raw = t as unknown as { built: Int32Array; spawn: () => void; changed: () => void; addPlace: (k: string, x: number, z: number, r: number) => TownSim['places'][number]; addHome: (at: number, k: string) => { at: number } };
+      raw.built.fill(0);
+      raw.spawn = () => undefined;
+      const p = raw.addPlace('cinema', 3, z, 0);
+      raw.changed();
+      const out = [0, 1, 2, 3, 4, 5, 6, 7].map((d) => t.to(p.at, d)).find((c) => c >= 0 && !raw.built[c] && (cellX(c) === cellX(p.at) || cellZ(c) === cellZ(p.at)))!;
+      const road = [p.at, ...Array.from({ length: long }, (_, i) => out + i)], end = road[road.length - 1];
+      for (const h of [raw.addHome(end + 1, 'cinema'), raw.addHome(end + TW, 'cinema')]) expect(t.link(end, h.at)).toBe(true);
+      for (let i = 1; i < road.length; i++) expect(t.link(road[i - 1], road[i])).toBe(true);
+      t.setOutside(6640, 1);
+      let shut = 0;
+      for (let i = 0; i < 9000; i++) {
+        t.tick(0.1);
+        if (p.shut !== null) shut++;
+      }
+      expect([long, shut]).toEqual([long, 0]);
+      expect(t.trips).toBeGreaterThan(100);
+      expect(t.flow).toBeGreaterThan(0.9);
+    }
   });
 });

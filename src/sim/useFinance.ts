@@ -35,7 +35,7 @@ export function FinanceDriver(): null {
       const next = m === month + 1;
       month = m;
       if (!next) return;
-      const upkeep = upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep();
+      const upkeep = upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep() + city.town.upkeep();
       const lineCost: Record<number, number> = {};
       let running = 0;
       for (const l of transport.getSnapshot().lines) {

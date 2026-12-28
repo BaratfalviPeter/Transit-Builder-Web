@@ -57,7 +57,7 @@ export function CityDriver(): null {
   useEffect(
     () =>
       production.subscribe(() => {
-        production.setNeed(city.powerDemand(), city.winterShare(), game.getSnapshot().dateMs);
+        production.setNeed(city.powerDemand(true), city.winterShare(), game.getSnapshot().dateMs);
         city.setPower(production.powerSupply());
       }),
     [city, production, game],
@@ -77,6 +77,7 @@ export function CityDriver(): null {
       if (days <= 0) return;
       last = now;
       city.advance(days, now);
+      for (const [line, amount] of city.takeDue()) game.earn(amount, line);
     });
   }, [city, game]);
   return null;
@@ -94,9 +95,15 @@ export function TownDriver(): null {
   const sides = [...new Set((map.stations ?? []).filter((s) => map.cells[s.anchor[0]][s.anchor[1]] === CellType.CityCenter).map((s) => s.side))].join('');
   useEffect(() => city.setSides([...sides] as Side4[]), [city, sides]);
   useEffect(() => {
+    city.town.till = { has: () => game.getMoney(), take: (n) => (n > 0 ? void game.spend(n) : game.refund(-n)) };
+    return () => void (city.town.till = null);
+  }, [city, game]);
+  useEffect(() => {
     const pace = new Pace(() => game.elapsed), town = city.town;
     const id = setInterval(() => {
       const dt = (TOWN_TICK_MS / 1000) * game.getSpeed(), n = pace.steps(dt);
+      const back = town.takeBack();
+      if (back > 0) game.refund(back);
       if (dt <= 0 || !town.founded) return;
       town.tick(dt * n);
       const now = performance.now();

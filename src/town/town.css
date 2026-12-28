@@ -1,6 +1,15 @@
 /* TownView: the inside of the city (built on factory.css and mine.css). */
 .twn {
+  --eve: 0;
   background: linear-gradient(#f3d9b8, #f6e9cf 45%, #dcd9b4);
+}
+/* The evening sky of a holiday. */
+.twn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#141b3d, #3b3566 45%, #a35d6d 78%, #e09a6c);
+  opacity: var(--eve);
 }
 .twn .fv-vignette {
   background: radial-gradient(ellipse at 50% 46%, transparent 62%, rgba(120, 78, 40, 0.2));
@@ -75,110 +84,9 @@
   text-shadow: none;
 }
 
-/* ---- the quarter's gift */
-.twn-gift {
-  position: absolute;
-  top: 74px;
-  left: 14px;
-  width: 270px;
-  padding: 12px 14px;
-  background: rgba(17, 19, 26, 0.9);
-  animation: twn-in 0.35s ease-out;
-}
-@keyframes twn-in {
-  from { opacity: 0; transform: translateY(-10px); }
-}
-.twn-gift > b {
-  font-size: 14px;
-}
-.twn-gift > div {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 9px;
-}
-.twn-gift button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 9px 4px;
-  border: 1px solid var(--ui-line);
-  border-radius: 10px;
-  background: var(--ui-bg-2);
-  cursor: pointer;
-}
-.twn-gift button:hover {
-  background: var(--ui-accent-bg);
-  border-color: var(--ui-accent);
-}
-.twn-gift button span {
-  font-size: 24px;
-}
-
-/* ---- the shop, and what is in stock */
-.twn-buy {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 8px;
-  margin-top: 9px;
-}
-.twn-buy small {
-  display: block;
-  color: var(--ui-dim);
-  font-weight: 400;
-}
-.twn-buy button {
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 8px;
-  background: #3f8f6b;
-  font-weight: 700 !important;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.twn-buy button:hover {
-  background: #4aa57c;
-}
-.twn-buy button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
 .twn .fv-tool__cost.is-out {
   color: #ffab8a;
 }
-.twn-sep {
-  width: 1px;
-  margin: 4px 3px;
-  background: var(--ui-line);
-}
-.twn-kinds {
-  display: grid;
-  gap: 5px;
-  margin-top: 10px;
-}
-.twn-kinds span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12.5px;
-}
-.twn-kinds i {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-}
-@media (max-height: 640px) {
-  .twn-gift {
-    top: 60px;
-    padding: 8px 12px;
-  }
-  .twn-gift button {
-    padding: 5px 4px;
-  }
-}
-
 .twn .mnv-news {
   border: 0;
   pointer-events: auto;
@@ -322,10 +230,4 @@
 }
 .fv-pin.twn-stop.is-idle {
   opacity: 0.8;
-}
-
-.twn-how {
-  margin: 6px 0 0;
-  font-size: 12px;
-  opacity: 0.7;
 }

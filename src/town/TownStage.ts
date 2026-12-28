@@ -15,6 +15,7 @@ import { GRASS, OX, OZ, WATER_Y, flyLine, flySheet, landSheet, roadSheet, wx, wz
 import * as M from './models';
 import { TransitStage } from './TransitStage';
 import { Ways } from './ways';
+import { CityShow } from './CityShow';
 
 /** What the mouse is about to do. */
 export interface Mark {
@@ -72,6 +73,8 @@ export class TownStage {
   /** Who goes where, over a home or a place. */
   readonly ways: Ways;
   readonly transit: TransitStage;
+  /** The town hall, the building site, the holiday. */
+  readonly show: CityShow;
   private laid = -1;
   private stood = '';
   private readonly geometry: THREE.BufferGeometry[] = [];
@@ -87,7 +90,8 @@ export class TownStage {
     this.ghost.visible = false;
     root.add(this.roads, this.flies, this.ghost);
 
-    root.add(new THREE.HemisphereLight('#fff6e6', '#cfcf9a', 1.5));
+    const sky = new THREE.HemisphereLight('#fff6e6', '#cfcf9a', 1.5);
+    root.add(sky);
     const sun = new THREE.DirectionalLight('#ffe2b8', 2.5);
     sun.position.set(-26, 40, 22);
     sun.castShadow = true;
@@ -133,7 +137,7 @@ export class TownStage {
 
     this.ways = new Ways(town, root);
     this.transit = new TransitStage(town, root);
-    model(M.hall(), root).position.set(HALL[0] + OX, 0, HALL[1] + OZ);
+    this.show = new CityShow(town, root, sky, sun);
     this.plant();
   }
 
@@ -230,6 +234,7 @@ export class TownStage {
     const t = this.town;
     for (const s of [...this.trees, this.bushes]) s.clear();
     for (const g of this.green) {
+      if (!t.founded && CityShow.keepsFree(g.x, g.z)) continue;
       if (g.c >= 0 && (t.arms[g.c] || t.isEnd(g.c) || t.transit.taken(g.c) || t.land[g.c] !== Land.Grass)) continue;
       // (Not over a road or a wall next to it.)
       if (g.c >= 0 && [0, 1, 2, 3, 4, 5, 6, 7].some((d) => {
@@ -271,19 +276,21 @@ export class TownStage {
   frame(dt: number): void {
     const t = this.town, step = Math.min(dt, 0.1), first = this.laid < 0;
     this.time += step;
-    const stood = `${t.homes.length} ${t.places.map((p) => p.size).join()} ${t.gates.length} ${t.transit.version}`;
+    const stood = `${t.founded} ${t.homes.length} ${t.places.map((p) => p.size).join()} ${t.gates.length} ${t.transit.version}`;
     if (this.laid !== t.roads || this.stood !== stood) {
       if (this.laid !== t.roads) this.layRoads();
       this.laid = t.roads;
       this.stood = stood;
       this.setPlaces();
       this.plantAgain();
+      this.show.stand();
     }
     this.putHomes(step, first);
     for (const s of this.places.values()) s.o.scale.setScalar(first ? 1 : pop(this.time - s.at));
     if (first) for (const s of this.places.values()) s.at = -9;
     this.putCars();
     this.putLamps();
+    this.show.frame(step);
     this.ways.frame(step);
     this.transit.frame(step, clamp((performance.now() - t.steppedAt) / t.stepGap), (kind) => ROOF[kind]);
   }
@@ -351,6 +358,7 @@ export class TownStage {
 
   dispose(): void {
     this.ways.dispose();
+    this.show.dispose();
     this.transit.dispose();
     for (const g of [...this.geometry, this.roads.geometry, this.flies.geometry, this.ghost.geometry, this.grid.geometry]) g.dispose();
     for (const s of [...this.homes.flat(), ...this.roofs, ...this.trees, this.bushes, this.paint, this.rest, this.vans, this.islands, this.posts, this.rails, this.pillars]) s.dispose();

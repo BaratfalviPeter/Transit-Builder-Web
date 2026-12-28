@@ -29,7 +29,7 @@ const SPEED = 2.5, FLY_SPEED = 5.5, ACC = 4, DEC = 7;
 /** Half of the part of a crossing nobody may stand in; the stop line before it. */
 const CORE = 0.27, LINE = 0.16;
 /** So many cars at once on a roundabout. */
-const RING_MAX = 7;
+export const RING_MAX = 7;
 /** Speed over a plain crossing / at a green light / on a ring / round a sharp bend. */
 const SLOW = 0.7, GREEN = 2.2, RING = 2.2, SHARP = 1.3;
 /** Seconds of green for one direction. */
@@ -41,7 +41,7 @@ const PATIENCE = 14;
 /** Standing still for this long, a driver gives up and goes home (so no jam lasts for ever). */
 const GIVE_UP = 40;
 /** Seconds stood on a cell lately that keep others from setting out. */
-const TOO_LONG = 38;
+export const TOO_LONG = 38;
 
 const SAMPLES = 10;
 /** A bend through a cell, relative to its middle. */
@@ -374,6 +374,11 @@ export class Traffic {
   private clearDoor(c: number): boolean {
     if (this.time - (this.door.get(c) ?? -9) < 0.6) return false;
     return !this.cars.some((o) => o.slot < 0 && o.way[o.i].n === c && o.way[o.i].p.a === NONE && o.s < GAP);
+  }
+
+  /** The holiday begins: the streets are empty (buses stand where they are). */
+  allHome(): void {
+    for (const c of [...this.cars]) if (!c.bus) this.goHome(c);
   }
 
   private dispatch(): void {

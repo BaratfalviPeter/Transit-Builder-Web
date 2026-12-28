@@ -11,7 +11,7 @@
 
 import { useState } from 'react';
 import { useGameSnapshot, useTransportSnapshot, type MonthRecord } from '../sim';
-import { formatPower } from '../render/CityLabel';
+import { formatPower } from './CityCard';
 import './statsWindow.css';
 
 /** Categorical slots of the reference palette, dark-surface steps (blue, orange, aqua). */

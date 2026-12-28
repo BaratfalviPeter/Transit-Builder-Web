@@ -14,17 +14,11 @@
  * while typing in a field and while the dev model editor is on.
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { RideOpened } from '../town/Lines';
+import { useEffect, useRef, useState } from 'react';
 import {
-  TOWN_OPENS,
-  cityBounds,
-  useCity,
-  useInteriorStore,
-  useTerrainStore,
   BANKRUPT_MONTHS,
-  GOAL_POPULATION,
-  HALF_POPULATION,
+  CITY_LEVELS,
+  TOP_LEVEL,
   CHAPTERS,
   alertCenter,
   guide,
@@ -37,7 +31,6 @@ import {
   useSelection,
   useGameSnapshot,
   useTransport,
-  useTransportSnapshot,
   useAlerts,
   useContractSnapshot,
   type GameSpeed,
@@ -114,17 +107,6 @@ export function GameUI() {
   const { alerts } = useAlerts();
   const { offers } = useContractSnapshot();
   const city = useCitySnapshot();
-  // The goal (beta test's end): noted once, the window shown when it happens.
-  const [goalWin, setGoalWin] = useState<'half' | 'goal' | null>(null);
-  useEffect(() => {
-    if (city.population >= GOAL_POPULATION && snap.goalAt === null) {
-      game.reachGoal();
-      setGoalWin('goal');
-    } else if (city.population >= HALF_POPULATION && snap.halfAt === null) {
-      game.reachGoal(true);
-      setGoalWin('half');
-    }
-  }, [city.population, snap.goalAt, snap.halfAt, game]);
   // Picking an industry closes the other panels; opening one drops the pick.
   useEffect(() => {
     if (picked) setPanel(null);
@@ -219,9 +201,6 @@ export function GameUI() {
     >
       {snap.bankrupt && <Bankrupt />}
       {stats && <StatsWindow onClose={() => setStats(false)} />}
-      {goalWin && <GoalReached half={goalWin === 'half'} onClose={() => setGoalWin(null)} />}
-      {!goalWin && !intro && !snap.bankrupt && <TownOpened />}
-      {!goalWin && !intro && !snap.bankrupt && <RideNews />}
       {intro && <Intro onClose={() => setIntro(false)} />}
       {!g.begun && <Welcome />}
       <GuideCard onShow={() => setPanel(null)} onLines={() => setPanel('lines')} />
@@ -257,10 +236,10 @@ export function GameUI() {
         </div>
         <div className="ui-bar__sep" />
         <div
-          className={'ui-bar__stat ui-bar__goal' + (city.population >= GOAL_POPULATION ? ' is-done' : '')}
-          title={`A teszt célja: ${GOAL_POPULATION.toLocaleString('hu-HU')} lakos a városban`}
+          className={`ui-bar__stat ui-bar__goal${city.level >= TOP_LEVEL ? ' is-done' : ''}`}
+          title={`${city.level ? `A városod ${city.level}. szintje: ${CITY_LEVELS[city.level].name}` : 'Még nincs meg a városod: deszkából és áruból épül fel'}. A cél az ${TOP_LEVEL}. szint: ${CITY_LEVELS[TOP_LEVEL].name}.`}
         >
-          🎯 {city.population.toLocaleString('hu-HU')} / {GOAL_POPULATION.toLocaleString('hu-HU')}
+          {CITY_LEVELS[city.level].icon} {city.level ? `${city.level}. szint · 👥 ${city.population.toLocaleString('hu-HU')}` : `${Math.floor((city.site?.done ?? 0) * 100)}% kész`}
         </div>
 
         <ContractChip onClick={() => setPanel('contracts')} />
@@ -457,89 +436,6 @@ function Bankrupt() {
   );
 }
 
-/** The goal reached: the beta test's end (it goes on after). */
-/** Once: the city's inside has opened. */
-function TownOpened() {
-  const { town } = useCity();
-  const interiors = useInteriorStore();
-  const map = useTerrainStore().getMap();
-  useSyncExternalStore(town.subscribe, town.getVersion);
-  const box = cityBounds(map);
-  if (!town.founded || town.welcomed || !box) return null;
-  return (
-    <div className="ui-over">
-      <div className="ui-over__box ui-over__box--goal">
-        <div className="ui-over__title">🏙️ Megnyílt a város!</div>
-        <p>
-          Elérted a <b>{TOWN_OPENS.toLocaleString('hu-HU')} lakost</b>: innentől bent te építed az utcákat.
-        </p>
-        <div className="ui-over__figs">
-          <span>🏠 A házak és az úti célok maguktól jelennek meg</span>
-          <span>🛣️ Az utat te húzod közéjük, a tető színe mutatja, ki hova jár</span>
-          <span>🚗 Ha dugóban állnak, nem nő tovább a város</span>
-        </div>
-        <p className="ui-over__note">Később a Kijelölés (V) eszközzel a városra kattintva jutsz be.</p>
-        <button
-          type="button"
-          onClick={() => {
-            town.welcome();
-            interiors.open([box.x0, box.z0]);
-          }}
-        >
-          Belépek a városba
-        </button>{' '}
-        <button type="button" className="is-quiet" onClick={() => town.welcome()}>
-          Később
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Buses, trams or the underground may be built from now on (the same inside: TownView). */
-function RideNews() {
-  const { town } = useCity();
-  const interiors = useInteriorStore();
-  const open = useSyncExternalStore((l) => interiors.subscribe(l), () => interiors.getSnapshot());
-  useSyncExternalStore(town.subscribe, town.getVersion);
-  const map = useTerrainStore().getMap();
-  const box = cityBounds(map);
-  if (open || !town.welcomed || !box) return null;
-  return <RideOpened town={town} onEnter={() => interiors.open([box.x0, box.z0])} />;
-}
-
-function GoalReached({ half, onClose }: { half: boolean; onClose: () => void }) {
-  const snap = useGameSnapshot();
-  const { lines } = useTransportSnapshot();
-  const start = Date.UTC(1970, 0, 1);
-  const at = (half ? snap.halfAt : snap.goalAt) ?? snap.dateMs;
-  const d = new Date(at);
-  const months = (d.getUTCFullYear() - new Date(start).getUTCFullYear()) * 12 + d.getUTCMonth();
-  const vehicles = lines.reduce((a, l) => a + l.vehicles, 0);
-  return (
-    <div className="ui-over">
-      <div className="ui-over__box ui-over__box--goal">
-        <div className="ui-over__title">{half ? '🎉 Félúton vagy!' : '🎉 Gratulálunk!'}</div>
-        <p>
-          A város elérte a <b>{(half ? HALF_POPULATION : GOAL_POPULATION).toLocaleString('hu-HU')} lakost</b>
-          {half ? `. A cél ${GOAL_POPULATION.toLocaleString('hu-HU')}: innen már a bent épített busz, villamos és metró viszi tovább.` : ' — ez volt a bétateszt vége. Köszönjük, hogy kipróbáltad!'}
-        </p>
-        <div className="ui-over__figs">
-          <span>📅 {formatDate(at)} ({Math.floor(months / 12)} év {months % 12} hónap)</span>
-          <span>💰 Összes bevétel: {money(snap.totalIncome)}</span>
-          <span>🏦 Egyenleg: {money(snap.money)}</span>
-          <span>
-            🚚 {lines.length} járat, {vehicles} jármű
-          </span>
-        </div>
-        <p className="ui-over__note">{half ? 'Utat már csak keveset lehet venni: ha bent dugó van, tedd buszra az embereket.' : 'Írd meg, mi tetszett és mi nem! Ha szeretnéd, játszhatsz tovább.'}</p>
-        <button type="button" onClick={onClose}>
-          Tovább játszom
-        </button>
-      </div>
-    </div>
-  );
-}
 
 /** ☰: what is needed less often. */
 function MoreMenu({ active, onStats, onGame, onHelp }: { active: boolean; onStats: () => void; onGame: () => void; onHelp: () => void }) {

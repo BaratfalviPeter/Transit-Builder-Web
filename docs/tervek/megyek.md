@@ -39,29 +39,42 @@ A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az 
 
 ### Lépcsők
 
-✅ Az elv. 💡 A lépcsők a meglévő nyitásokhoz igazodnak:
+**Képekben: [látványterv, a város szintjei](varos-szintek/README.md)** (2026-12-28, jóváhagyva; az 1–5. szint és az ünnep MEGÉPÍTVE).
 
-| Lakos | Mit nyit | Áru / hó | Deszka / hó | Benzin / hó | Áram |
-|---|---|---|---|---|---|
-| 2000 | a város belseje | 140 | 70 | 105 | 1000 MW |
-| 3500 | busz | 215 | 108 | 161 | 1750 MW |
-| 5500 | villamos | 295 | 148 | 221 | 2610 MW |
-| 8000 | metró | 320 | 160 | 240 | 3180 MW |
-| 10 000 | a megye célja | 340 | 170 | 255 | 3630 MW |
+✅ A felhasználó döntései (2026-12-28):
 
-📏 A táblázat a **mostani szabályokkal** számolt teljes havi kereslet, kerekítve. Télen az áramigény legfeljebb 1,3-szeres. Más megye áruja még nincs benne.
+- A gombnyomásos fejlődés és az ünnep **az MVP része** („nagyon a játék magja”); a bányamenedzser a megyékkel jön.
+- **10 szint.** Az első 5 a saját térképről elérhető, **ehhez soha ne kelljen másik megye**. A 6–10. szinthez kell.
+- **0. szint: üres a város helye.** Az első szintet nem kapja meg a játékos, hanem deszkából és áruból ő építi fel: ez az első nagy durranás („gratula, lett egy városod”). Áram csak ezután kell.
+- **10 000 fölött is működjön**, kitágul a térkép.
+- Kis ízelítő a többi megyéből már az MVP-ben, a végső gratulációnál is.
+
+💡 A szintek a meglévő nyitásokhoz igazodnak:
+
+✅ Az első öt szint, ahogy a játékban van (`src/sim/cityLevels.ts`): ennyi kell, hogy a város **odáig** eljusson.
+
+| Szint | Lakos | Mit nyit | Áru / hó | Deszka / hó | Benzin / hó | Ár |
+|---|---|---|---|---|---|---|
+| 1 | 1500 | a város belseje | összesen 60 | összesen 120 | – | – |
+| 2 | 3500 | busz | 50 | 30 | – | $10 000 |
+| 3 | 5500 | villamos | 70 | 40 | 15 | $25 000 |
+| 4 | 8000 | metró | 90 | 50 | 25 | $50 000 |
+| 5 | 10 000 | a megye célja | 110 | 60 | 35 | $80 000 |
+| 6–10 | ❓ | szintenként új városrész | + egy-egy másik megye áruja | | | ❓ |
+
+A 2. szinttől az áram 80%-a és a 80% odaérés is kell. A benzin azért kevés, mert térképenként egy olajfúró van. A város ennél jóval többet is megvesz teljes áron (10 000 lakosnál havi 340 áru, 170 deszka, 255 benzin).
 
 📏 5000 lakos fölött a kereslet szándékosan laposabb (`BIG`), mert a kinti utak nem bírnák. A más megyéből jövő áru pont ezt a hiányzó igényt pótolhatja.
 
-❓ A lépcsők nagyok (3500 → 5500 egyszerre kb. 16 házszint). Lehet, hogy kisebb, 500–1000 fős köztes fejlesztések kellenek. (A felhasználó még alszik rá egyet.)
+📏 A lépcsők nagyok (3500 → 5500 egyszerre kb. 16 házszint), de az öt szint eldöntött; az ünnep alatt van idő átépíteni.
 
 ### Feltételek
 
 ✅ A feltételeknek **tartósan** kell teljesülniük, nem egy pillanatra. 💡 Ez egy teljes hónap (30 nap):
 
 1. ✅ **Forgalom:** az emberek legalább 80%-a odaér, ahova menne. **Fix határ**, minden lépcsőn ugyanannyi; később a játék nehézsége emelheti vagy csökkentheti.
-2. ✅ **Beszállítás:** lépcsőnként egy konkrét, kiírt igény, amit **stabilan** el kell érni, pl. „60 áru / hó” (nem százalék). 📏 Most a növekedéshez a kereslet 25%-a elég, ez a gombhoz kevés. ❓ A pontos számok lépcsőnként, bottal kimérve.
-3. 💡 **Áram:** legalább 80% (📏 ez a mostani határ is).
+2. ✅ **Beszállítás:** lépcsőnként egy konkrét, kiírt igény, amit **stabilan** el kell érni, pl. „60 áru / hó” (nem százalék). ✅ Bottal kimérve, lásd fent.
+3. ✅ **Áram:** legalább 80% (📏 ez a mostani határ is).
 4. 💡 **Más megye áruja:** csak a magasabb lépcsőkön, és csak ha már van második megye.
 
 💡 **Hogyan számol:** minden feltételnek saját sávja van. Amíg mind teljesül, gyűlnek a napok (0–30). Ha valamelyik kiesik, a számláló lassan visszacsúszik, nem nullázódik, hogy egy rossz nap ne vigyen el egy hónapot.
@@ -84,7 +97,7 @@ A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az 
 ### Régi mentés és az első fejezetek
 
 - 💡 A betöltött város megtartja a lakosait, és a következő lépcső a célja (6600 lakos → 8000).
-- 💡 2000 lakosig a város magától nő, mint most, hogy az első fél óra ne változzon. A gomb a város belsejével együtt jelenik meg.
+- 💡 Az alapításig az **építésvezető** veszi át a deszkát és az árut, a szokásos áron (különben az első fejezetekben nem lenne bevétel). A fejezetek sorrendje: fatelep → gyár → **városalapítás** (ekkor nyílik a város belseje) → bánya + erőmű → a 2. szint.
 - 📏 Hasonló már van: a fejezetek alatt a város egy határnál megvár (`CityDevelopment.setLimit`, „waiting”). Erre lehet építeni.
 
 ## 4. Ünnep a fejlesztés után
@@ -272,9 +285,9 @@ A síkság jó második megye: a tanyákat és szántóföldeket már a tájfel�
 
 💡 A felhasználónak bemutatott sorrend:
 
-1. **Gombnyomásra növő város + ünnep + bányamenedzser** a mostani térképen. Megyék nélkül is jobb lesz tőle a játék.
+1. **Gombnyomásra növő város (0–5. szint) + ünnep** a mostani térképen: ✅ az MVP része.
 2. **Külső tesztelők.** Kiderül, tetszik-e a kör: fejlesztés → ünnep → átépítés.
-3. **Alap több megyéhez + a második megye + vasút köztük.** Itt dől el, hogy a havi lap jól működik-e.
+3. **Alap több megyéhez + a második megye + vasút köztük + bányamenedzser + a 6. szint.** Itt dől el, hogy a havi lap jól működik-e.
 4. **További megyék egyenként**, később hajó és repülő.
 
 A 2. és 3. lépés között érdemes megállni és dönteni.
@@ -320,7 +333,7 @@ A felhasználó két kutatási összefoglalót hozott a Voxel Tycoonról (2026-1
 
 **Az 1. lépés előtt kell eldönteni:**
 
-1. ❓ Elég az öt nagy lépcső, vagy legyenek kisebb, 500–1000 fős fejlesztések is? (A felhasználó gondolkodik rajta.)
+1. ✅ Öt szint a saját térképen (+ öt a megyékkel), és előtte a 0. szint: üres telek.
 2. ✅ Pénzbe kerül a fejlesztés: igen, mindenképpen.
 3. ✅ Beszállítás: konkrét igény lépcsőnként, stabilan (pl. 60 áru / hó).
 4. ✅ Odaérés: fix 80%; később a nehézség állíthatja.

@@ -9,7 +9,7 @@
  */
 
 import * as THREE from 'three';
-import { REACH, TERRITORY, type Feature, type MineSide, type MineSim, type Theme } from '../sim/mine';
+import { REACH, TERRITORY, type Feature, type Gallery, type MineSide, type MineSim, type Theme } from '../sim/mine';
 import { rnd, type V3 } from '../render/modelKit';
 
 export const S = 1.5;
@@ -57,6 +57,20 @@ const span = (side: MineSide, a: number, b: number): [number, number] => {
 /** The rest room (left of the shaft, first level). */
 export const REST_ROOM: Room = { x0: -15, x1: -10.6, y0: -3, y1: -0.95, round: 0.7 };
 
+/** Cells a gallery needs for its crew and a cart / for a cutting machine too. */
+const SPACE = 2.2;
+const SPACE_CUTTER = 3.3;
+/**
+ * How long a gallery is drawn (cells). A seam right by the shaft leaves no
+ * room for people and machines: there they have dug a bit further into it.
+ * Only the picture: from there on it grows to the seam's end just the same.
+ */
+export function lengthOf(mine: MineSim, g: Gallery): number {
+  const f = mine.next(g.side, g.row), room = g.cutter ? SPACE_CUTTER : SPACE;
+  if (f?.kind !== 'seam' || f.a >= room) return g.len;
+  return g.len <= f.a ? (g.len * room) / f.a : mix(room, f.a + f.n, (g.len - f.a) / f.n);
+}
+
 /** A mole lives at the end of the first level, until a gallery gets there. */
 export const MOLE: Room = { x0: 12.7, x1: 13.9, y0: -2.95, y1: -1.9, round: 0.5 };
 export const moleHome = (mine: MineSim) => (mine.gallery('R', mine.ground(0).lanes[0])?.goal ?? 0) < 9;
@@ -80,15 +94,16 @@ export class Digs {
       this.lamps.push([13.3, -2.4, 1.2, '#ffc070', 1.2]);
     }
     for (const g of mine.galleries.values()) {
-      if (g.row < from || g.row >= to || g.len <= 0.02) continue;
-      const y = floorOf(g.row), [x0, x1] = span(g.side, -0.1, g.len);
+      const len = lengthOf(mine, g);
+      if (g.row < from || g.row >= to || len <= 0.02) continue;
+      const y = floorOf(g.row), [x0, x1] = span(g.side, -0.1, len);
       this.rooms.push({ x0, x1, y0: y, y1: y + S });
       const caves = mine.along(g.side, g.row).filter((f) => f.kind === 'pocket' && mine.isOpen(f));
-      for (let d = 1; d < g.len - 0.3; d += 2) if (!caves.some((f) => d > f.a - 0.3 && d < f.a + f.n)) this.lamps.push([xAt(g.side, d), y + 1.15, 3, '#ffb45e', 1.4]);
-      this.lamps.push([xAt(g.side, Math.max(0.3, g.len - 0.5)), y + 1, 2.6, '#ffd9a0', 1]);
+      for (let d = 1; d < len - 0.3; d += 2) if (!caves.some((f) => d > f.a - 0.3 && d < f.a + f.n)) this.lamps.push([xAt(g.side, d), y + 1.15, 3, '#ffb45e', 1.4]);
+      this.lamps.push([xAt(g.side, Math.max(0.3, len - 0.5)), y + 1, 2.6, '#ffd9a0', 1]);
       for (const f of mine.along(g.side, g.row)) {
         if (f.kind === 'seam') {
-          const end = Math.min(g.len, f.a + f.n);
+          const end = Math.min(len, f.a + f.n);
           if (end <= f.a + 0.02 || mine.left(f) >= f.coal) continue;
           const [a, b] = span(f.side, f.a - 0.15, end);
           this.rooms.push({ x0: a, x1: b, y0: y, y1: y + f.high * S, round: 0.6, rough: 0.16 });

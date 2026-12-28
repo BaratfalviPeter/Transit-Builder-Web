@@ -331,6 +331,46 @@ export const cartCoal = lazy(() =>
   }),
 );
 
+/** The bin by the shaft the carts are tipped into: [from the shaft's edge, its length]. */
+export const BIN: readonly [number, number] = [0.1, 0.75];
+export const bin = lazy(() =>
+  kit((k) => {
+    const [a, n] = BIN, m = a + n / 2;
+    // (Wider towards the front: the belt of the carts behind ends there.)
+    k.box('#2b2c31', [m, 0.05, 0.25], [n, 0.06, 1.3]);
+    for (const z of [-0.4, 0.9]) {
+      k.box('#6b727c', [m, 0.17, z], [n, 0.28, 0.05]);
+      k.box('#efc04a', [m, 0.32, z], [n + 0.06, 0.04, 0.08]);
+    }
+    for (const x of [a, a + n]) {
+      k.box('#6b727c', [x, 0.17, 0.25], [0.05, 0.28, 1.3]);
+      k.box('#efc04a', [x, 0.32, 0.25], [0.08, 0.04, 1.36]);
+    }
+  }),
+);
+export const binCoal = lazy(() =>
+  kit((k) => {
+    for (let i = 0; i < 40; i++)
+      k.add(new THREE.IcosahedronGeometry(0.12, 0).rotateX(i).translate(BIN[0] + 0.12 + rnd(i) * (BIN[1] - 0.24), 0.2 + rnd(i * 5) * 0.12, 0.25 + (rnd(i * 3) - 0.5) * 1.05), i % 3 ? '#2b2c31' : '#3d3e46');
+  }),
+);
+/** The belt beside the carts that can't get to the bin (1 long: it is stretched). `BELT_Z`: before the rails. */
+export const BELT_Z = 0.7;
+export const cartBelt = lazy(() =>
+  kit((k) => {
+    k.box('#2b2c31', [0.5, 0.36, BELT_Z], [1, 0.04, 0.32]);
+    for (const s of [-1, 1]) k.box('#efc04a', [0.5, 0.39, BELT_Z + s * 0.18], [1, 0.1, 0.04]);
+    for (const x of [0.12, 0.5, 0.88]) k.box('#6b727c', [x, 0.17, BELT_Z], [0.03, 0.34, 0.26]);
+  }),
+);
+/** Slides out of a bin to the skip: 1 long towards -X, sloping (it is stretched to its length). */
+export const chute = lazy(() =>
+  kit((k) => {
+    k.bar('#6b727c', [0, 0.2, 0], [-1, -0.02, 0], 0.4, 0.03);
+    for (const s of [-1, 1]) k.bar('#efc04a', [0, 0.25, s * 0.2], [-1, 0.03, s * 0.2], 0.04, 0.12);
+  }),
+);
+
 export const engine = lazy(() =>
   kit((k) => {
     k.wall('#efb83a', 0, 0.16, 0, [1, 0.5, 0.6], 0.85);

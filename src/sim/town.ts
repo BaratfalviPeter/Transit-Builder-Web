@@ -79,7 +79,8 @@ const PINS_A_DAY = 0.28;
 const QUIET = 20;
 /** Waiting people a place bears; days it takes to shut then / to calm; days shut. */
 export const patience = (size: number) => 5 + 2 * size;
-const HEAT_UP = 45, COOL_DOWN = 25, SHUT = 45;
+export const HEAT_UP = 45, SHUT = 45;
+const COOL_DOWN = 25;
 /** What the town pays for a visit ($). */
 export const TRIP_PAY = 25;
 /** Cars of a home. */
@@ -96,6 +97,8 @@ export const SHELF = 20, VAN_LOAD = 8, VANS = 2;
 const FLOW_MIN = 0.5;
 /** Days over which the flow is averaged. */
 const FLOW_DAYS = 45;
+/** Days over which it is remembered how people came to a place. */
+const TRIP_DAYS = 60;
 
 /** 0 grass, 1 water, 2 the town hall's square, 3 round a roundabout. */
 export const enum Land { Grass, Water, Square, Island }
@@ -136,6 +139,9 @@ export interface Place {
   next: number;
   /** Cars standing in the car park (slot numbers). */
   parked: number[];
+  /** Who got here lately (fading, TRIP_DAYS): by car, with a line. (Missing in older saves.) */
+  byCar?: number;
+  byLine?: number;
 }
 export type Side4 = 'N' | 'S' | 'W' | 'E';
 export interface Gate {
@@ -1094,6 +1100,11 @@ export class TownSim {
     const fade = Math.exp(-dt / FLOW_DAYS);
     this.made *= fade;
     this.served *= fade;
+    const forget = Math.exp(-dt / TRIP_DAYS);
+    for (const p of this.places) {
+      p.byCar = (p.byCar ?? 0) * forget;
+      p.byLine = (p.byLine ?? 0) * forget;
+    }
     this.goods = Math.min(VAN_LOAD * 6, this.goods + need * 1.4 * this.supply * dt);
   }
 
@@ -1104,6 +1115,7 @@ export class TownSim {
   /** (transit) Somebody got there with a line; a ticket. */
   arrived(p: Place): void {
     p.riding = Math.max(0, p.riding - 1);
+    p.byLine = (p.byLine ?? 0) + 1;
     this.serve(p);
   }
   ticket(n: number): void {
@@ -1112,6 +1124,7 @@ export class TownSim {
   /** (traffic) Somebody got there. */
   visited(p: Place): void {
     p.coming = Math.max(0, p.coming - 1);
+    p.byCar = (p.byCar ?? 0) + 1;
     this.serve(p);
   }
   private serve(p: Place): void {

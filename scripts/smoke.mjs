@@ -157,6 +157,20 @@ async function town(page) {
     line = await view.locator('.twn-line').first().waitFor({ timeout: 5000 }).then(() => true, () => false);
   }
   check(line, 'buszvonal rajzolása egérrel');
+  // How people get about: the card, a place opened in it, the pages on how it works.
+  await page.keyboard.press('k');
+  await view.locator('.trp-row .trp-line').first().click();
+  check(/Autóval \d+ mp/.test((await view.locator('.trp-detail').innerText({ timeout: 10_000 }).catch(() => '')).replace(/\s+/g, ' ')), 'közlekedés: mennyi idő odaérni, és miből áll');
+  await page.screenshot({ path: `${out}town-trips.png` });
+  await view.locator('.trp-tabs button').nth(1).click();
+  const pages = view.locator('.gdp nav button'), titles = new Set();
+  for (let i = 0; i < (await pages.count()); i++) {
+    await pages.nth(i).click();
+    titles.add(await view.locator('.gdp h2').innerText());
+  }
+  check(titles.size === 7, `közlekedés: a leírás oldalai (${titles.size})`);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('k');
   await page.screenshot({ path: `${out}town.png` });
   await back(view, name);
 }

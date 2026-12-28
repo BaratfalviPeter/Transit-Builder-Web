@@ -159,22 +159,6 @@
   margin: 4px 3px;
   background: var(--ui-line);
 }
-.twn-kinds {
-  display: grid;
-  gap: 5px;
-  margin-top: 10px;
-}
-.twn-kinds span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12.5px;
-}
-.twn-kinds i {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-}
 @media (max-height: 640px) {
   .twn-gift {
     padding: 8px 12px;
@@ -327,10 +311,4 @@
 }
 .fv-pin.twn-stop.is-idle {
   opacity: 0.8;
-}
-
-.twn-how {
-  margin: 6px 0 0;
-  font-size: 12px;
-  opacity: 0.7;
 }

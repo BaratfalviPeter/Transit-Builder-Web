@@ -32,13 +32,8 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
 
-## A város belseje: mondja el a játék, mi miért történik (látványterv kész, jóváhagyásra vár; még nincs elkezdve)
+## A város közlekedése (a „Közlekedés” fül kész, 2026-12-28: [`docs/tervek/varos-kozlekedes`](docs/tervek/varos-kozlekedes/README.md))
 
-**Látványterv: [`docs/tervek/varos-kozlekedes`](docs/tervek/varos-kozlekedes/README.md)**, a felhasználóval egyeztetve (2026-12-28): ne legyen túlzsúfolt.
-- **Külön „Közlekedés” fül:** ki mivel megy, helyenként mennyi idő odaérni autóval és tömegközlekedéssel, és miért (dugó, várakozás, nincs megálló, üres polc valódi oka). **Csak okok, tippek nincsenek:** a játékos találja ki, min javít.
-- **„Hogyan működik?”:** hét rövid oldal a pontos szabályokkal (ki indul el, autó vagy busz, mitől lesz dugó…).
-- **A városban kevesebb szöveg:** a kis kártyán egy sor a legnagyobb gondról; házak fölötti kiírás nem lesz.
-- Mérve (`Mayor`, 3 város, 5600–10 000 lakos): a kérések 5–42%-ánál választják a tömegközlekedést. Aki nem, annak többnyire nincs is vonala a céljához; ritkábban azért, mert autóval gyorsabb. Dugóban az autóút 19–20 mp-ről akár 40–50-re nő, ezért a dugó inkább a villamos / metró felé tereli az embereket; a busz viszont ugyanabban a dugóban áll.
 - 💡 **Buszsáv** (ötlet, nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
 
 ## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; terv, még nincs elkezdve)

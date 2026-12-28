@@ -2,7 +2,7 @@
 
 A város elmondja, **mi miért történik**, de azt nem, hogy mit csinálj. A megoldást a játékos találja ki.
 
-**Állapot: látványterv, jóváhagyásra vár (2026-12-28).** A képek háttere valódi játékkép egy 6640 lakosú próbavárosból, és a számok is onnan jönnek. A fül és a leírás rajz, a játékban még nincs benne.
+**Állapot: jóváhagyva és MEGÉPÍTVE (2026-12-28).** A képek még a terv rajzai, valódi játékképre téve. Eltérés a tervtől: egy hely sorában az is látszik, hogy oda ténylegesen hányan jöttek autóval és tömegközlekedéssel, és hány háznál gyorsabb a tömegközlekedés.
 
 ## 1. A városban kevesebb a szöveg, mint most
 

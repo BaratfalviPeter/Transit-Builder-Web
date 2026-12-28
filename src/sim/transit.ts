@@ -35,15 +35,17 @@ export const MAX_LINES = 8, MAX_STOPS = 10, MAX_BUSES = 8;
 
 /** Walking: cells a second; so far people walk to a stop, between two stops. */
 export const WALK = 0.9;
-const WALK_FAR = 5, CHANGE_FAR = 1.8, TOO_NEAR = 5;
+export const WALK_FAR = 5, TOO_NEAR = 5;
+const CHANGE_FAR = 1.8;
 /** Getting out of the garage and finding a place to park takes a driver this long (s). */
-const PARKING = 11;
+export const PARKING = 11;
 /** The larger, the less it matters what is quicker (s). */
 const DOUBT = 5, ASKED = 5;
+/** How likely somebody rides who would be there so many seconds sooner than by car (0–1). */
+export const rides = (won: number) => 1 / (1 + Math.exp(-won / DOUBT));
 /** A stop's people: this many are a crowd; who has waited this long gives up. */
 export const CROWD = 14;
-const FED_UP = 75;
-const DWELL = 1.5;
+export const FED_UP = 75, DWELL = 1.5;
 /** Length of a vehicle (cells), of its parts. */
 export const TRAM_CAR = 0.4, METRO_CAR = 0.95, PARTS = 3;
 export const lengthOf = (k: Ride) => (k === 'bus' ? 0.54 : PARTS * ((k === 'tram' ? TRAM_CAR : METRO_CAR) + 0.03));
@@ -582,11 +584,18 @@ export class Transit {
     this.fields.clear();
     for (const l of this.lines) this.figure(l);
   }
+  /** Seconds a line takes from end to end with nobody in its way. */
+  private readonly free = new Map<number, number>();
+  /** How many times as long as that it really takes. */
+  slowed(l: Line): number {
+    return l.times.reduce((a, t) => a + t, 0) / (this.free.get(l.id) || 1);
+  }
   /** The first guess of a line's times. */
   private figure(l: Line): void {
     const R = RIDES[l.kind], old = l.times;
     l.broken = false;
     l.times = [];
+    let free = 0;
     for (let i = 1; i < l.stops.length; i++) {
       let far: number;
       if (l.kind === 'bus') {
@@ -597,8 +606,10 @@ export class Transit {
         const { at } = this.trackFor(l);
         far = Math.abs(at[i] - at[i - 1]) + 1.5;
       }
+      free += far / R.speed + DWELL;
       l.times.push(old.length === l.stops.length - 1 ? old[i - 1] : far / R.speed + DWELL);
     }
+    this.free.set(l.id, free);
   }
   trackFor(l: Line): { track: Track; at: number[]; slow: Array<[number, number]>; cross: Array<[number, number]> } {
     const old = this.tracks.get(l.id);
@@ -625,6 +636,11 @@ export class Transit {
   headway(l: Line): number {
     const there = l.times.reduce((a, t) => a + t, 0);
     return (2 * there + 2) / Math.max(1, l.cars);
+  }
+  /** How long one waits at a stop: half the time between two vehicles, and longer if they fill up. */
+  waitAt(l: Line, stop: number): number {
+    const gap = this.headway(l);
+    return gap / 2 + (Math.floor(this.crowd(l, stop) / RIDES[l.kind].seats) + (l.use > 0.92 ? 1 : 0)) * gap;
   }
   private crowd(l: Line, stop: number): number {
     return (this.waiting.get(key(l.id, stop))?.length ?? 0) * PARTY;
@@ -654,10 +670,10 @@ export class Transit {
       };
       const next: Array<[string, { t: number; off: number; go: string | null }]> = [];
       for (const l of lines) {
-        const done = l.stops.map((c) => after(l, c)), wait = this.headway(l) / 2;
+        const done = l.stops.map((c) => after(l, c));
         l.stops.forEach((c, i) => {
           let best = Infinity, off = -1;
-          const full = wait + (Math.floor(this.crowd(l, c) / RIDES[l.kind].seats) + (l.use > 0.92 ? 1 : 0)) * wait * 2;
+          const full = this.waitAt(l, c);
           for (const e of [-1, 1]) for (let j = i + e, t = full; j >= 0 && j < l.stops.length; j += e) {
             t += l.times[e > 0 ? j - 1 : j];
             if (t + done[j].t < best) {
@@ -699,9 +715,13 @@ export class Transit {
   }
   /** Seconds by car, with the jams there are; Infinity: no road. */
   driveTime(h: Home, p: Place): number {
+    const d = this.drive(h, p);
+    return d ? PARKING + d.go + d.jam : Infinity;
+  }
+  /** The same without the parking: driving, standing in jams. Null: no road. */
+  drive(h: Home, p: Place): { go: number; jam: number } | null {
     const way = this.town.traffic.cells(h.at, p.at);
-    if (!way) return Infinity;
-    return PARKING + way.reduce((a, c) => a + 0.45 + Math.min(12, this.town.traffic.jamAt(c)) * 0.4, 0);
+    return way && { go: way.length * 0.45, jam: way.reduce((a, c) => a + Math.min(12, this.town.traffic.jamAt(c)) * 0.4, 0) };
   }
   /** Somebody wants to go to a place: do they ride? Then they are on their way. */
   offer(p: Place, random: () => number): boolean {
@@ -713,7 +733,7 @@ export class Transit {
       const o = homes[Math.floor(random() * homes.length)], w = this.route(o, p), win = w ? this.driveTime(o, p) - w.time : -Infinity;
       if (win > won) [h, way, won] = [o, w, win];
     }
-    if (!h || !way || random() > 1 / (1 + Math.exp(-won / DOUBT))) return false;
+    if (!h || !way || random() > rides(won)) return false;
     this.out.set(h.id, (this.out.get(h.id) ?? 0) + 1);
     const x = cellX(h.at), z = cellZ(h.at);
     const r: Rider = { id: this.nextId++, home: h, place: p, back: false, legs: way.legs, leg: 0, state: 'walk', x, z, tx: x, tz: z, wx: x, wz: z, t: 0, slot: 0 };

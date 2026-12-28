@@ -359,7 +359,7 @@ export class PlantStage {
       const thick = f.kind === 'steam' && f.path.some(([x, z]) => this.plant.at(x, z, 'steam')?.kind === 'thick'), who = f.kind === 'steam' ? f.from : f.to;
       for (let i = 1; i < pts.length; i++) {
         // (Where ways share a pipe it is one stream, not one over the other.)
-        const p = pts[i - 1], q = pts[i], id = [p, q].map((c) => `${c[0].toFixed(1)},${c[2].toFixed(1)}`).sort().join(f.kind), was = seen.get(id);
+        const p = pts[i - 1], q = pts[i], id = [p, q].map((c) => `${c[0].toFixed(1)},${c[2].toFixed(1)}`).sort((m, n) => (m < n ? -1 : 1)).join(f.kind), was = seen.get(id);
         if (was) {
           was.of.push(who);
           continue;

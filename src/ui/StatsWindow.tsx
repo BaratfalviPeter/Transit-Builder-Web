@@ -23,7 +23,7 @@ const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLo
 const pct = (n: number | null) => (n === null ? '–' : `${Math.round(n * 100)}%`);
 const monthLabel = (m: number) => `${Math.floor(m / 12)}. ${String((m % 12) + 1).padStart(2, '0')}.`;
 const shortMonth = (m: number) => String((m % 12) + 1).padStart(2, '0');
-const costsOf = (r: MonthRecord) => r.cat.build + r.cat.vehicles + r.cat.upkeep + r.cat.running + r.cat.wages + r.cat.interest + r.cat.tax;
+const costsOf = (r: MonthRecord) => r.cat.build + r.cat.vehicles + r.cat.upkeep + r.cat.running + r.cat.wages + r.cat.interest + (r.cat.tax ?? 0);
 
 const W = 640;
 const H = 170;
@@ -175,6 +175,7 @@ export function StatsWindow({ onClose }: { onClose: () => void }) {
   const { lines } = useTransportSnapshot();
   const [tab, setTab] = useState<Tab>('money');
   const h = history.slice(-12);
+  const taxed = h.some((r) => r.cat.tax);
   const months = h.map((r) => r.month);
 
   return (
@@ -238,7 +239,7 @@ export function StatsWindow({ onClose }: { onClose: () => void }) {
                     <th>Üzemeltetés</th>
                     <th>Bérek</th>
                     <th>Kamat</th>
-                    <th>Adó</th>
+                    {taxed && <th>Adó</th>}
                     <th>Eredmény</th>
                     <th>Egyenleg</th>
                   </tr>
@@ -256,7 +257,7 @@ export function StatsWindow({ onClose }: { onClose: () => void }) {
                         <td>{usd(r.cat.running)}</td>
                         <td>{usd(r.cat.wages)}</td>
                         <td>{usd(r.cat.interest)}</td>
-                        <td>{usd(r.cat.tax)}</td>
+                        {taxed && <td>{usd(r.cat.tax ?? 0)}</td>}
                         <td className={res < 0 ? 'is-minus' : 'is-plus'}>{usd(res)}</td>
                         <td>{usd(r.money)}</td>
                       </tr>

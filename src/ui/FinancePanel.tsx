@@ -11,14 +11,17 @@ import {
   runningOf,
   upkeepOf,
   useCity,
+  useCitySnapshot,
   useGame,
   useGameSnapshot,
   useTerrainMap,
   useTransport,
   useTransportSnapshot,
   useInteriorStore,
-  TAX,
-  TAX_FREE,
+  WAGE_RATES,
+  WORKPLACES,
+  wageRate,
+  type Workplace,
   type FinCat,
   type MonthBooks,
 } from '../sim';
@@ -33,10 +36,9 @@ const COSTS: Array<[Exclude<FinCat, 'income'>, string]> = [
   ['running', 'Járművek üzemeltetése'],
   ['wages', 'Bérek (ipari épületek)'],
   ['interest', 'Hitelkamat'],
-  ['tax', 'Nyereségadó'],
 ];
 
-const result = (b: MonthBooks) => b.cat.income - COSTS.reduce((a, [c]) => a + b.cat[c], 0);
+const result = (b: MonthBooks) => b.cat.income - COSTS.reduce((a, [c]) => a + b.cat[c], b.cat.tax ?? 0);
 
 export function FinancePanel() {
   const game = useGame();
@@ -44,11 +46,13 @@ export function FinancePanel() {
   const map = useTerrainMap();
   const { lines } = useTransportSnapshot();
   const upkeep = upkeepOf(map);
+  const city = useCitySnapshot(), rate = wageRate(city.level);
   const town = useCity().town, transit = town.transit.upkeep(), streets = town.upkeep();
   const upkeepTotal = upkeep.reduce((a, i) => a + i.cost, transit + streets);
   const transport = useTransport();
   const runningTotal = lines.reduce((a, l) => a + runningOf(l, transport.dirtShare(l.id)), 0);
-  const wages = useInteriorStore().production.wages();
+  const paid = useInteriorStore().production.wageList(city.level), places = (Object.keys(WORKPLACES) as Workplace[]).filter((k) => paid[k] > 0);
+  const wages = places.reduce((a, k) => a + paid[k], 0);
   const interest = Math.round((snap.loan * LOAN_RATE) / 12);
   const last = snap.lastMonth;
   const cell = (b: MonthBooks | null, f: (b: MonthBooks) => number, sign: 1 | -1) => {
@@ -128,6 +132,13 @@ export function FinancePanel() {
               {cell(last, (b) => b.cat[c], -1)}
             </tr>
           ))}
+          {!!last?.cat.tax && (
+            <tr>
+              <th>Nyereségadó (megszűnt)</th>
+              {cell(snap.month, (b) => b.cat.tax ?? 0, -1)}
+              {cell(last, (b) => b.cat.tax ?? 0, -1)}
+            </tr>
+          )}
           <tr className="fin__sum">
             <th>Eredmény</th>
             {cell(snap.month, result, 1)}
@@ -135,7 +146,7 @@ export function FinancePanel() {
           </tr>
         </tbody>
       </table>
-      <div className="ui-note">A fenntartás, az üzemeltetés, a bérek, a kamat és az adó a hónap végén vonódik le. Adó: {money(TAX_FREE)} havi haszonig nincs, fölötte {TAX.map(([from, share]) => `${money(from)}-tól ${Math.round(share * 100)}%`).join(', ')}. Amit abban a hónapban építesz vagy veszel, az után nem kell fizetni.</div>
+      <div className="ui-note">A fenntartás, az üzemeltetés, a bérek és a kamat a hónap végén vonódik le.</div>
 
       <div className="fin__head">Havi fix költség (várható)</div>
       <table className="fin__table fin__table--costs">
@@ -166,12 +177,12 @@ export function FinancePanel() {
               <td className="is-minus">{money(-runningTotal)}</td>
             </tr>
           )}
-          {wages > 0 && (
-            <tr>
-              <th>Bérek (bánya, fatelep, erőmű)</th>
-              <td className="is-minus">{money(-wages)}</td>
+          {places.map((k) => (
+            <tr key={k}>
+              <th>Bérek: {WORKPLACES[k].toLowerCase()}</th>
+              <td className="is-minus">{money(-paid[k])}</td>
             </tr>
-          )}
+          ))}
           {interest > 0 && (
             <tr>
               <th>Hitelkamat</th>
@@ -184,6 +195,12 @@ export function FinancePanel() {
           </tr>
         </tbody>
       </table>
+
+      {wages > 0 && (
+        <div className="ui-note">
+          Nagyobb városban drágább az élet, ezért ott többet kérnek az emberek. Most {rate.toLocaleString('hu-HU')}× a falusi bér{city.level + 1 < WAGE_RATES.length && wageRate(city.level + 1) > rate ? `, a következő szinten ${wageRate(city.level + 1).toLocaleString('hu-HU')}×` : ''}.
+        </div>
+      )}
 
       {lines.length > 0 && (
         <>

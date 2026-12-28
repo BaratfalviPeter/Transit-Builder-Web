@@ -23,6 +23,7 @@ import { GuideDriver } from './sim/useGuide';
 import { GuideWin } from './ui/Guide';
 import { CityWindows } from './ui/CityWindows';
 import { BugReports } from './report/BugReports';
+import { SlowNotice } from './render/quality';
 import { FinanceDriver } from './sim/useFinance';
 import { SaveProvider } from './sim/useSave';
 
@@ -82,6 +83,7 @@ export default function App() {
             <TownView />
             <CityWindows />
             <GuideWin />
+            <SlowNotice />
             <BugReports />
             </SaveProvider>
             </ContractProvider>

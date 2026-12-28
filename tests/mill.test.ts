@@ -330,7 +330,7 @@ describe('a fatelep a játékban', () => {
     go(prod, store, 90);
     expect(prod.stationStock(s.id).plank).toBeGreaterThan(20);
     expect(problems(prod, store)).toEqual([]);
-    expect(prod.wages()).toBeGreaterThan(50);
+    expect(prod.wages(1)).toBeGreaterThan(50);
   });
 
   it('régi mentésben a használt fatelep kész berendezést kap, a többi nem', () => {

@@ -12,6 +12,7 @@
  * a throttled notification (`subscribe`). Pure TypeScript.
  */
 
+import { wageRate, type Workplace } from './wages';
 import { stopGivesOut, stopShare, type Station } from './stations';
 import { FactoryFloor, PLANKS_PER_LOAD, type FloorHost, type FloorSave } from './factory';
 import { MineSim, type MineEvent, type MineSave } from './mine';
@@ -282,11 +283,14 @@ export class ProductionSim {
   millList(): Array<{ anchor: [number, number]; mill: MillSim }> {
     return [...this.mills].filter(([, m]) => !m.empty).map(([k, mill]) => ({ anchor: k.split(',').map(Number) as [number, number], mill }));
   }
-  /** The wages of all the mines, lumber mills and power plants, a month. */
-  wages(): number {
-    let n = 0;
-    for (const m of [...this.mines.values(), ...this.mills.values(), ...this.plants.values()]) n += m.wages();
-    return n;
+  /** What the people cost a month, place by place, next to a city of `level` (wages.ts). */
+  wageList(level: number): Record<Workplace, number> {
+    const rate = wageRate(level);
+    const all = (m: ReadonlyMap<unknown, { wages(): number }>) => Math.round([...m.values()].reduce((a, x) => a + x.wages(), 0) * rate);
+    return { mine: all(this.mines), mill: all(this.mills), factory: all(this.floors), plant: all(this.plants), refinery: all(this.refineries) };
+  }
+  wages(level: number): number {
+    return Object.values(this.wageList(level)).reduce((a, n) => a + n, 0);
   }
 
   /** What the city owes for this month's power so far (only for what it asked for). */

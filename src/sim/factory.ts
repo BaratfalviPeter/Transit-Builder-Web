@@ -71,6 +71,8 @@ export const MACHINES: Record<MachineKind, MachineDef> = {
   paint: { takes: ['chair'], makes: () => 'painted', seconds: 2 },
   packer: { takes: ['chair', 'painted'], makes: (s) => (s === 'painted' ? 'finebox' : 'box'), seconds: 1.25 },
 };
+/** Who works at a machine, and who loads the boxes: $ a month each (wages.ts). The paint booth runs by itself. */
+export const FACTORY_WAGE = 25;
 export const isMachine = (k: PieceKind): k is MachineKind => k in MACHINES;
 export const STAGE_LABEL: Record<Stage, string> = { plank: 'deszka', parts: 'alkatrész', chair: 'szék', painted: 'festett szék', box: 'doboz', finebox: 'doboz' };
 
@@ -424,6 +426,15 @@ export class FactoryFloor {
   speedOf(kind: MachineKind): number {
     const cosy = this.list.some((p) => p.kind === 'sofa') ? SOFA_SPEED : 1;
     return cosy * (this.upgrades.has('forklift') ? FORKLIFT_SPEED : 1) * (kind === 'assembler' && this.upgrades.has('robots') ? ROBOT_SPEED : 1);
+  }
+  /** Those at the saws and packers, the assemblers (robots need nobody), and the loader (a forklift does it alone). */
+  hands(): number {
+    const at = (k: MachineKind) => this.list.filter((p) => p.kind === k).length;
+    const n = at('saw') + at('packer') + (this.upgrades.has('robots') ? 0 : at('assembler'));
+    return n && !this.upgrades.has('forklift') ? n + 1 : n;
+  }
+  wages(): number {
+    return this.hands() * FACTORY_WAGE;
   }
   /** Planks a month one machine of `kind` can work up. */
   rateOf(kind: MachineKind): number {

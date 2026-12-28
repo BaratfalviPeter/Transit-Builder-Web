@@ -19,7 +19,7 @@ import {
   type GizmoMode,
 } from '../dev/modelEditorStore';
 import { usePerf } from '../dev/perf';
-import { QUALITY_LABEL, setQuality, useQuality, type QualityPreset } from '../render/quality';
+import { choiceLabel, QUALITY_CHOICES, setQuality, useQualityChoice } from '../render/quality';
 import { CAMERA_SENS_MAX, CAMERA_SENS_MIN, setCameraSens, useCameraSens } from '../render/cameraSettings';
 import './devTab.css';
 
@@ -36,7 +36,7 @@ export function DevTab({ onEditorOn }: { onEditorOn?: () => void }) {
   const info = dev.chain[dev.index];
   const inViewer = new URLSearchParams(window.location.search).has('model');
   const perf = usePerf();
-  const quality = useQuality();
+  const quality = useQualityChoice();
   const camSens = useCameraSens();
 
   const toggleEditor = () => {
@@ -59,9 +59,9 @@ export function DevTab({ onEditorOn }: { onEditorOn?: () => void }) {
       <div className="dev__quality" title="Grafika: alacsonyabb fokozat = kevesebb melegedés, hosszabb akku">
         <span>Grafika</span>
         <div className="dev__modes">
-          {(Object.keys(QUALITY_LABEL) as QualityPreset[]).map((id) => (
-            <button key={id} className={quality.preset === id ? 'is-active' : ''} onClick={() => setQuality(id)}>
-              {QUALITY_LABEL[id]}
+          {QUALITY_CHOICES.map((id) => (
+            <button key={id} className={quality === id ? 'is-active' : ''} onClick={() => setQuality(id)}>
+              {choiceLabel(id)}
             </button>
           ))}
         </div>

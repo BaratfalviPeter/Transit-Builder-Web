@@ -18,6 +18,7 @@ import {
   type PlantReport,
   type PlantSim,
   type Rot,
+  useWageRate,
 } from '../sim';
 import { FIRES, PARTS, STOKER, TOWER, coalWay, drawPipe, isDriver, isLine, partCorner, partProblem, partsCost, portShut, type Bottleneck, type Fire, type Part, type PartKind, type Placed } from '../sim/plant';
 import { POWER_PRICE } from '../sim/production';
@@ -324,13 +325,14 @@ interface ReportProps {
   canPay: (n: number) => boolean;
 }
 function Report({ r, plant, hasStops, onHire, onTower, canPay }: ReportProps) {
+  const rate = useWageRate();
   const [open, setOpen] = useState(true);
   const ready = r.step >= PLANT_STEPS;
   const top = Math.max(r.need, r.cap, 1);
   const people = (
     <div className="pw-row">
-      <span title={`${STOKER.cost} $ felvenni, ${STOKER.wage} $ / hó a bére`}>
-        👷 {plant.stokers} fűtő {plant.wages() > 0 && <i>· {money(plant.wages())} / hó</i>}
+      <span title={`${STOKER.cost} $ felvenni, ${STOKER.wage * rate} $ / hó a bére`}>
+        👷 {plant.stokers} fűtő {plant.wages() > 0 && <i>· {money(plant.wages() * rate)} / hó</i>}
       </span>
       <span className="pw-btns">
         <button type="button" disabled={plant.stokers < 1} onClick={() => onHire(-1)} title="Egy fűtő elbocsátása">

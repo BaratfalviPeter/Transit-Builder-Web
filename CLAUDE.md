@@ -146,6 +146,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Mentés: `SAVE_VERSION` 2 (`cityFromV1`: a lakók maradnak, a nekik járó szint; aki még a 0–1. fejezetben járt, az alapítja majd meg); minta: `save-v2.json.gz`. Cél: az 5. szint (`game.reachGoal()`); a félút és a 2000 lakosos nyitás megszűnt.
   UI: `CityCard.tsx` (`CityProgress`: a térkép feletti kártyán, a várospanelen és bent ugyanaz; a térkép fölötti külön React-gyökér, ezért kapja a `dev`-et), `CityWindows.tsx` (`cityWindow`: 'ask' | 'won' | 'beyond' = szürke, lakatos megyetérkép), `CityLabel.tsx`.
   LÁTVÁNY: `src/town/halls.ts` (5 városháza: `hallAt(level)`, építkezés: `site(step)`, díszek, emberek), `src/town/CityShow.ts` (a `TownStage` része: állványos épülés, füzérek, tömeg, este tűzijáték, sötét város az első áramig; nincs pontfény, a lámpafény a földre rajzolt folt), `src/render/CityPlot.tsx` (a telek a nagy térképen). Teszt: `tests/levels.test.ts`; a `smoke` végigjátszik egy szintlépést.
+- **A VÁROS KÍVÜLRŐL** (2026-12-28, látványterv után jóváhagyva: `docs/tervek/varos-kivulrol/`; a régi `CityBuildings.tsx` / `cityModels.ts` törölve). Csak RAJZ: `src/render/city/`. `plan.ts` (tiszta: `cityPlan(level, seed)`: utcák, telkek, fák, cellában a 11×11-es telek közepétől), `houses.ts` (épületenként egy modell: `lotModel`, építkezés: `siteModel`),
+  `scenery.ts` (talaj, park, emberek, ünnep), `traffic.ts` (két kör a főtér körül, ellenkező irányban: nem keresztezik egymást), `CityTown.tsx`. SZABÁLY (a felhasználó nyomatékosan kérte): ÉPÜLET NEM ÉRHET EGYBE MÁSIKKAL: minden ház külön `Lot`, a szomszédok közt `ALLEY`; ami kilóg a falból, `REACH`-en belül maradjon; a `tests/city-plan.test.ts` a kész modelleket méri (0,13 rés).
+  A házak szintlépés után egymás után épülnek (`CitySnapshot.built`, a mentésben `homes`; a régi mentés `buildings` listájából számolja). Áramhiánynál az ablakok egy része sötét (`lamp` attribútum, `POWER`). Busz / villamos csak, ha bent van vonala. TELJESÍTMÉNY: egy összevont háló + egy az ablakoknak, csak új háznál épül újra (~10 ms, szintlépéskor ~130 ms); emberek, autók csak `LIFE_FROM` 42-n belül.
 - **VÁROS BELSEJE, 1. fele** (2026-12-27; „tényleg ilyen mini motorways hangulatú legyen”). A városalapításkor nyílik (előtte az üres telek / építkezés nézhető meg). SZABÁLYOK: `src/sim/town.ts` (`TownSim`, tiszta TS, `CityDevelopment.town`): 48×30 mező (`TW`, `TH`),
   folyó, városháza (`HALL`) kész utcákkal; `spawn`: házak (`Home`, 4 szint, `carsOf`) és helyek (`Place`, `KINDS`: piac / irodaház / üzem / iskola / mozi) maguktól; minden ház a színének megfelelő helyre jár. Utak: `arms[cella]` = 8 irány bitjei, `link` / `erase` (1 út / cella, minden
   visszajár), `Pen` (`src/town/pen.ts`: húzás, magától híd), `light`, `round` (3×3), `fly` (gyorsút, magas épület nem lehet az útjában: `under`). Ára: lásd A VÁROS UTCÁI PÉNZÉRT. Várakozók: `pins` → `heat` → `shut`; üres piac nem forrósodik.
@@ -178,7 +181,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Ha a forgalmat vagy az igényt hangolod, mérd újra dugó nélkül is (van-e elvi esély), nem csak a `Mayor`-ral.
 - KEVÉS HÁZ, SOK VÁRAKOZÓ (2026-12-28, a felhasználó jelezte: két lila háztól jó úton is bezárt a mozi): egy hely legfeljebb annyi embert vonz, amennyit a színének megfelelő házak autói el tudnak vinni (`TownSim.able`, mért menetidőből; a dugó és a nagy kerülő továbbra is a játékos dolga: `ROUNDABOUT_WAY`). 10 000 lakosnál csak úttal továbbra is 80% alatt marad (66–71%).
 - Betöltés után az erőmű a mentett teljesítménnyel folytatja (`PlantSim.resume`). A `powerSat` (30 napos átlag) már csak a statisztikának kell, a szintlépés a mostani ellátást nézi.
-- **NYERESÉGADÓ** (2026-12-27, `GameState.ts` `taxOf` / `profitOf`, `FinCat 'tax'`): havi $4000-ig 0, fölötte 30%, $10 000 fölött 50%; az építés és a vásárlás levonható, a fejezetek alatt nincs. A bot 1300 nap alatt: csőd nincs.
+- **BÉREK AZ ADÓ HELYETT** (2026-12-28, a felhasználóval megbeszélve; a nyereségadó megszűnt, mert csak bünteti a játékost; régi mentésben a múltbeli adós hónapok `cat.tax`-ként megmaradnak). `src/sim/wages.ts`: az alapbér a falusi bér, a város szintjével nő (`WAGE_RATES` 1 / 1 / 1,5 / 2 / 2,5 / 3×), hogy a gépesítés egyre jobban megérje. Bér van a gyárban (`FACTORY_WAGE` 25 $ / munkás; robotnál az összeszerelő, targoncánál a rakodó nem kell) és a finomítóban is (`REFINERY_WAGES`).
+  `ProductionSim.wageList(level)` telepenként (Pénzügyek: külön sorok), a belső nézetekben `useWageRate()`; új telepnél mindkettőbe kerüljön be. A szintlépés ablaka is kiírja a bért előtte → utána. NEM változott (szándékosan): a szállítások díja, a járműköltség, a város kereslete; a tömegközlekedés szolgáltatás, lehet veszteséges (robotnál a jegy a fenntartás 19–44%-a).
+  Mérve (bot, 1700 nap, 3 / 4 / 5 / 11-es térkép): a 3. szintet három éri el (adóval kettő), csőd nincs. A felhasználó milliója 28 játékbeli év alatt gyűlt össze: nagy pénznyelő kell az 5. szint után (megyék, nagyberuházások). A tesztek után még finomítjuk.
 - **A NAGY TÉRKÉP TÁJA** (2026-12-27, látványterv után jóváhagyva; a régi `TerrainSurface` / `MapGrid` / `GridFloor` / `Plinth` törölve). Csak RAJZ: a szabályok, mentések, utak nem változtak. TANYA, SZÁNTÓFÖLD, SZÉLMALOM, TEHÉN NINCS benne (a felhasználóval egyeztetve: majd az élelmiszer-lánccal, igazi iparként).
   `src/render/land/`: `survey.ts` (`Land`, tiszta számolás: 2 csúcs / cella, `y`, elmozdítás, víz-, erdő-, por-súly; `follow(map)` csak a szerkesztés körüli blokkot számolja újra, `landOf(map)` = az egyetlen példány), `ground.ts` (24×24 cellás blokkok, lyukak falai, a metszett perem), `water.ts` (vízlap + mélységkép),
   `plants.ts` (`growTile`: 12×12-es csempénként mi hol nő, mindig ugyanúgy; `Grove`: instancolt fák), `materials.ts` (`GRID`: építési rács a kurzor körül), `LandSurface.tsx`. SZABÁLY: ami mellett / alatt épült valami, ott a rajzolt talaj PONTOSAN a szimulációé; a hegy másutt magasabb lehet, ezért ami a talajra
@@ -466,6 +471,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   „Új játék”: `newGame` (új térkép, üres hálózat, kezdőtőke = `GameState.startingMoney`).
   A játékóra képkockánként max. 0,25 s-ot lép (`MAX_FRAME_S`), különben betöltés / háttérből
   visszatérés után napokat ugrana. Teszt: scratchpad `pw/save.mjs`.
+- MENTÉS FÁJLBA (2026-12-28): Játék panel (M) → `src/sim/saveFile.ts` (`readSaveFile`: átnézi a fájlt, mielőtt a futó játékhoz nyúlna; `infoOf`), `useSave().load(save)`: helyben cseréli a játékot (ha nem sikerül, a régi visszajön), és rögtön elmenti. Sima JSON, ugyanaz, mint a böngészőben. Letöltés: `src/ui/download.ts`. Teszt: `tests/save-file.test.ts`, a `smoke` is kiment és visszatölt.
+- AUTOMATIKUS GRAFIKA (2026-12-28, alapból ez van): `render/quality.tsx` (`QualityChoice` 'auto') + `render/speedWatch.ts` (`SpeedWatch`, tiszta: 3 egymás utáni 3 mp-es szakasz középső képkockája > 28 ms → Energiatakarékos, `SlowNotice` szól). Egy hétig megjegyzi, utána újra próbálja. A Maximumot magától SOHA nem választja (a melegedést nem látjuk). Aki már választott fokozatot, annál az marad.
+- VÁROSKÁRTYA MÉRETE (`CityLabel.tsx`): a méretet és a helyet mi állítjuk (`useFrame`), nem a drei `distanceFactor`: legfeljebb `MAX_SCALE`, és a felső sáv (`--hud-top`) alatt marad, amíg a város a képen van.
 - HÍD / ALAGÚT (`structures.ts`, render: `Structures.tsx`, eszköz: N / U): MÁSODIK SZINT a cellák
   fölött / alatt. `map.structures` (`Structure`: kind, a, b = a két hídfő / alagútszáj, egy
   tengelyen; `level` = a hídfők talaja; `carries` road | rail | nincs). A belső cellák NEM
@@ -590,9 +598,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   Stílus: meleg falak, krém szegély, épületenként egy hangsúlyszín, rácsos világító ablak. BÁNYA: csigavonalú külszíni gödör (a telek
   lyuk a terepben), aknatorony, mosó, silók. FATELEP: rönktó, vízikerék, fűrészcsarnok. RAKTÁR: kapunként színes, számozott oromzat, a
   foglalt kapu redőnye felhúzva (`openGate`). OLAJFÚRÓ: csak új színek (sárga lábak, piros-fehér torony). OLAJDEPÓ: fehér tartályok
-  narancs sávval, téglaépületek (`tankGeoms`, `houseGeoms`; a finomító telke is ezt az irodát / szivattyúházat kapja). VÁROS: `cityModels.ts`
-  (5 szint × 4 kinézet: kertes ház → emeletes ház → bérház bolttal → erkélyes tömb → torony), fajtánként instancolva
-  (`CityBuildings.tsx`, ~700 háromszög / épület, egész város < 90 000); növekedéskor újrasüti az árnyékot.
+  narancs sávval, téglaépületek (`tankGeoms`, `houseGeoms`; a finomító telke is ezt az irodát / szivattyúházat kapja). VÁROS: lásd A VÁROS KÍVÜLRŐL.
 - GYÁR MODELL (2026-12): `GoodsFactoryModel.tsx` — a játékhoz igazítva deszkából árut készít (a régi acélmű volt): deszkarakások →
   görgősor be → fűrészfogtetős csarnok → dobozok ki szalagon → robotkar raklapra rakja → konténerek, furgon; torony forgó
   fogaskerekekkel és víztartállyal, fűrészpor-ciklonok, téglakémény. ~17 000 háromszög. A régi `FactoryModel.tsx` a nézőben
@@ -816,7 +822,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#130): ipari szintek helyett fejlesztések, a bánya kitartása a tényleges elszállítással, a város havi igénye.
 - Mergelve (#131): A NAGY TÉRKÉP ÚJ TÁJA („10/10 lett nagyon tetszik”; a teljesítmény nagyon fontos neki).
 - Mergelve (#133): hibanapló (🐞) + megállók letétele + városi sor + áram kijelzése + nyereségadó + 10 000 lakos forgalma (a felhasználó 6600 lakosnál jár). A nagyberuházások (kórház, stadion…) az MVP UTÁN, `ötletek.md`.
-- Folyamatban (#134): A VÁROS SZINTJEI (látványterv + megépítve).
+- Mergelve (#134): A VÁROS SZINTJEI + „Közlekedés” fül + fizetős városi utcák.
+- Folyamatban: mentés fájlba, városkártya mérete, automatikus grafika (az MVP végének 1. lépése), a város új külseje, bérek az adó helyett.
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
@@ -833,18 +840,17 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   bent a bal fele a bejövő sáv (szétválik az állásokra), a jobb felére a hátsó sávon (`CONN`) át fut vissza a
   kimenő sáv; köztük csak egy vékony szegélyfal (`medianGeo`, `thickLine`: a bejárati út közepétől ÁTLÓSAN a törésig (`WALL_BEND_Z`, a tető előtt 0,38-dal), onnan egyenesen, lyuk az aszfaltban — a felhasználó kérte, hogy
   ne legyen kitöltve, mert a kamionok nem férnének el). A játékban 1 bejárati útmező lesz.
-- Ötletnek félretéve (`ötletek.md`, a felhasználó kérte): városkártya ne takarja a menüt, mentés
-  letöltése / betöltése fájlként, automatikus grafikai fokozat.
 - Félretéve (a felhasználó nem biztos benne): járművek fejlődése az évek során.
 - Feltételes ötlet: lerakható iparágak fix lelőhelyekkel (`ötletek.md`).
   **Prioritás: a szállítás legyen jó.**
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- A VÁROS KÍVÜLRŐL: KÉSZ (a felhasználó kipróbálja).
 - A VÁROS SZINTJEI + ÜNNEP: KÉSZ (a felhasználó kipróbálja). Terv: `docs/tervek/varos-szintek/README.md`. A 6–10. szint és a bányamenedzser a megyékkel jön.
 - „KÖZLEKEDÉS” FÜL: KÉSZ (a felhasználó kipróbálja). Buszsáv nincs eldöntve.
-- MOST EZ JÖN (az MVP vége): mentés fájlba, automatikus grafika, pénz hangolása, a városkártya ne takarja a menüt → külső tesztelők.
-- ❗ BESZÉLNI KELL a felhasználóval a NYERESÉGADÓRÓL (ő kérte, hogy jegyezzük fel): hozd szóba a pénz hangolásánál.
+- MOST EZ JÖN (az MVP vége): mentés fájlba, automatikus grafika, városkártya: KÉSZ → pénz hangolása: 1. kör KÉSZ → külső tesztelők.
+- PÉNZ HANGOLÁSA, 1. kör: KÉSZ (bérek az adó helyett); a felhasználó kipróbálja, utána finomítjuk.
 - A NAGY CÉL (2026-12-27, a felhasználó ötlete, tetszik neki, „eléggé fontos”): MEGYÉK. Részletes terv: `docs/tervek/megyek.md`, látványterv (40 kép, tíz megye témája: mind maradhat, tetszett neki; a sínt a megyék közt a játékos maga húzza): `docs/tervek/megyek/README.md` — olvasd el, mielőtt a városhoz, a bányához, a mentéshez vagy a térképhez nyúlsz, és tartsd naprakészen (✅ eldöntve / 💡 javaslat / ❓ nyitott).
   Az 1. lépés (gombnyomásos város, ünnep) KÉSZ; a megyéket NE kezdd el, amíg a felhasználó nem mondja. A határidős fuvar („visszatérünk rá”) az `ötletek.md`-ben.
 - AZ ELSŐ 30 PERC: KÉSZ (a felhasználó kipróbálja). Utána: pénz hangolása, külső tesztelők.

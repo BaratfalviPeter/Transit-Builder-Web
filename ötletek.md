@@ -7,14 +7,14 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 | Kész | Következik (megbeszélt sorrend) | Csak ötlet |
 |---|---|---|
-| utak, autópálya, vasút, raktár | mentés fájlba, automatikus grafika, pénz hangolása, külső tesztelők | munkások a városból |
+| utak, autópálya, vasút, raktár | pénz hangolása, külső tesztelők | munkások a városból |
 | olajlánc a finomítóig | új árulánc (élelmiszer) | sokszínű ipar, épületek anyagból |
 | szerződések, jelzések, forgalmi nézet | fejlesztések (kutatás), bővülő épületek | lerakható iparágak, sínépítő vonat |
 | a gyár, a bánya, a fatelep, az erőmű, a finomító és a város belseje (busz, villamos, metró is) | látványosabb autópálya-csomópont | nagyobb térkép, asztali kiadás |
 | a nagy térkép új tája: hegyek, vizek, ligetek, virágos rétek | | |
 | új felület: csoportos eszköztár, járattáblázat, ☰ menü | | |
 | az első 30 perc: négy fejezet, jutalmakkal | | |
-| busz, villamos, metró: előbb a megállók, aztán a vonalak; nyereségadó | | |
+| busz, villamos, metró: előbb a megállók, aztán a vonalak | | |
 | a város szintjei: alapítás üres telekről, 5 szint gombnyomásra, ünnep, ízelítő a megyékből | | |
 | hibanapló (🐞): kép, hely, megjegyzés egy fájlban | | |
 
@@ -23,14 +23,15 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 - A **város belseje az MVP része** („úgy a kerek”). Utána csiszolás és külső tesztelők, csak azután új tartalom.
 - **A város szintjei + ünnep: KÉSZ** (2026-12-28, kipróbálásra vár). Üres telek (0. szint), amit deszkából és áruból a játékos alapít meg, aztán 5 szint gombnyomásra; mind elérhető másik megye nélkül. A végén kis ízelítő a többi megyéből.
   Terv képekben: [`docs/tervek/varos-szintek/`](docs/tervek/varos-szintek/README.md).
-- **Utána a tesztelőknek:** mentés fájlba, automatikus grafikai fokozat, pénz hangolása, a városkártya ne takarja a menüt.
-- **❗ BESZÉLNÜNK KELL RÓLA: a nyereségadó** (a felhasználó kérte, hogy jegyezzük fel). Most: havi $4000-ig 0, fölötte 30%, $10 000 fölött 50%.
+- **Utána a tesztelőknek:** mentés fájlba, automatikus grafikai fokozat, a városkártya nem takarja a menüt: KÉSZ. Pénz hangolása: 1. kör kész.
+- **Pénz hangolása, 1. kör: KÉSZ** (2026-12-28): a nyereségadó megszűnt, helyette a bérek nőnek a város szintjével, és a gyárban, a finomítóban is van bér. A tesztek után még finomítjuk.
 - **Az első 20–30 perc kritikus:** egy új játékosnak se legyen túl nehéz és túl sok egyszerre.
   KÉSZ (kipróbálásra vár): 4 fejezet lakatokkal, egyszerre egy feladat, jutalom és „Gratulálunk!” ablak, „Mindent nyiss meg”. A részletek a README-ben és a `CLAUDE.md`-ben.
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.
-- **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
-  A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
+- **Pénz hangolása (a háttere):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
+  A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
+- **A város kívülről**: KÉSZ: [`docs/tervek/varos-kivulrol`](docs/tervek/varos-kivulrol/README.md) (utcák, főtér, háztömbök, öt szint).
 
 ## A város közlekedése (a „Közlekedés” fül kész, 2026-12-28: [`docs/tervek/varos-kozlekedes`](docs/tervek/varos-kozlekedes/README.md))
 
@@ -213,12 +214,7 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 
 ## Félretett apróságok (a bétateszt után, a felhasználó kérte, hogy maradjanak ötletnek)
 
-- **Városkártya ne takarja a menüt:** közelről a város fölötti kártya óriásira nő, és a
-  felső menü mögé / fölé kerül. Ötlet: maximális méret közelítéskor, a menü mindig fölötte.
-- **Mentés letöltése / betöltése fájlként** (Játék panel): a tesztelők elküldhetik a
-  mentésüket egy hiba mellé, így pontosan az az állapot visszajátszható.
-- **Automatikus grafikai fokozat:** indításkor pár másodpercig mér, és ha nagyon akad,
-  magától Energiatakarékosra vált (üzenettel; a Beállításokban visszaállítható).
+- Városkártya mérete, mentés fájlba / fájlból, automatikus grafikai fokozat: KÉSZ (2026-12-28).
 
 ## Sokszínű ipar: alapanyagok, áruk, láncok (ötlet, 2026-11)
 

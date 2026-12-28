@@ -43,7 +43,7 @@ export function FinanceDriver(): null {
         lineCost[l.id] = c;
         running += c;
       }
-      game.closeMonth({ upkeep, running, wages: production.wages(), power: production.powerBill(), lineCost, learning: !guide.over });
+      game.closeMonth({ upkeep, running, wages: production.wages(city.getSnapshot().level), power: production.powerBill(), lineCost, learning: !guide.over });
       // Industries grow / shrink by how well they were served; line figures roll over.
       production.closeMonth();
       transport.closeMonth();

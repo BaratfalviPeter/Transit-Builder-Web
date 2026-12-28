@@ -124,6 +124,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 
 - A 2. szinttől az **áram 80%-a** is kell, és hogy bent az **emberek 80%-a odaérjen**, ahova menne.
 - Mindennek **egyszerre, 30 napig** kell meglennie. Ha valami elmarad, a napok lassan visszacsúsznak; ha megvolt, a gomb ott marad, amíg meg nem nyomod.
+- **A térképen is látszik:** minden szinten más a város, a faluból tornyos megyeszékhely lesz. Szintlépés után a házak egymás után épülnek fel, áramhiánynál sötétek az ablakok, és ha bent van busz vagy villamos, kint is jár.
 - **Ünnep:** minden szintlépés után megáll az élet a városban (kint minden megy tovább). Nem kér semmit, a szállítmányok árát félreteszi, te pedig nyugodtan átépítheted az utakat. A „▶ Kezdődjön az élet!” indítja újra, vagy 60 nap után magától.
 - Régi mentésben a lakók maradnak, a város a nekik megfelelő szintet kapja.
 
@@ -192,11 +193,11 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 - **Járatok** (J): táblázat, soronként egy járat: honnan hová megy, hány járműve van, mennyit hozott múlt hónapban, és mi a baja. A leggyengébbek vannak fent. Egy sorra kattintva nyílnak a részletek, és a térkép kiemeli a vonalat. Új járathoz kattints sorban a megállókra, vagy indítsd egy épület paneljéről. Állítható a járművek száma, a vonat hossza, hogy csak tele induljon-e, és hogy mit vigyen.
 - **Kihasználtság és forgalom:** járatonként látszik, mennyire van tele, mennyit vár és áll dugóban, tanáccsal együtt. A „Forgalom” nézet zöldtől pirosig színezett vonallal mutatja a dugókat az utakon.
 - **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
-- **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Nagy hálózatnál **nyereségadó** is: $4000 havi haszonig nincs, fölötte 30%, $10 000 fölött 50%; amit abban a hónapban építesz vagy veszel, az után nem jár. Hat mínuszos hónap után csőd.
+- **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. A telepek embereinek **bér** jár (gyár, finomító is), és nagyobb városban többet kérnek: faluban 1×, megyeszékhelyen 3×. Ezért egyre jobban megéri gépesíteni.
 - **Város:** árut, deszkát és benzint vesz. A kártyája **havonta** számol (az utolsó két hónap átlaga). Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár. 5000 lakos fölött a kereslet és az áramigény már lassabban nő.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
-- **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
-- **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is.
+- **Hangok és zene**, **grafikai fokozat** (Automatikus / Energiatakarékos / Kiegyensúlyozott / Maximum; az automatikus magától könnyebbre vált, és szól, ha tartósan akad a kép) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
+- **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is. Ugyanott **fájlba is mentheted**, és onnan vissza is töltheted: így másik gépen is folytathatod, vagy elküldheted valakinek.
 
 ## Vezérlés
 

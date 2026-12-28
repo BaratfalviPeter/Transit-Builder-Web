@@ -39,7 +39,7 @@ class Newcomer {
         this.production.tick(TICK, this.terrain.getMap());
         this.transport.tick(TICK, this.terrain.getMap(), this.production, () => {}, this.city);
       }
-      this.city.advance(1, (date += 864e5), () => 0.5 + 0.49 * Math.sin(d * 7.3));
+      this.city.advance(1, (date += 864e5));
     }
   }
   /** A stop at the place of the task, on the side nearest to `to`. */

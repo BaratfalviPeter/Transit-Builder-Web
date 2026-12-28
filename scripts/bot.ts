@@ -358,7 +358,7 @@ function play(seed: number, DAYS: number, start: number): string {
       if (mayor.spent > townSpent) game.spend(mayor.spent - townSpent);
       townSpent = mayor.spent;
     }
-    city.advance(1, now, rng);
+    city.advance(1, now);
     for (const [line, amount] of city.takeDue()) game.earn(amount, line);
     board.advance(now);
     follow();
@@ -400,7 +400,7 @@ function play(seed: number, DAYS: number, start: number): string {
     const lineCost: Record<number, number> = {};
     let running = 0;
     for (const l of sim.getSnapshot().lines) running += lineCost[l.id] = S.runningOf(l, sim.dirtShare(l.id));
-    game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep() + city.town.upkeep(), running, wages: prod.wages(), power: prod.powerBill(), lineCost, learning: guided && !guide.over });
+    game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep() + city.town.upkeep(), running, wages: prod.wages(city.getSnapshot().level), power: prod.powerBill(), lineCost, learning: guided && !guide.over });
     prod.closeMonth();
     judge();
     sim.closeMonth();

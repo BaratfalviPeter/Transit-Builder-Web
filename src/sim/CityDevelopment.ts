@@ -28,12 +28,10 @@
 
 import type { Item } from './interior';
 import { winterOf } from './plant';
-import { CellType, type TerrainMap } from './terrain';
+import type { TerrainMap } from './terrain';
 import { TownSim, type Side4, type TownSave } from './town';
 import { ARRIVE_MIN, CITY_LEVELS, HOLIDAY_DAYS, STEADY_DAYS, TOP_LEVEL, WAKE_DAYS, levelOf } from './cityLevels';
 
-/** Maximum development level a building can reach. */
-export const MAX_LEVEL = 5;
 /** Inhabitants per building level. */
 export const POP_PER_LEVEL = 40;
 /** From here on its needs grow slower. */
@@ -69,13 +67,6 @@ const MONTH = 30;
 /** Until it is founded, the builders buy as much a month as a town of this size (levels). */
 const BUILDERS = 40;
 
-/** A single growing building, addressed by its grid cell. */
-export interface Building {
-  readonly x: number;
-  readonly z: number;
-  level: number;
-}
-
 /** One of the things the next level asks for. */
 export interface CityCheck {
   id: Item | 'power' | 'trips';
@@ -85,7 +76,8 @@ export interface CityCheck {
 }
 
 export interface CitySnapshot {
-  buildings: Building[];
+  /** How much of its level's houses stand already (0–1): after a level they go up one by one. */
+  built: number;
   /** 0 an empty plot … (cityLevels.ts). */
   level: number;
   population: number;
@@ -111,12 +103,18 @@ export interface CitySnapshot {
   lit: boolean;
 }
 
+/** What saves had for a house on the map: only its size counts now. */
+type SavedBuilding = { level: number };
+const homesIn = (list: readonly SavedBuilding[] = []) => list.reduce((a, b) => a + b.level, 0);
+
 /** The saved part of the city. */
 export interface CitySave {
   seed: number;
   level: number;
   people: number;
-  buildings: Building[];
+  /** Houses for so many people stand (in 40s). Older saves have `buildings` instead. */
+  homes?: number;
+  buildings?: SavedBuilding[];
   /** What has been brought to build it of. */
   site: Partial<Record<Item, number>>;
   /** Days everything the next level asks for has been right. */
@@ -139,7 +137,7 @@ export interface CitySave {
 /** What a save of version 1 had instead (it grew by itself then). */
 export interface CitySaveV1 {
   seed: number;
-  buildings: Building[];
+  buildings: SavedBuilding[];
   recent?: CitySave['recent'];
   month: number | null;
   powerSat?: number | null;
@@ -152,12 +150,12 @@ export interface CitySaveV1 {
  * before the power: then it is to be founded yet, with what it `got`.
  */
 export function cityFromV1(old: CitySaveV1, building: boolean, got: Partial<Record<Item, number>>): CitySave {
-  const had = old.buildings.reduce((a, b) => a + b.level, 0) * POP_PER_LEVEL, people = building ? 0 : Math.max(CITY_LEVELS[1].people, had);
+  const had = homesIn(old.buildings) * POP_PER_LEVEL, people = building ? 0 : Math.max(CITY_LEVELS[1].people, had);
   return {
     seed: old.seed,
     level: levelOf(people),
     people,
-    buildings: building ? [] : old.buildings,
+    homes: building ? 0 : homesIn(old.buildings),
     site: building ? { plank: got.plank ?? 0, goods: got.goods ?? 0 } : {},
     steady: 0,
     holiday: null,
@@ -174,10 +172,6 @@ export function cityFromV1(old: CitySaveV1, building: boolean, got: Partial<Reco
 
 type Listener = () => void;
 
-function key(x: number, z: number): string {
-  return `${x},${z}`;
-}
-
 /** Calendar month index of an epoch-ms date (UTC). */
 const monthOf = (ms: number) => {
   const d = new Date(ms);
@@ -189,11 +183,9 @@ export class CityDevelopment {
   readonly town = new TownSim();
   /** Sides with stops; null: nobody runs the inside (it never opens). */
   private sides: readonly Side4[] | null = null;
-  /** All CityCenter cell coordinates eligible for growth. */
-  private cityCells: ReadonlyArray<readonly [number, number]> = [];
-  private readonly byCell = new Map<string, Building>();
   private readonly listeners = new Set<Listener>();
-  private size = 0;
+  /** Houses on the map, in 40s of people. */
+  private homes = 0;
   private level = 0;
   private people = 0;
   private site: Partial<Record<Item, number>> = {};
@@ -226,15 +218,7 @@ export class CityDevelopment {
   reset(map: TerrainMap): void {
     if (this.seed === map.seed) return;
     this.seed = map.seed;
-    const cells: Array<readonly [number, number]> = [];
-    for (let x = 0; x < map.size; x++) {
-      for (let z = 0; z < map.size; z++) {
-        if (map.cells[x][z] === CellType.CityCenter) cells.push([x, z] as const);
-      }
-    }
-    this.cityCells = cells;
-    this.byCell.clear();
-    this.size = this.level = this.people = this.steady = 0;
+    this.homes = this.level = this.people = this.steady = 0;
     this.site = {};
     this.holiday = null;
     this.aside = {};
@@ -254,7 +238,7 @@ export class CityDevelopment {
       seed: this.seed ?? 0,
       level: this.level,
       people: this.people,
-      buildings: Array.from(this.byCell.values()).map((b) => ({ ...b })),
+      homes: this.homes,
       site: { ...this.site },
       steady: this.steady,
       holiday: this.holiday,
@@ -269,12 +253,11 @@ export class CityDevelopment {
     };
   }
 
-  /** Continue a saved city on `map` (its map; the city cells come from it). */
+  /** Continue a saved city on `map` (its map). */
   importState(s: CitySave, map: TerrainMap): void {
     this.seed = null;
-    this.reset(map); // city cells + a clean slate, seed = map.seed
-    for (const b of s.buildings) this.byCell.set(key(b.x, b.z), { x: b.x, z: b.z, level: b.level });
-    this.size = s.buildings.reduce((a, b) => a + b.level, 0);
+    this.reset(map); // a clean slate, seed = map.seed
+    this.homes = s.homes ?? homesIn(s.buildings);
     this.level = Math.min(TOP_LEVEL, s.level);
     this.people = s.people;
     this.site = { ...s.site };
@@ -437,7 +420,7 @@ export class CityDevelopment {
   }
 
   /** `days` whole game days passed; it is now `dateMs`. */
-  advance(days: number, dateMs: number, rng: () => number = Math.random): void {
+  advance(days: number, dateMs: number): void {
     if (days <= 0) return;
     this.winter = winterOf(dateMs);
     this.month = monthOf(dateMs);
@@ -449,7 +432,8 @@ export class CityDevelopment {
     this.town.setOutside(this.people, this.shelves());
     this.town.month(this.month);
     // The houses on the map: soon as many as there are people for.
-    for (let left = Math.round(this.people / POP_PER_LEVEL) - this.size, n = days * Math.max(1, Math.ceil(left / 15)); left > 0 && n > 0; left--, n--) this.grow(rng);
+    const all = Math.round(this.people / POP_PER_LEVEL);
+    for (let d = 0; d < days && this.homes < all; d++) this.homes += Math.ceil((all - this.homes) / 15);
     this.emit();
   }
   /** Days with life in it: what is used and counted. */
@@ -478,15 +462,6 @@ export class CityDevelopment {
     return this.snapshot;
   }
 
-  /** Stable list of all buildings; safe for useSyncExternalStore. */
-  getBuildings(): Building[] {
-    return this.snapshot.buildings;
-  }
-
-  get count(): number {
-    return this.byCell.size;
-  }
-
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -494,30 +469,10 @@ export class CityDevelopment {
 
   // ------------------------------------------------------------------ inner
 
-  /** One growth step: a new building or a level up. False if it hit a maxed one. */
-  private grow(rng: () => number): boolean {
-    if (this.cityCells.length === 0) return false;
-    // (A big city has many finished buildings: a few more tries for one that isn't.)
-    let k = '', x = 0, z = 0;
-    for (let i = 0; i < 5; i++) {
-      [x, z] = this.cityCells[Math.floor(rng() * this.cityCells.length)];
-      k = key(x, z);
-      if ((this.byCell.get(k)?.level ?? 0) < MAX_LEVEL) break;
-    }
-    const existing = this.byCell.get(k);
-    if (!existing) this.byCell.set(k, { x, z, level: 1 });
-    else if (existing.level < MAX_LEVEL) existing.level += 1;
-    else return false;
-    this.size++;
-    return true;
-  }
-
   private build(): CitySnapshot {
     const per = (f: (it: Item) => number): Partial<Record<Item, number>> => Object.fromEntries(CITY_ITEMS.map((it) => [it, f(it)]));
     return {
-      // Shallow copies so consumers can't mutate state and identities change
-      // when levels change (helps React diffing).
-      buildings: Array.from(this.byCell.values()).map((b) => ({ ...b })),
+      built: this.people ? Math.min(1, (this.homes * POP_PER_LEVEL) / this.people) : 0,
       level: this.level,
       population: this.people,
       site: this.level ? null : this.building(),

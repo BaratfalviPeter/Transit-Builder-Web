@@ -7,7 +7,7 @@
 
 import { useEffect } from 'react';
 import { play } from '../audio/engine';
-import { CITY_ITEMS, CITY_LEVELS, ITEMS, TOP_LEVEL, cityBounds, cityWindow, useCity, useCitySnapshot, useCityWindow, useGame, useGameSnapshot, useInteriorStore, useTerrainStore, useTransportSnapshot } from '../sim';
+import { CITY_ITEMS, CITY_LEVELS, ITEMS, TOP_LEVEL, cityBounds, cityWindow, useCity, useCitySnapshot, useCityWindow, useGame, useGameSnapshot, useInteriorStore, useTerrainStore, useTransportSnapshot, wageRate } from '../sim';
 import { formatPower, usd } from './CityCard';
 import { CONFETTI, usePause } from './Guide';
 
@@ -31,7 +31,7 @@ function Ask() {
   const interiors = useInteriorStore();
   const box = cityBounds(useTerrainStore().getMap());
   const up = CITY_LEVELS[city.level + 1], was = dev.needsWith(city.population), then = dev.needsWith(Math.max(city.population, up.people));
-  const short = up.price - money;
+  const short = up.price - money, pay = interiors.production.wages(city.level);
   const go = () => {
     if (up.price && !game.spend(up.price)) return;
     if (!dev.rise()) return;
@@ -74,6 +74,14 @@ function Ask() {
                 <b>{formatPower(then.power)}</b>
               </td>
             </tr>
+            {pay > 0 && wageRate(city.level + 1) > wageRate(city.level) && (
+              <tr>
+                <td>👷 Bérek a telepeken</td>
+                <td>
+                  {usd(pay)} → <b>{usd(interiors.production.wages(city.level + 1))} / hó</b>
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
         <p className="ui-over__note">Utána ünnep jön: addig a város nem kér semmit, van időd felkészülni.</p>

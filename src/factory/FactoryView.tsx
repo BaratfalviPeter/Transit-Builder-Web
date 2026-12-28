@@ -32,6 +32,7 @@ import {
   type Piece,
   type PieceKind,
   type Rot,
+  useWageRate,
 } from '../sim';
 import { play } from '../audio/engine';
 import { useQuality } from '../render/quality';
@@ -338,6 +339,7 @@ const STEPS = [
 ] as const;
 
 function Report({ report: r, floor, hasStops }: { report: FloorReport; floor: FactoryFloor; hasStops: boolean }) {
+  const rate = useWageRate();
   const [open, setOpen] = useState(true);
   const name = (k: MachineKind) => `${PIECES[k].icon} ${PIECES[k].label}`;
   const kinds = (Object.keys(MACHINES) as MachineKind[]).filter((k) => r.count[k] > 0);
@@ -378,6 +380,7 @@ function Report({ report: r, floor, hasStops }: { report: FloorReport; floor: Fa
                     🟫 {r.planksIn.toFixed(0)} deszka → 📦 {r.goodsOut.toFixed(0)} áru / hó
                   </span>
                 )}
+                <span title={`${floor.hands()} munkás. A bér a város szintjével nő.`}>💵 bér: {money(floor.wages() * rate)} / hó</span>
               </div>
               <Advice r={r} name={name} />
             </>

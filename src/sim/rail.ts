@@ -365,7 +365,7 @@ export function pathCells(map: TerrainMap, p: RailPath, from: number, to: number
       if (cx < 0 || cz < 0 || cx >= n || cz >= n) continue;
       const k = cx * n + cz;
       const tr = idx.get(k);
-      if (tr && new Set(tr.map((q) => q.edge)).size > 1) {
+      if (tr && tr.length > 1) { // (each track is in there once)
         const r = shared.get(k);
         shared.set(k, r ? [r[0], s] : [s, s]);
       }

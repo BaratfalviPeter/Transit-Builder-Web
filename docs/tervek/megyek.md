@@ -308,9 +308,9 @@ A felhasználó két kutatási összefoglalót hozott a Voxel Tycoonról (2026-1
 
 - 📏 **Megvan:** a szimuláció külön fut a rajzolástól (`src/sim/`, Three.js nélkül), fix lépésekkel (jármű 50 ms, termelés és város belseje 100 ms), a rajz a lépések között simít; a kamionok útvonala gyorsítótárazva (`routeCache`, csak térképváltozáskor számol újra); a táj 24×24-es blokkokban, csak a szerkesztett rész épül újra; fák, városi házak instancolva, távol egyszerűbb fa; az utasok hármas csoportokban.
 - 💡 **Kell a megyékhez, ebben a sorrendben, mindig méréssel:**
-  1. ✅ a sínkeresés (`locate`) gyorsítása: KÉSZ (2026-12-28), a játékban van; a `pathCells` még hátravan;
-  2. **a kamionok csak a közelükben lévőket nézzék** (most mindenki mindenkit néz, ezért kétszer annyi kamion közel négyszer annyi idő). 📏 24 járat 192 kamionnal: 27 ms / lépés; próbamásolatban egy egyszerű távolság-szűréssel 6 ms, ugyanazzal a mozgással. Még jobb: mezőnkénti nyilvántartás, ki hol van (az OpenTTD forrásában is ilyen van: `_vehicle_tile_hash`);
-  3. a várakozó vonat ne próbálkozzon minden lépésben, csak ha felszabadult valami, vagy ritkábban (az OpenTTD-ben ez a `path_backoff_interval`, alapból 20 lépésenként);
+  1. ✅ a sínkeresés (`locate`) gyorsítása: KÉSZ (2026-12-28), a játékban van;
+  2. ✅ a kamionok csak a közelükben lévőket nézik (négyzetrácsos nyilvántartás, `src/sim/poseGrid.ts`): KÉSZ (2026-12-28). 📏 192 kamion: 22 → 2,5 ms / lépés, a zsúfolt, valódi mentés 1,0 → 0,5 ms, ugyanazzal a mozgással;
+  3. ✅ a pirosnál álló vonat alszik, és csak akkor próbál újra, ha a sín, amire vár, felszabadult: KÉSZ (2026-12-28). 📏 32 vonat: 1,8 → 0,13 ms / lépés;
   4. a távoli megyék kamionjai, gyárai, városa havi számok (6. pont);
   5. a kamionok és vonatok instancolt rajzolása (📏 most egy kamion kb. 6 rajzolási hívás), kizoomolva csak ikonok;
   6. ha ez kevés: a szimuláció külön szálon (Web Worker). Nagy munka, mert a felület és a rajz most közvetlenül olvassa a szimulációt.

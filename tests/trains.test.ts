@@ -69,6 +69,20 @@ describe('vonatok', () => {
     expect(w.report.payments[l2.id]).toBeGreaterThan(0);
   });
 
+  it('a jelzőnél alvó vonat pontosan akkor indul, amikor az is indulna, amelyik minden lépésben újra próbál', () => {
+    const [w, all] = [ring().w, ring().w];
+    let slept = 0;
+    for (let i = 0; i < 4000; i++) {
+      for (const t of all.sim.allTrains()) t.sleep = undefined; // (this one asks every step)
+      w.run(0.05);
+      all.run(0.05);
+      slept += w.sim.allTrains().filter((t) => t.sleep).length;
+      const where = (x: World) => x.sim.allTrains().map((t) => [t.s, t.v, t.limit, t.state]);
+      expect(where(w)).toEqual(where(all));
+    }
+    expect(slept).toBeGreaterThan(100);
+  });
+
   it('ha menet közben átépítik a pályát, akkor sem mennek egymásba', () => {
     const { w, z } = ring();
     let edits = 0;

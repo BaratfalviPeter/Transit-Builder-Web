@@ -831,7 +831,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- A NAGY CÉL (2026-12-27, a felhasználó ötlete, tetszik neki, „eléggé fontos”): MEGYÉK. Részletes terv: `docs/tervek/megyek.md`, látványterv (45 kép, tíz megye témája, a felhasználó visszajelzésére vár): `docs/tervek/megyek/README.md` — olvasd el, mielőtt a városhoz, a bányához, a mentéshez vagy a térképhez nyúlsz, és tartsd naprakészen (✅ eldöntve / 💡 javaslat / ❓ nyitott).
+- A NAGY CÉL (2026-12-27, a felhasználó ötlete, tetszik neki, „eléggé fontos”): MEGYÉK. Részletes terv: `docs/tervek/megyek.md`, látványterv (40 kép, tíz megye témája, a felhasználó visszajelzésére vár): `docs/tervek/megyek/README.md` — olvasd el, mielőtt a városhoz, a bányához, a mentéshez vagy a térképhez nyúlsz, és tartsd naprakészen (✅ eldöntve / 💡 javaslat / ❓ nyitott).
   1. lépés: gombnyomásra növő város + ünnep + bányamenedzser a mostani térképen. NE kezdd el, amíg a felhasználó nem mondja; előtte a látványterv jóváhagyása és a terv 11. pontjának kérdései. A határidős fuvar („visszatérünk rá”) az `ötletek.md`-ben.
 - AZ ELSŐ 30 PERC: KÉSZ (a felhasználó kipróbálja). Utána: pénz hangolása, külső tesztelők.
 - MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része: KÉSZ mind a két fele (a 2. kipróbálásra vár); utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).

@@ -2,7 +2,7 @@
 
 Állapot: **terv, kód még nincs hozzá** (2026-12-27). A nagy ötlet a felhasználóé, a részleteket közösen beszéltük meg.
 
-**Képekben: [látványterv](megyek/README.md)** (45 kép, tíz megye témája, a város lépcsői, az ünnep, a sorrend). A témák 💡 javaslatok, a felhasználó még nem döntött róluk.
+**Képekben: [látványterv](megyek/README.md)** (40 kép, tíz megye témája, a város lépcsői, az ünnep, a sorrend). A témák 💡 javaslatok, a felhasználó még nem döntött róluk.
 
 Jelölések, hogy később is látszódjon, mi honnan jön:
 

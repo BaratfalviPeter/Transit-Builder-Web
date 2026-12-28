@@ -466,6 +466,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   „Új játék”: `newGame` (új térkép, üres hálózat, kezdőtőke = `GameState.startingMoney`).
   A játékóra képkockánként max. 0,25 s-ot lép (`MAX_FRAME_S`), különben betöltés / háttérből
   visszatérés után napokat ugrana. Teszt: scratchpad `pw/save.mjs`.
+- MENTÉS FÁJLBA (2026-12-28): Játék panel (M) → `src/sim/saveFile.ts` (`readSaveFile`: átnézi a fájlt, mielőtt a futó játékhoz nyúlna; `infoOf`), `useSave().load(save)`: helyben cseréli a játékot (ha nem sikerül, a régi visszajön), és rögtön elmenti. Sima JSON, ugyanaz, mint a böngészőben. Letöltés: `src/ui/download.ts`. Teszt: `tests/save-file.test.ts`, a `smoke` is kiment és visszatölt.
+- AUTOMATIKUS GRAFIKA (2026-12-28, alapból ez van): `render/quality.tsx` (`QualityChoice` 'auto') + `render/speedWatch.ts` (`SpeedWatch`, tiszta: 3 egymás utáni 3 mp-es szakasz középső képkockája > 28 ms → Energiatakarékos, `SlowNotice` szól). Egy hétig megjegyzi, utána újra próbálja. A Maximumot magától SOHA nem választja (a melegedést nem látjuk). Aki már választott fokozatot, annál az marad.
+- VÁROSKÁRTYA MÉRETE (`CityLabel.tsx`): a méretet és a helyet mi állítjuk (`useFrame`), nem a drei `distanceFactor`: legfeljebb `MAX_SCALE`, és a felső sáv (`--hud-top`) alatt marad, amíg a város a képen van.
 - HÍD / ALAGÚT (`structures.ts`, render: `Structures.tsx`, eszköz: N / U): MÁSODIK SZINT a cellák
   fölött / alatt. `map.structures` (`Structure`: kind, a, b = a két hídfő / alagútszáj, egy
   tengelyen; `level` = a hídfők talaja; `carries` road | rail | nincs). A belső cellák NEM
@@ -816,7 +819,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#130): ipari szintek helyett fejlesztések, a bánya kitartása a tényleges elszállítással, a város havi igénye.
 - Mergelve (#131): A NAGY TÉRKÉP ÚJ TÁJA („10/10 lett nagyon tetszik”; a teljesítmény nagyon fontos neki).
 - Mergelve (#133): hibanapló (🐞) + megállók letétele + városi sor + áram kijelzése + nyereségadó + 10 000 lakos forgalma (a felhasználó 6600 lakosnál jár). A nagyberuházások (kórház, stadion…) az MVP UTÁN, `ötletek.md`.
-- Folyamatban (#134): A VÁROS SZINTJEI (látványterv + megépítve).
+- Mergelve (#134): A VÁROS SZINTJEI + „Közlekedés” fül + fizetős városi utcák.
+- Folyamatban: mentés fájlba, városkártya mérete, automatikus grafika (az MVP végének 1. lépése).
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
@@ -833,8 +837,6 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   bent a bal fele a bejövő sáv (szétválik az állásokra), a jobb felére a hátsó sávon (`CONN`) át fut vissza a
   kimenő sáv; köztük csak egy vékony szegélyfal (`medianGeo`, `thickLine`: a bejárati út közepétől ÁTLÓSAN a törésig (`WALL_BEND_Z`, a tető előtt 0,38-dal), onnan egyenesen, lyuk az aszfaltban — a felhasználó kérte, hogy
   ne legyen kitöltve, mert a kamionok nem férnének el). A játékban 1 bejárati útmező lesz.
-- Ötletnek félretéve (`ötletek.md`, a felhasználó kérte): városkártya ne takarja a menüt, mentés
-  letöltése / betöltése fájlként, automatikus grafikai fokozat.
 - Félretéve (a felhasználó nem biztos benne): járművek fejlődése az évek során.
 - Feltételes ötlet: lerakható iparágak fix lelőhelyekkel (`ötletek.md`).
   **Prioritás: a szállítás legyen jó.**
@@ -843,8 +845,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 ## Következő lépések
 - A VÁROS SZINTJEI + ÜNNEP: KÉSZ (a felhasználó kipróbálja). Terv: `docs/tervek/varos-szintek/README.md`. A 6–10. szint és a bányamenedzser a megyékkel jön.
 - „KÖZLEKEDÉS” FÜL: KÉSZ (a felhasználó kipróbálja). Buszsáv nincs eldöntve.
-- MOST EZ JÖN (az MVP vége): mentés fájlba, automatikus grafika, pénz hangolása, a városkártya ne takarja a menüt → külső tesztelők.
-- ❗ BESZÉLNI KELL a felhasználóval a NYERESÉGADÓRÓL (ő kérte, hogy jegyezzük fel): hozd szóba a pénz hangolásánál.
+- MOST EZ JÖN (az MVP vége): mentés fájlba, automatikus grafika, városkártya: KÉSZ → pénz hangolása (ELŐBB BESZÉLNI a felhasználóval, ő kérte) → külső tesztelők.
+- NYERESÉGADÓ: megbeszélve (2026-12-28): a felhasználó szerint csak bünteti a játékost; ha sok a pénz, inkább a szállítások fizessenek kevesebbet. Még NINCS kivéve („ne csinálj semmit”): csak a pénz hangolásakor, a szavára.
 - A NAGY CÉL (2026-12-27, a felhasználó ötlete, tetszik neki, „eléggé fontos”): MEGYÉK. Részletes terv: `docs/tervek/megyek.md`, látványterv (40 kép, tíz megye témája: mind maradhat, tetszett neki; a sínt a megyék közt a játékos maga húzza): `docs/tervek/megyek/README.md` — olvasd el, mielőtt a városhoz, a bányához, a mentéshez vagy a térképhez nyúlsz, és tartsd naprakészen (✅ eldöntve / 💡 javaslat / ❓ nyitott).
   Az 1. lépés (gombnyomásos város, ünnep) KÉSZ; a megyéket NE kezdd el, amíg a felhasználó nem mondja. A határidős fuvar („visszatérünk rá”) az `ötletek.md`-ben.
 - AZ ELSŐ 30 PERC: KÉSZ (a felhasználó kipróbálja). Utána: pénz hangolása, külső tesztelők.

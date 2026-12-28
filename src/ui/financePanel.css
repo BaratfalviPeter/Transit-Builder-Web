@@ -140,6 +140,8 @@
   align-items: stretch;
 }
 .set__row--stack .set__modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   width: 100%;
 }
 .set__row--sound > span {
@@ -148,4 +150,14 @@
 .set__row--sound > b {
   width: 38px;
   text-align: right;
+}
+/* What is in the save file that was chosen (GamePanel.tsx). */
+.save__got {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--ui-bg-2);
+  border-left: 3px solid rgba(96, 165, 250, 0.8);
 }

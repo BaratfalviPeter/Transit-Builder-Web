@@ -1,24 +1,25 @@
 /**
  * GamePanel — the side panel's "Játék" tab: save now, when it was last
- * saved (autosave), starting a new game (with a confirmation step), the
+ * saved (autosave), the game as a file (out and in), starting a new game (with a confirmation step), the
  * settings (graphics, camera, zoom towards the mouse) and feedback.
  */
 
-import { useState } from 'react';
-import { useCitySnapshot, useGameSnapshot, useSave, useTransportSnapshot } from '../sim';
-import { QUALITY_LABEL, setQuality, useQuality, type QualityPreset } from '../render/quality';
+import { useRef, useState } from 'react';
+import { infoOf, readSaveFile, type SaveData, useCitySnapshot, useGameSnapshot, useSave, useTransportSnapshot } from '../sim';
+import { choiceLabel, QUALITY_CHOICES, QUALITY_LABEL, setQuality, useQuality, useQualityChoice } from '../render/quality';
 import { CAMERA_SENS_MAX, CAMERA_SENS_MIN, setCameraSens, setZoomToCursor, useCameraSens, useZoomToCursor } from '../render/cameraSettings';
 import { setSound, useSoundSettings } from '../audio/soundSettings';
 import { feedbackUrl } from './feedback';
+import { saveToFile } from './download';
 
 const timeOf = (ms: number) =>
   new Date(ms).toLocaleString('hu-HU', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function GamePanel() {
-  const { saveNow, newGame, lastSaved } = useSave();
+  const { saveNow, current, newGame, lastSaved } = useSave();
   const [confirm, setConfirm] = useState(false);
   const [failed, setFailed] = useState(false);
-  const quality = useQuality();
+  const quality = useQuality(), choice = useQualityChoice();
   const camSens = useCameraSens();
   const zoomCursor = useZoomToCursor();
 
@@ -32,6 +33,7 @@ export function GamePanel() {
         💾 Mentés most
       </button>
       {failed && <div className="fin__warn">A böngésző nem engedte a mentést (megtelt vagy le van tiltva a tárhely).</div>}
+      <SaveFiles />
       <div className="ui-note">
         A játék magától is ment percenként és a lap bezárásakor, ebbe a böngészőbe. Legközelebb innen folytatod. A járművek a betöltés
         után a megállóikból indulnak újra.
@@ -41,12 +43,13 @@ export function GamePanel() {
       <div className="set__row set__row--stack" title="Alacsonyabb fokozat = gyorsabb, kevésbé melegszik a gép (érdemes, ha akad a játék)">
         <span>Grafika</span>
         <div className="set__modes">
-          {(Object.keys(QUALITY_LABEL) as QualityPreset[]).map((id) => (
-            <button key={id} type="button" className={quality.preset === id ? 'is-on' : ''} onClick={() => setQuality(id)}>
-              {QUALITY_LABEL[id]}
+          {QUALITY_CHOICES.map((id) => (
+            <button key={id} type="button" className={choice === id ? 'is-on' : ''} onClick={() => setQuality(id)}>
+              {choiceLabel(id)}
             </button>
           ))}
         </div>
+        {choice === 'auto' && <div className="ui-note">Most: {QUALITY_LABEL[quality.preset]}. Ha akadozna a kép, magától könnyebbre vált.</div>}
       </div>
       <label className="set__row" title="Kamera sebessége: WASD mozgatás, forgatás, zoom">
         <span>Kamera</span>
@@ -70,7 +73,10 @@ export function GamePanel() {
         </button>
       ) : (
         <>
-          <div className="fin__warn">Biztos? Az eddigi játék (és a mentése) elvész.</div>
+          <div className="fin__warn">Biztos? Az eddigi játék elvész, hacsak előbb le nem mented fájlba.</div>
+          <button type="button" onClick={() => saveToFile(current())}>
+            ⬇️ Előbb mentés fájlba
+          </button>
           <div className="fin__loanrow">
             <button
               type="button"
@@ -88,6 +94,70 @@ export function GamePanel() {
         </>
       )}
     </div>
+  );
+}
+
+/** The game as a file: out, and back in (it shows what is in the file first). */
+function SaveFiles() {
+  const { current, load } = useSave();
+  const pick = useRef<HTMLInputElement>(null);
+  const [got, setGot] = useState<SaveData | null>(null);
+  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+  const open = async (file: File | undefined) => {
+    if (!file) return;
+    setNote(null);
+    const { save, problem } = await file.text().then(readSaveFile, () => ({ save: undefined, problem: 'A fájlt nem sikerült megnyitni.' }));
+    setGot(save ?? null);
+    if (problem) setNote({ text: problem, bad: true });
+  };
+  const info = got && infoOf(got);
+  return (
+    <>
+      <div className="fin__loanrow">
+        <button type="button" onClick={() => saveToFile(current())} title="Letölti a játékot: eltárolhatod, vagy elküldheted másnak">
+          ⬇️ Mentés fájlba
+        </button>
+        <button type="button" onClick={() => pick.current?.click()} title="Egy korábban letöltött mentés folytatása">
+          📂 Betöltés fájlból
+        </button>
+      </div>
+      <input
+        ref={pick}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => {
+          void open(e.target.files?.[0]);
+          e.target.value = ''; // (The same file can be chosen again.)
+        }}
+      />
+      {info && (
+        <div className="save__got">
+          <b>
+            {info.date.replace(/-/g, '. ')}. · {info.level}
+          </b>
+          <span>
+            {info.people.toLocaleString('hu-HU')} lakos · ${info.money.toLocaleString('hu-HU')} · mentve: {timeOf(info.savedAt)}
+          </span>
+          <div className="fin__warn">Ez lép a mostani játékod helyére. Ha az is kell még, előbb mentsd fájlba.</div>
+          <div className="fin__loanrow">
+            <button
+              type="button"
+              onClick={() => {
+                setNote(load(got) ? { text: '✓ Betöltve, innen folytatod.' } : { text: 'Ezt a mentést nem sikerült betölteni, a mostani játékod megmaradt.', bad: true });
+                setGot(null);
+              }}
+            >
+              Betöltöm
+            </button>
+            <button type="button" onClick={() => setGot(null)}>
+              Mégse
+            </button>
+          </div>
+        </div>
+      )}
+      {note && <div className={note.bad ? 'fin__warn' : 'ui-note'} role="status">{note.text}</div>}
+    </>
   );
 }
 

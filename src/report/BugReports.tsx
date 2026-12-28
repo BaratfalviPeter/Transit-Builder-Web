@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { alertCenter, CHAPTERS, guide, TOOLS, useCity, useGame, useInteriorStore, useSave, useTerrainStore, useTransport, type GameSpeed } from '../sim';
 import { cameraEye } from '../render/cameraFocus';
-import { useQuality } from '../render/quality';
+import { downloadFile } from '../ui/download';
+import { useQuality, useQualityChoice } from '../render/quality';
 import { takePicture } from './picture';
 import { pack, placeOf, writeFile, type Report } from './report';
 import { shelf } from './shelf';
@@ -29,7 +30,7 @@ function useFacts(): () => Pick<Report, 'place' | 'facts'> {
   const game = useGame();
   const city = useCity();
   const transport = useTransport();
-  const q = useQuality();
+  const q = useQuality(), choice = useQualityChoice();
   return () => {
     const map = terrain.getMap(), g = game.getSnapshot(), { lines } = transport.getSnapshot();
     const panel = Array.from(document.querySelectorAll('.ui-panel__head span'), (e) => e.textContent).join(', ');
@@ -44,7 +45,7 @@ function useFacts(): () => Pick<Report, 'place' | 'facts'> {
       ...(alerts.length ? [['Jelzések', alerts.map((a) => a.text).join(' · ')] as [string, string]] : []),
       ...(errors.length ? [['Programhibák', errors.join(' | ')] as [string, string]] : []),
       ['Térkép', `${map.seed}`],
-      ['Képernyő', `${window.innerWidth}×${window.innerHeight}, ${window.devicePixelRatio}×, grafika: ${q.preset}`],
+      ['Képernyő', `${window.innerWidth}×${window.innerHeight}, ${window.devicePixelRatio}×, grafika: ${q.preset}${choice === 'auto' ? ' (automatikus)' : ''}`],
       ['Verzió', __VERSION__],
       ['Böngésző', navigator.userAgent],
     ];
@@ -247,13 +248,8 @@ function Note({ draft, error, onKeep, onClose }: { draft: Report; error: string;
   );
 }
 
-function download(list: readonly Report[]): void {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([writeFile(list)], { type: 'text/html' }));
-  a.download = `hibak-${new Date().toISOString().slice(0, 10)}-${list.length}db.html`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
-}
+const download = (list: readonly Report[]) =>
+  downloadFile(`hibak-${new Date().toISOString().slice(0, 10)}-${list.length}db.html`, writeFile(list), 'text/html');
 
 function List({ list, error, onChange, onClose }: { list: Report[]; error: string; onChange: () => Promise<void>; onClose: () => void }) {
   const [sure, setSure] = useState(false);

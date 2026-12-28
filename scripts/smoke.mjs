@@ -244,6 +244,23 @@ async function bug(page, where, file) {
   await page.keyboard.press('Escape');
 }
 
+/** The game out to a file and back in; and a file that isn't a save. */
+async function files(page) {
+  const pick = page.locator('.ui-panel input[type=file]');
+  const [got] = await Promise.all([page.waitForEvent('download'), page.getByText('Mentés fájlba').first().click()]);
+  const file = `${out}mentes.json`;
+  await got.saveAs(file);
+  await pick.setInputFiles({ name: 'mas.json', mimeType: 'application/json', buffer: Buffer.from('nem mentés') });
+  check(await page.getByText('Ez nem a játék mentése').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'idegen fájlt nem tölt be');
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  data.game.money = 123_456_789;
+  writeFileSync(file, JSON.stringify(data));
+  await pick.setInputFiles(file);
+  await page.getByText('Betöltöm').click();
+  await page.waitForTimeout(1500);
+  check(/123\s45\d/.test(await page.locator('.ui-bar').first().innerText()), 'mentés fájlba, és vissza');
+}
+
 async function play(name, stored) {
   console.log(name);
   const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
@@ -269,6 +286,7 @@ async function play(name, stored) {
     const panel = page.locator('.ui-panel');
     check(await panel.first().waitFor({ timeout: 20_000 }).then(() => true, () => false), `panel: ${title}`);
     if (key === 'j' && stored) check((await page.locator('.lines__item').count()) > 0, 'a mentett járatok megvannak');
+    if (key === 'm' && stored) await files(page);
     await page.keyboard.press(key);
   }
   if (stored) await bug(page, 'Nagy térkép');

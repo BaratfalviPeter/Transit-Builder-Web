@@ -195,8 +195,8 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 - **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Nagy hálózatnál **nyereségadó** is: $4000 havi haszonig nincs, fölötte 30%, $10 000 fölött 50%; amit abban a hónapban építesz vagy veszel, az után nem jár. Hat mínuszos hónap után csőd.
 - **Város:** árut, deszkát és benzint vesz. A kártyája **havonta** számol (az utolsó két hónap átlaga). Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár. 5000 lakos fölött a kereslet és az áramigény már lassabban nő.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
-- **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
-- **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is.
+- **Hangok és zene**, **grafikai fokozat** (Automatikus / Energiatakarékos / Kiegyensúlyozott / Maximum; az automatikus magától könnyebbre vált, és szól, ha tartósan akad a kép) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
+- **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is. Ugyanott **fájlba is mentheted**, és onnan vissza is töltheted: így másik gépen is folytathatod, vagy elküldheted valakinek.
 
 ## Vezérlés
 

@@ -2,10 +2,12 @@
  * SaveProvider — saving / loading the game (save.ts) in the browser:
  *   - on start: continue the stored game, if there is one;
  *   - autosave every AUTOSAVE_MS, and when the tab is hidden / closed;
- *   - `useSave()`: save now, start a new game, when it was last saved.
+ *   - `useSave()`: save now, load a game from a file (saveFile.ts), start a new
+ *     game, when it was last saved.
  */
 
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { cityWindow } from './cityWindow';
 import { clearSave, keepBrokenSave, mapOf, readSave, writeSave, toSave, type SaveData, type SaveParts } from './save';
 import { alertCenter } from './alerts';
 import { guide } from './guide';
@@ -25,6 +27,8 @@ export interface SaveApi {
   saveNow(): boolean;
   /** The game as it would be saved now (for the bug reports). */
   current(): SaveData;
+  /** Go on with another game (one from a file); false: it couldn't be loaded, and the running game stays. */
+  load(save: SaveData): boolean;
   /** Throw the current game away: a new map, empty network, starting money. */
   newGame(): void;
   /** Real time of the last save / load (ms), or null. */
@@ -62,26 +66,8 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     return ok;
   }, [parts]);
 
-  const newGame = useCallback(() => {
-    clearSave();
-    interiors.close();
-    terrain.regenerate({ size: terrain.getMap().size });
-    city.reset(terrain.getMap());
-    transport.reset([]);
-    game.importState(null);
-    interiors.production.importState(null);
-    contracts.importState(null);
-    guide.reset();
-    alertCenter.reset();
-    selection.set(null);
-    setLastSaved(null);
-  }, [terrain, transport, game, city, interiors, contracts]);
-
-  // Continue the stored game (once, on start).
-  useEffect(() => {
-    const s = readSave();
-    if (!s) return;
-    try {
+  const put = useCallback(
+    (s: SaveData) => {
       terrain.load(mapOf(s));
       city.importState(s.city, terrain.getMap());
       transport.reset(s.lines);
@@ -89,6 +75,57 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       interiors.production.importState(s.production);
       contracts.importState(s.contracts);
       guide.importState(s.guide);
+    },
+    [terrain, transport, game, city, interiors, contracts],
+  );
+
+  /** Close what shows the running game: another one comes. */
+  const leave = useCallback(() => {
+    interiors.close();
+    cityWindow.set(null);
+    selection.set(null);
+    game.setActiveTool('select');
+    alertCenter.reset();
+  }, [interiors, game]);
+
+  const load = useCallback(
+    (save: SaveData) => {
+      // (A copy: the running game goes on changing what it is made of.)
+      const before = JSON.stringify(current());
+      leave();
+      try {
+        put(save);
+      } catch (e) {
+        console.warn('A mentés nem tölthető be', e);
+        put(JSON.parse(before) as SaveData);
+        return false;
+      }
+      // (At once, so a reload goes on with this one.)
+      saveNow();
+      return true;
+    },
+    [current, leave, put, saveNow],
+  );
+
+  const newGame = useCallback(() => {
+    clearSave();
+    leave();
+    terrain.regenerate({ size: terrain.getMap().size });
+    city.reset(terrain.getMap());
+    transport.reset([]);
+    game.importState(null);
+    interiors.production.importState(null);
+    contracts.importState(null);
+    guide.reset();
+    setLastSaved(null);
+  }, [terrain, transport, game, city, interiors, contracts, leave]);
+
+  // Continue the stored game (once, on start).
+  useEffect(() => {
+    const s = readSave();
+    if (!s) return;
+    try {
+      put(s);
       setLastSaved(s.savedAt);
     } catch (e) {
       // A broken save: drop it and start fresh rather than not starting at all.
@@ -96,7 +133,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       keepBrokenSave();
       newGame();
     }
-  }, [terrain, transport, game, city, interiors, contracts, newGame]);
+  }, [put, newGame]);
 
   // Autosave: on a timer, and when the tab goes away.
   useEffect(() => {
@@ -113,7 +150,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     };
   }, [saveNow]);
 
-  const api = useMemo(() => ({ saveNow, current, newGame, lastSaved }), [saveNow, current, newGame, lastSaved]);
+  const api = useMemo(() => ({ saveNow, current, load, newGame, lastSaved }), [saveNow, current, load, newGame, lastSaved]);
   return createElement(Ctx.Provider, { value: api }, children);
 }
 

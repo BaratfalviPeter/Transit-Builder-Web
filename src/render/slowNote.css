@@ -1,0 +1,25 @@
+/* "The graphics are lighter now" (quality.tsx): over the map and the insides. */
+.ui.slow-note {
+  inset: auto auto calc(var(--hud-bottom, 90px) + 14px) 50%;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(620px, calc(100% - 28px));
+  padding: 10px 12px 10px 16px;
+  transform: translateX(-50%);
+  border: 1px solid var(--ui-line);
+  border-left: 3px solid var(--ui-plus);
+  border-radius: 12px;
+  background: rgba(17, 19, 26, 0.94);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+.slow-note p {
+  margin: 0;
+  line-height: 1.4;
+}
+.slow-note button {
+  flex: none;
+}

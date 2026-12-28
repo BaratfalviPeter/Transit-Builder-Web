@@ -836,6 +836,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 
 ## Következő lépések
 - A VÁROS SZINTJEI + ÜNNEP: KÉSZ (a felhasználó kipróbálja). Terv: `docs/tervek/varos-szintek/README.md`. A 6–10. szint és a bányamenedzser a megyékkel jön.
+- „KÖZLEKEDÉS” FÜL a városban: látványterv kész, a felhasználó jóváhagyására vár (`docs/tervek/varos-kozlekedes/README.md`): csak OKOK, megoldási tipp soha; pontos „Hogyan működik?” leírás; a városképen kevesebb szöveg. Buszsáv nincs eldöntve.
 - MOST EZ JÖN (az MVP vége): mentés fájlba, automatikus grafika, pénz hangolása, a városkártya ne takarja a menüt → külső tesztelők.
 - ❗ BESZÉLNI KELL a felhasználóval a NYERESÉGADÓRÓL (ő kérte, hogy jegyezzük fel): hozd szóba a pénz hangolásánál.
 - A NAGY CÉL (2026-12-27, a felhasználó ötlete, tetszik neki, „eléggé fontos”): MEGYÉK. Részletes terv: `docs/tervek/megyek.md`, látványterv (40 kép, tíz megye témája: mind maradhat, tetszett neki; a sínt a megyék közt a játékos maga húzza): `docs/tervek/megyek/README.md` — olvasd el, mielőtt a városhoz, a bányához, a mentéshez vagy a térképhez nyúlsz, és tartsd naprakészen (✅ eldöntve / 💡 javaslat / ❓ nyitott).

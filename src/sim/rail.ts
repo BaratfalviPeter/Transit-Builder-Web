@@ -79,7 +79,12 @@ interface End {
 interface Graph {
   walkers: Map<number, LineWalker>;
   nodes: Map<string, End[]>;
+  /** Per edge (as in `net.edges`): the box [x0, z0, x1, z1] it lies in, NEAR wider all round. */
+  boxes: Array<[number, number, number, number]>;
 }
+
+/** A point this close to a track is on it (cells). */
+const NEAR = 0.08;
 
 const graphs = new WeakMap<RailNet, Graph>();
 const nodeKey = (x: number, z: number) => `${Math.round(x * 20)},${Math.round(z * 20)}`;
@@ -87,11 +92,19 @@ const nodeKey = (x: number, z: number) => `${Math.round(x * 20)},${Math.round(z 
 function graph(net: RailNet): Graph {
   let g = graphs.get(net);
   if (g) return g;
-  g = { walkers: new Map(), nodes: new Map() };
+  g = { walkers: new Map(), nodes: new Map(), boxes: [] };
   const o = [0, 0, 0, 0];
   for (const e of net.edges) {
     const w = new LineWalker(e.pts);
     g.walkers.set(e.id, w);
+    const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 1 < e.pts.length; i += 2) {
+      box[0] = Math.min(box[0], e.pts[i] - NEAR);
+      box[1] = Math.min(box[1], e.pts[i + 1] - NEAR);
+      box[2] = Math.max(box[2], e.pts[i] + NEAR);
+      box[3] = Math.max(box[3], e.pts[i + 1] + NEAR);
+    }
+    g.boxes.push(box);
     for (const atStart of [true, false]) {
       w.at(atStart ? 0 : w.total, o);
       const k = nodeKey(o[0], o[1]);
@@ -126,9 +139,12 @@ export function locate(net: RailNet, x: number, z: number, dx: number, dz: numbe
   const hl = Math.hypot(dx, dz) || 1;
   dx /= hl;
   dz /= hl;
-  let best: RailPos | null = null, bd = 0.08;
-  for (const e of net.edges) {
-    const p = e.pts;
+  let best: RailPos | null = null, bd = NEAR;
+  for (let k = 0; k < net.edges.length; k++) {
+    // (Most tracks are nowhere near: don't walk along them.)
+    const b = g.boxes[k];
+    if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue;
+    const e = net.edges[k], p = e.pts;
     let acc = 0;
     for (let i = 0; i + 3 < p.length; i += 2) {
       const ex = p[i + 2] - p[i], ez = p[i + 3] - p[i + 1];

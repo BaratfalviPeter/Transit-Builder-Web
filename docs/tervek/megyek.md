@@ -222,7 +222,7 @@ A megye kártyáján jelvény mutatja: **„✔ Beállt”**, vagy azt, hogy mi 
   - ✅ Kötelező határállomás nincs (a felhasználó, 2026-12-28), a játékos ott tesz raktárat, ahol jónak látja. 💡 Később lehet belőle nagyobb **elosztóközpont** (a raktár bővítése vagy külön épület). A lenti határállomás és a 6. pont „határállomás raktára” helyett ilyenkor a megállók készlete számít.
   - 💡 **A vonatok mindenhol igaziak** (a felhasználó is ezt szeretné: „az lenne a jó, ha menne a vonat mindenhol rendesen”): a sínhálózat és a vonatok az egész országban számolódnak, csak a rajzolás marad el, ahol nem látszanak. Így a közös vágány, a jelző és a dugó magától jó, nem kell külön vonat / hó szabály. A távoli megyék kamionjai, gyárai és városa maradnak havi számok (6. pont). ❓ A felhasználó még nem hagyta jóvá.
   - 📏 **Mennyi számolás ez** (2026-12-28, a felhős gép egy magján, rajzolás nélkül; 1× sebességen másodpercenként 20 lépés, vagyis lépésenként 50 ms, 3× sebességen kb. 17 ms fér bele):
-    - 64 vonat, 48 állomás egy 330 mezős térképen: 15 ms / lépés. Ebből 63% egyetlen pazarló keresés (`locate`, `src/sim/rail.ts`: mindig az összes sínt végignézi). Egy próbamásolatban ezt javítva 3,6 ms. (Egyszerre csak kb. 16 vonat volt mozgásban, a többi állt vagy várt.) Ezt a javítást a megyék ELŐTT meg kell csinálni.
+    - 64 vonat, 48 állomás egy 330 mezős térképen: 15 ms / lépés. Ebből 63% egyetlen pazarló keresés (`locate`, `src/sim/rail.ts`: mindig az összes sínt végignézi). ✅ Javítva: 3,6 ms, a vonatok viselkedése változatlan. (Egyszerre csak kb. 16 vonat volt mozgásban, a többi állt vagy várt.)
     - Egy zsúfolt, valódi mentés 33–42 kamionnal: 1,2–1,5 ms / lépés. Tíz ilyen megye kb. 15 ms: 1× sebességen beleférne, 3×-on már nem maradna idő a rajzolásra. Teljesen részletes országhoz külön szál (Web Worker) kellene, ezért maradnak a távoli kamionok havi számok.
     - Egy 10 000 lakosú város belseje: 2–4 ms / játékmásodperc, vagyis elenyésző.
 - **Határállomás** (a régi javaslat, a fenti váltaná ki): minden megye szélén, ahol a vasút átmegy. Van raktára, ez köti össze a két megye havi lapját.
@@ -308,7 +308,7 @@ A felhasználó két kutatási összefoglalót hozott a Voxel Tycoonról (2026-1
 
 - 📏 **Megvan:** a szimuláció külön fut a rajzolástól (`src/sim/`, Three.js nélkül), fix lépésekkel (jármű 50 ms, termelés és város belseje 100 ms), a rajz a lépések között simít; a kamionok útvonala gyorsítótárazva (`routeCache`, csak térképváltozáskor számol újra); a táj 24×24-es blokkokban, csak a szerkesztett rész épül újra; fák, városi házak instancolva, távol egyszerűbb fa; az utasok hármas csoportokban.
 - 💡 **Kell a megyékhez, ebben a sorrendben, mindig méréssel:**
-  1. a sínkeresés (`locate`, `pathCells`) gyorsítása: hasznos már most is, megyék nélkül is;
+  1. ✅ a sínkeresés (`locate`) gyorsítása: KÉSZ (2026-12-28), a játékban van; a `pathCells` még hátravan;
   2. a várakozó vonat ne próbálkozzon minden lépésben, csak ha felszabadult valami, vagy ritkábban;
   3. a távoli megyék kamionjai, gyárai, városa havi számok (6. pont);
   4. a kamionok és vonatok instancolt rajzolása (📏 most egy kamion kb. 6 rajzolási hívás), kizoomolva csak ikonok;

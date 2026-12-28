@@ -362,6 +362,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   a tényleg a sínen álló kamionnál fékez (`ON_CROSSING` 0,56; előtte a sorompónál szabályosan álló kamiont is kivárta → örök holtpont);
   a kamion nem áll meg a síneken (nem hajt rá, ha túl nincs hely; egymáshoz közeli keresztezések egynek számítanak); a hurokban
   kétszer keresztezett út mindkétszer zár. Teszt: scratchpad `t/tr.ts <dumb|dumbpass|ring> <vonat> <kamion> <mp> <jelző> <átépítés>`.
+- GYORSABB SÍNKERESÉS (2026-12-28): a `locate` (`rail.ts`) élenkénti befoglaló dobozzal (`Graph.boxes`) átugorja a távoli síneket; 64 vonat, 330 mezős térkép: 15 → 3,6 ms / lépés, a viselkedés bitre ugyanaz. Ami még sok: `pathCells`, és hogy a várakozó vonat minden lépésben új utat próbál. A teljesítmény-teendők: `docs/tervek/megyek.md` 10. pont.
 - ELBONTOTT ÚT MENET KÖZBEN (2026-12, `settleTrucks`, cellsVersion-váltáskor): ha a kamion előtt megszakadt az út (`brokenStep`), onnan, ahol van,
   új útvonalat kap; ha nincs, az út végéig megy (`Truck.cut`), ott vár, és `LOST_TIME` (12 s) után az előző megállójából indul újra (előtte átment
   a füvön, házon is). Megszűnt megállójú járat kamionja eltűnik az útról. Teszt: scratchpad `t/hub.ts <kamion/járat> <mp> <0–3 szerkesztés> <forgatás>`

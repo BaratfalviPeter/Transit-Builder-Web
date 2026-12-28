@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { CellType } from '../src/sim';
 import { flatWorld, line, rail, road, row, stop, type P } from './helpers/world';
 import { World } from './helpers/watch';
+import { locate } from '../src/sim/rail';
+import { forEachSample } from '../src/sim/railNet';
 
 /** A one-way ring: mill – factory along the top, another mill at the bottom; signals all round. */
 function ring() {
@@ -38,6 +40,25 @@ function ring() {
 }
 
 describe('vonatok', () => {
+  it('a hálózat minden pontján megtalálja a sínt, mellette nem', () => {
+    const net = ring().w.store.getMap().railNet!;
+    let n = 0;
+    for (const e of net.edges)
+      forEachSample(e.pts, 0.5, (x, z, tx, tz) => {
+        for (const side of [-0.07, 0, 0.07]) {
+          const p = locate(net, x - tz * side, z + tx * side, tx, tz);
+          expect(p, `${x},${z}`).not.toBeNull();
+          // (At a switch another track, laid the other way, may lie just as near.)
+          if (p!.edge !== e.id) continue;
+          expect(p!.fwd).toBe(true);
+          n++;
+        }
+        expect(locate(net, x, z, -tz, tx)).toBeNull(); // across it
+      });
+    expect(n).toBeGreaterThan(300);
+    expect(locate(net, 42, 45, 1, 0)).toBeNull(); // the middle of the ring
+  });
+
   it('jelzős körpályán négy vonat ütközés nélkül jár', () => {
     const { w, l1, l2 } = ring();
     w.run(240);

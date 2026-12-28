@@ -49,7 +49,9 @@ const FLAT_TOP = CELL_STYLE[CellType.Empty].scaleY;
 export const ROAD_HALF = 0.4;
 /** Radius of the round junction corners. */
 export const FILLET = 0.24;
-export const DIRT_HALF = 0.36;
+export const DIRT_HALF = 0.39;
+/** A square turn is this much wider on the inside (dirt / asphalt): the trailers cut the corner. */
+const TURN_DIRT = 0.07, TURN = 0.04;
 /** Heights above the ground. */
 export const Y_GROUND = 0.014, Y_TOP = 0.024, Y_MARK = 0.03, Y_WALK = 0.042;
 /** Roads this near to the city centre have pavements, lamps and zebra crossings. */
@@ -208,7 +210,7 @@ function surface(S: RoadSheets, D: Drape, c: CellShape, color: ColorName): Array
       const [ou, ov] = at(0.5 + half, a);
       const ro = c.full ? 1 : 0.5 + half + fo + rough(ou, ov);
       const [iu, iv] = at(0.5 - half, a);
-      const ri = solid || c.full ? 0 : Math.max(0, 0.5 - half - fi - rough(iu, iv));
+      const ri = solid || c.full ? 0 : Math.max(0, 0.5 - half - fi - rough(iu, iv) - (c.dirt ? TURN_DIRT : TURN) * Math.sin(2 * a));
       const rO = c.full ? 1 : 0.5 + outer(ro - 0.5), rI = c.dirt ? Math.max(0, ri - 0.06) : 0;
       if (prev) {
         const [pa, pri, pro, prI, prO] = prev;
@@ -250,7 +252,7 @@ function surface(S: RoadSheets, D: Drape, c: CellShape, color: ColorName): Array
         else e = Math.min(0.5, ROAD_HALF + FILLET - Math.sqrt(Math.max(0, FILLET * FILLET - (m - ROAD_HALF - FILLET) ** 2)));
       } else if (!through && !arms[toward]) e = Math.sqrt(Math.max(0, half * half - t * t)); // the round end
       else e = half + flare(0.5 - m, c.branch(toward, d));
-      if (c.roundabout) e = Math.max(e, Math.sqrt(Math.max(0, 0.48 * 0.48 - t * t)));
+      if (c.roundabout) e = Math.max(e, Math.sqrt(Math.max(0, 0.499 * 0.499 - t * t)));
       const [u, v] = P(t, side * half);
       return e > 0 && e < 0.5 ? Math.min(0.5, e + rough(u, v)) : e;
     };
@@ -488,7 +490,7 @@ function paint(M: Sheet, map: TerrainMap, D: Drape, c: CellShape, count: number,
   const { arms, x, z } = c;
   if (c.roundabout) {
     const ring: Array<[number, number]> = [];
-    for (let i = 0; i <= 28; i++) ring.push([Math.cos((i / 28) * Math.PI * 2) * 0.2, Math.sin((i / 28) * Math.PI * 2) * 0.2]);
+    for (let i = 0; i <= 28; i++) ring.push([Math.cos((i / 28) * Math.PI * 2) * 0.16, Math.sin((i / 28) * Math.PI * 2) * 0.16]);
     strip(M, D, ring, 0.008, Y_MARK, 'line');
     return;
   }

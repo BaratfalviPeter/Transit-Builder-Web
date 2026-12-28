@@ -174,6 +174,8 @@ const LEFT_LANE = -0.4;
 const LANE_CHANGE = 0.5;
 /** Overtake only with this much motorway ahead (cells); back in before it ends / the exit. */
 const OVERTAKE_AHEAD = 3;
+/** It is back in the right lane, or halted in the left one, this far before the motorway ends for it; from MERGE_BACK on it is let in. */
+const MERGE_STOP = 1.2, MERGE_BACK = 4.5;
 /** Acceleration and (comfortable) braking (cells/s²). */
 const ACCEL = 2.4;
 const DECEL = 4.5;
@@ -207,7 +209,7 @@ const STOP_HOLD = 1;
 /** How far ahead (cells) a truck at a sign looks for traffic it must let by. */
 const YIELD_LOOK = 1.8;
 /** Radius (cells) trucks drive round a roundabout's island. */
-export const ROUNDABOUT_R = 0.3;
+export const ROUNDABOUT_R = 0.34;
 /**
  * Large roundabouts: a truck about to join waits (this far before the lot's
  * edge) while one on the ring is due at its place within RING_GAP cells, or
@@ -301,6 +303,8 @@ export interface Truck {
    */
   lat?: number;
   latTo?: number;
+  /** In a motorway's left lane: this far on it ends for this truck (unset: not soon). */
+  mergeIn?: number;
   prevLat?: number;
   /** Current speed (cells/s; backwards while backing into a bay). */
   v: number;
@@ -1413,6 +1417,7 @@ export class TransportSim {
         this.steerLane(t, map, poses, dt);
         let cap = Math.min(brakeCap(t.lane, t.s, TRUCK_SPEED, stopAt), this.trafficCap(t, map, poses));
         if (stopAt - t.s > 0.02) cap = Math.max(cap, CREEP);
+        cap = Math.min(cap, this.mergeCap(t, poses, dt));
         t.v = Math.min(t.v + ACCEL * dt, cap);
         t.s = Math.min(t.s + t.v * dt, t.lane.length);
         this.updatePose(t, poses);
@@ -1662,6 +1667,14 @@ export class TransportSim {
     // The motorway (on its straight lanes) for the next stretch?
     let ahead = true;
     for (let d = 0; d <= OVERTAKE_AHEAD; d += 0.25) if (!onHw(d)) ahead = false;
+    // Out in the left lane: how far to where it ends.
+    t.mergeIn = undefined;
+    if (lat < -0.1)
+      for (let d = 0; d <= MERGE_BACK; d += 0.1)
+        if (!onHw(d)) {
+          t.mergeIn = d;
+          break;
+        }
     const me = poses.get(t.id) ?? this.pose(t);
     if (!me) return;
     const hx = Math.cos(me.yaw), hz = -Math.sin(me.yaw);
@@ -1682,7 +1695,10 @@ export class TransportSim {
       }
       return true;
     };
-    if (!ahead || !onHw(0)) to = 0;
+    if (!ahead || !onHw(0)) {
+      // Back in, now — but not into one beside it: it waits for a gap (see mergeCap).
+      if (to === 0 || !onHw(0) || laneFree(0, 1, 0.5)) to = 0;
+    }
     // Which lane it is (heading for): left of the middle between the two = the overtaking lane.
     else if (to > LEFT_LANE / 2 && lat > LEFT_LANE / 2 && straight(-0.5, OVERTAKE_AHEAD)) {
       // A slower truck close ahead in my lane?
@@ -1696,8 +1712,30 @@ export class TransportSim {
       if (slow && laneFree(LEFT_LANE, 3, 2.5)) to = LEFT_LANE;
     } else if (to < LEFT_LANE / 2 && straight(-1, 2) && laneFree(0, 1.6, 2.2)) to = 0;
     t.latTo = to;
-    const step = LANE_CHANGE * dt;
+    const step = LANE_CHANGE * dt * Math.min(1, t.v / 0.8); // (not sideways on the spot)
     t.lat = Math.abs(to - lat) <= step ? to : lat + Math.sign(to - lat) * step;
+  }
+
+  /**
+   * Where the left lane ends for somebody (`mergeIn`): it slows to a halt
+   * there until there is a gap, and those behind it in the right lane let it in.
+   */
+  private mergeCap(t: Truck, poses: PoseGrid<Truck>, dt: number): number {
+    if (t.mergeIn !== undefined) return t.latTo === 0 ? Infinity : Math.sqrt(2 * DECEL * Math.max(0, t.mergeIn - MERGE_STOP));
+    const me = poses.get(t.id);
+    if (!me || !t.lane?.fast || (t.lat ?? 0) < -0.1) return Infinity;
+    const hx = Math.cos(me.yaw), hz = -Math.sin(me.yaw);
+    let cap = Infinity;
+    for (const o of poses.near(me.front[0], me.front[1], MERGE_BACK)) {
+      const op = o !== t && o.mergeIn !== undefined && poses.get(o.id);
+      if (!op || !!op.deck !== !!me.deck || Math.cos(op.yaw - me.yaw) < 0.9) continue;
+      const rel = (p: readonly [number, number]) => [(p[0] - me.front[0]) * hx + (p[1] - me.front[1]) * hz, (p[1] - me.front[1]) * hx - (p[0] - me.front[0]) * hz];
+      const side = rel(op.front)[1], tail = rel(op.rear)[0];
+      // (Only one I can still stop behind: beside it I drive on, and it comes in after me.)
+      if (tail < 0.25 || side > 0.05 || side < LEFT_LANE - 0.15) continue;
+      cap = Math.min(cap, Math.sqrt(2 * DECEL * Math.max(0, tail - LOOK_AHEAD)));
+    }
+    return Math.max(cap, t.v - DECEL * 1.6 * dt);
   }
 
   /**
@@ -1971,6 +2009,7 @@ export class TransportSim {
     t.path = path;
     t.lane = path && path.length ? this.laneOf(path, map) : null;
     t.lat = t.latTo = t.prevLat = 0;
+    t.mergeIn = undefined;
     t.cut = t.lost = undefined;
     t.stopDone = -1;
     t.s = 0;

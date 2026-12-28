@@ -172,7 +172,7 @@ function crossing(build: (store: TerrainStore, c: P) => P[]) {
 }
 
 /** A motorway between a mill and a factory, with a junction half way where a second mill's trucks join. */
-function motorway(): World {
+function motorway(through: number, joining: number): World {
   const store = flatWorld(140, [
     { at: [12, 40], type: CellType.LumberMill },
     { at: [120, 40], type: CellType.Factory },
@@ -192,8 +192,8 @@ function motorway(): World {
   store.getMap().cells.forEach((r, x) => x > 45 && x < 90 && r.forEach((_, z) => z > 30 && z < north[1] && roads(x, z) && (north = [x, z])));
   for (const [st, to] of [[a, west], [b, east], [c, north]] as const) for (const at of [row(st)[0], row(st)[5]]) road(store, at, [at[0], at[1] + 4], to);
   const w = new World(store);
-  line(w.sim, 'truck', [a, b], 20);
-  line(w.sim, 'truck', [c, b], 10);
+  line(w.sim, 'truck', [a, b], through);
+  line(w.sim, 'truck', [c, b], joining);
   return w;
 }
 
@@ -239,16 +239,21 @@ describe('kamionforgalom', () => {
       }),
     ));
 
-  it('autópályán: besorolás, előzés, lehajtás ütközés nélkül', () => {
-    const w = motorway();
+  it.each([
+    [20, 10],
+    [24, 14],
+    [30, 30],
+  ])('autópályán, túlterhelve is (%i + %i kamion): besorolás, előzés, vissza a pálya vége előtt', (through, joining) => {
+    const w = motorway(through, joining);
     let overtaking = 0;
-    w.run(150, () => {
+    w.run(200, () => {
       for (const t of w.sim.allTrucks()) if ((t.lat ?? 0) < -0.3) overtaking++;
     });
     expect(overtaking).toBeGreaterThan(0);
     expect(w.report.collisions).toEqual([]);
     expect(w.report.jumps).toEqual([]);
     expect(w.report.faults).toEqual([]);
+    expect(w.report.worstWait).toBeLessThan(60);
     expect(Object.keys(w.report.payments)).toHaveLength(2);
   });
 

@@ -4,6 +4,7 @@
  */
 
 import { CellType, isRefinery, laneAt, TransportSim, WAGON_CAPACITY, type Item, type TerrainStore, type TruckPose } from '../../src/sim';
+import { inBoxes } from '../../src/sim/structures';
 import { pathValid } from '../../src/sim/rail';
 import { ProductionSim } from '../../src/sim/production';
 
@@ -135,6 +136,8 @@ export class World {
       for (let j = i + 1; j < trucks.length; j++) {
         const a = trucks[i].p, b = trucks[j].p;
         if (!a || !b || Math.hypot(a.x - b.x, a.z - b.z) > 2) continue;
+        // One in an underpass / on a bridge, the other over / under it.
+        if (inBoxes(a.boxes, a.x, a.z) !== inBoxes(b.boxes, b.x, b.z)) continue;
         if (truckGap(a, b) < TRUCK_GAP) r.collisions.push(`${at}s trucks ${trucks[i].t.id} and ${trucks[j].t.id} at ${a.x.toFixed(1)},${a.z.toFixed(1)}`);
       }
     tracks.forEach((a, i) => {

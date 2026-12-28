@@ -206,7 +206,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   utolsó lépés között interpolál (`drawPose` / `trainDrawS`, `prevS` + `prevLane`/`prevPath`,
   `tickAt`/`tickGap`). Új renderelő kódban NE a nyers `pose()`/`t.s`-t használd.
 - Kamionok: csuklós (`TruckModel.tsx`: `Tractor` / `Trailer` (`kind` 'box' | 'flat' | 'tipper' | 'tank'), origó a nyeregnél; lásd KAMION MODELL). A PÓTKOCSI VONTATVA (`Transport.tsx` `trailerYaw`, csak a rajz): a tengelyét a nyereg húzza (traktrix), így
-  kanyarban levágja az ívet, utána beáll; tolatáskor / ugrásnál a sáv szerinti póz, max. kilengés `MAX_SWING` 1,25 rad
+  kanyarban levágja az ívet, utána beáll; tolatáskor / ugrásnál a sáv szerinti póz, max. kilengés `MAX_SWING` 1,25 rad (lásd A KAMION AZ ÚTON MARAD)
   (a szimuláció ütközésvizsgálata a sáv szerinti pózt használja), sávpálya `buildLane` (jobb sáv 0,2, kanyarív), `pose` → nyereg, vontató- és
   pótkocsi-irány. KRESZ a `transport.ts`-ben: `heldUp` (követés, jobbkéz), `junctionWait`
   (kereszteződés-foglalás), `startBlocked` (kihajtás), `breakDeadlocks` (csak valódi körnél).
@@ -310,7 +310,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Forgalomirányítás (`traffic.ts`): `map.controls` (cellaindex → light | roundabout | yield |
   stop), olvasáskor validálva (`activeControl`). Lámpa/körforgalom kereszteződésre, tábla a
   kereszteződés előtti útcellára. Logika: `controlWait` a `junctionWait`-ben ('approach' =
-  a vonalig gurul, NEM foglal); körforgalom a `buildLane`-ben (R 0,3, óramutatóval
+  a vonalig gurul, NEM foglal); körforgalom a `buildLane`-ben (R 0,34, óramutatóval
   ellentétes). Lámpaciklus a `TransportSim.clock`-ból. Eszközök: `TRAFFIC_TOOLS`.
 - Kamera (`CameraRig.tsx`): a görgő az egér felé zoomol (`zoomToCursor`); WASD lágyan gyorsul (és tartva tovább gyorsul), elengedve
   kisiklik, a zoomtól függ; érzékenység `cameraSettings.ts` (Dev fül csúszka, localStorage),
@@ -365,7 +365,10 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - GYORSABB SÍNKERESÉS (2026-12-28): a `locate` (`rail.ts`) élenkénti befoglaló dobozzal (`Graph.boxes`) átugorja a távoli síneket; 64 vonat, 330 mezős térkép: 15 → 3,6 ms / lépés, a viselkedés bitre ugyanaz. A teljesítmény-teendők: `docs/tervek/megyek.md` 10. pont.
 - KAMIONOK ÉS VÁRAKOZÓ VONATOK GYORSÍTÁSA (2026-12-28, a viselkedés bitre ugyanaz): (1) `src/sim/poseGrid.ts` (`PoseGrid`): a lépés `poses` térképe 4×4 mezős négyzetekben is tudja, ki hol van; a közlekedési szabályok a `poses.near(x, z, r)`-t járják be, ne a `this.trucks`-ot (új szabálynál is; a sugárba a másik kamion hossza,
   `TRUCK_REACH` is kell). 192 kamion: 22 → 2,5 ms / lépés. (2) Pirosnál álló vonat ALSZIK (`Train.sleep`: mely sínekre vár), a `holdTrack` / `freeTrack` ébreszti, ha azok gazdát cseréltek; a `railHeld`-et csak ezeken át írd. 32 vonat: 1,8 → 0,13 ms. Az állomáson induló vonat (`departTrain`) továbbra is fél másodpercenként próbál.
-  Teszt: `tests/pose-grid.test.ts`, `tests/trains.test.ts` (alvó és örökké próbálkozó vonat együtt), `tests/roads.test.ts` (autópálya). ISMERT, RÉGI HIBA (nem javítva): túlterhelt autópálya végén (36 kamion) az előzésből kényszerűen visszasoroló kamion néha súrol egy másikat.
+  Teszt: `tests/pose-grid.test.ts`, `tests/trains.test.ts` (alvó és örökké próbálkozó vonat együtt), `tests/roads.test.ts` (autópálya).
+- A KAMION AZ ÚTON MARAD (2026-12-28, a felhasználó kérte: „az úton maradnak-e”): a vontatott pótkocsi szűk jobbkanyarban 0,14 (földúton 0,19) mezőt lelógott, a kis körforgalomban a szigetre hajtott. Most `src/render/trailerDrag.ts` (`trailerYaw`): a tengely legfeljebb `MAX_CUT` 0,05-re tér el a sávtól; `ROUNDABOUT_R` 0,34, kisebb sziget (0,13);
+  `DIRT_HALF` 0,39, a derékszögű kanyar belseje kicsit szélesebb (`TURN`). Teszt: `tests/on-road.test.ts` (a kirajzolt kamiont a kirajzolt aszfalthoz méri, 0,03 tűréssel) — út, sáv vagy kamionméret változása után ez szóljon.
+- AUTÓPÁLYA VÉGE, CIPZÁR (2026-12-28): aki előzésből nem fér vissza, `Truck.mergeIn` (mennyi van hátra a bal sávból) szerint lassít, és legkésőbb `MERGE_STOP`-nál megáll, amíg rés nem lesz; a jobb sávban a mögötte érkező beengedi (`mergeCap`; aki már mellette van, az továbbmegy, különben holtpont). 60 kamionnal is 0 ütközés. A `watch.ts` ütközésfigyelője nézi, ki van aluljáróban.
 - ELBONTOTT ÚT MENET KÖZBEN (2026-12, `settleTrucks`, cellsVersion-váltáskor): ha a kamion előtt megszakadt az út (`brokenStep`), onnan, ahol van,
   új útvonalat kap; ha nincs, az út végéig megy (`Truck.cut`), ott vár, és `LOST_TIME` (12 s) után az előző megállójából indul újra (előtte átment
   a füvön, házon is). Megszűnt megállójú járat kamionja eltűnik az útról. Teszt: scratchpad `t/hub.ts <kamion/járat> <mp> <0–3 szerkesztés> <forgatás>`

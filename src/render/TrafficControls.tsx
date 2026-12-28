@@ -47,8 +47,8 @@ const BUSH = new THREE.MeshStandardMaterial({ color: '#3f6b2c', roughness: 0.9, 
 const POLE_GEO = new THREE.CylinderGeometry(0.008, 0.009, POLE_H, 6);
 const HEAD_GEO = new THREE.BoxGeometry(0.05, 0.13, 0.04);
 const LAMP_GEO = new THREE.SphereGeometry(0.014, 8, 6);
-const ISLAND_GEO = new THREE.CylinderGeometry(0.16, 0.16, 0.03, 24);
-const CURB_GEO = new THREE.CylinderGeometry(0.185, 0.185, 0.022, 24);
+const ISLAND_GEO = new THREE.CylinderGeometry(0.11, 0.11, 0.03, 24);
+const CURB_GEO = new THREE.CylinderGeometry(0.13, 0.13, 0.022, 24);
 const BUSH_GEO = new THREE.IcosahedronGeometry(0.06, 0);
 
 function triangle(r: number): THREE.ShapeGeometry {

@@ -216,12 +216,14 @@ export const APART = 1.43;
 const APART_X = 1;
 /** They keep to the right: this far from the middle of their road. */
 export const KEEP: Record<Kind, number> = { horse: 0.46, truck: 0.62 };
+const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 /** The same way, on the road of the trucks / the path of the horses. */
 export function roadFor(kind: Kind, pts: readonly XZ[]): XZ[] {
   const s = kind === 'truck' ? 1 : -1;
   return pts.map(([x, z]) => {
-    const pond = z === LANE_A && x === TIPS.pond[0] && kind === 'horse';
-    return [pond ? -2.3 : x === CROSS_L ? x - s * APART_X : x, z === LANE_A ? z + s * APART : z === LANE_B ? z - s * APART : z];
+    const a = same(z, LANE_A), b = same(z, LANE_B);
+    const pond = a && same(x, TIPS.pond[0]) && kind === 'horse';
+    return [pond ? -2.3 : same(x, CROSS_L) ? x - s * APART_X : x, z + (Number(a) - Number(b)) * s * APART];
   });
 }
 

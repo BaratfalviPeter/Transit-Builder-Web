@@ -32,6 +32,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 - **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
+- **A város kívülről**: látványterv kész, jóváhagyásra vár: [`docs/tervek/varos-kivulrol`](docs/tervek/varos-kivulrol/README.md) (utcák, főtér, háztömbök, öt szint).
 
 ## A város közlekedése (a „Közlekedés” fül kész, 2026-12-28: [`docs/tervek/varos-kozlekedes`](docs/tervek/varos-kozlekedes/README.md))
 

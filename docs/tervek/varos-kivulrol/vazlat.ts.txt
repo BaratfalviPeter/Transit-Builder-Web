@@ -1,0 +1,308 @@
+/** Látványterv: a város kívülről, szintenként. A telek 11×11 mező, a közepe (0, 0). */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Kit, rnd, type Geoms, type Slot, type V3 } from './modelKit';
+import { gable, tree } from './modelParts';
+import { hallAt, folk } from '../town/halls';
+import { busPaint, busRest, carPaint, carRest, tramPaint, tramRest, van } from '../town/models';
+
+const CREAM = '#f6efdf', LIT = '#ffd57d', GLASS = '#5d8391', STONE = '#d6cbb6', GRASS = '#8aa552', DARK = '#3a3f47';
+const WALLS = ['#f0dcae', '#e8b48f', '#d9e0d4', '#f3e8cf', '#c98468', '#e9c987', '#c7d5d8', '#dba79a'];
+const ROOFS = ['#a8573f', '#8d4e3c', '#b87350', '#7a4a3c'], SLATE = ['#5d6b73', '#4f7a78'];
+const AWN = ['#c4452f', '#3b7d7a', '#d9902f', '#4f7fae', '#7c9a4a'];
+const CARS = ['#d9573f', '#f1ede2', '#4f86b0', '#e3b23c', '#5b9a8b', '#8d6a94'];
+
+export interface Look { feast?: boolean; tram?: boolean; jam?: boolean }
+
+class City extends Kit {
+  extra: Record<Slot, THREE.BufferGeometry[]> = { matte: [], metal: [], glow: [] };
+  /** A ready model, moved; `tint`: paints its white part. */
+  use(g: Geoms, p: V3, turn = 0, s = 1, tint?: string): void {
+    const m = new THREE.Matrix4().makeRotationY(turn).scale(new THREE.Vector3(s, s, s)).setPosition(...p), c = tint ? new THREE.Color(tint) : null;
+    for (const slot of Object.keys(g) as Slot[]) {
+      const o = g[slot]!.clone().applyMatrix4(m);
+      if (c) { const a = o.getAttribute('color'); for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * c.r, a.getY(i) * c.g, a.getZ(i) * c.b); }
+      this.extra[slot].push(o);
+    }
+  }
+  all(): Geoms {
+    const g = this.build(), out: Geoms = {};
+    for (const s of ['matte', 'metal', 'glow'] as Slot[]) {
+      const l = [...(g[s] ? [g[s]!] : []), ...this.extra[s]];
+      if (l.length) out[s] = mergeGeometries(l, false)!;
+    }
+    return out;
+  }
+}
+const ball = (k: Kit, c: string, p: V3, r: number, d = 1) => { const g = new THREE.IcosahedronGeometry(r, d).toNonIndexed(); g.computeVertexNormals(); k.add(g.translate(...p), c); };
+
+/** A window on the front (+Z at z). */
+function win(k: Kit, x: number, y: number, z: number, w: number, h: number, seed: number, lit = 0.28): void {
+  k.box(CREAM, [x, y, z + 0.003], [w + 0.03, h + 0.03, 0.01]);
+  k.as('glow', () => k.box(rnd(seed) < lit ? LIT : GLASS, [x, y, z + 0.008], [w, h, 0.008]));
+}
+type Top = 'gable' | 'mansard' | 'flat';
+const FH = 0.25;
+/** A house in a closed row: front +Z at z = 0, going back `d`; w wide. */
+function row(k: Kit, w: number, d: number, floors: number, top: Top, seed: number, shop: boolean, sides = 0): void {
+  const wall = WALLS[Math.floor(rnd(seed) * WALLS.length)], h = floors * FH + 0.06, z = -d / 2;
+  k.wall(wall, 0, 0, z, [w, h, d], 0.84);
+  k.box(CREAM, [0, h, z], [w + 0.01, 0.035, d + 0.05]);
+  k.box(CREAM, [0, FH + 0.055, 0.004], [w, 0.02, 0.02]);
+  const n = Math.max(2, Math.round(w / 0.2));
+  for (let f = 1; f < floors; f++) for (let i = 0; i < n; i++) {
+    const x = ((i + 0.5) / n - 0.5) * (w - 0.04);
+    win(k, x, 0.06 + FH * (f + 0.5), 0, 0.085, 0.13, seed * 7 + f * 13 + i);
+    k.at([0, 0, -d], Math.PI, () => win(k, x, 0.06 + FH * (f + 0.5), 0, 0.085, 0.12, seed * 9 + f * 5 + i));
+    if (floors > 3 && f % 2 === 0 && i === Math.floor(n / 2)) { k.box(CREAM, [x, 0.05 + FH * f, 0.05], [0.16, 0.014, 0.1]); k.box(DARK, [x, 0.09 + FH * f, 0.095], [0.16, 0.06, 0.008]); }
+  }
+  if (sides) for (const s of [-1, 1]) for (let f = 1; f < floors; f++) for (const u of [-0.17, 0.17]) k.at([(s * w) / 2, 0, z], (s * Math.PI) / 2, () => win(k, u, 0.06 + FH * (f + 0.5), 0, 0.08, 0.12, seed + f + u * 9 + s));
+  if (shop) {
+    const c = AWN[Math.floor(rnd(seed + 3) * AWN.length)];
+    k.as('glow', () => k.box(LIT, [-0.06, 0.13, 0.006], [w - 0.26, 0.15, 0.01]));
+    k.box(DARK, [w / 2 - 0.1, 0.12, 0.006], [0.09, 0.2, 0.012]);
+    const m = Math.max(4, Math.round((w - 0.1) / 0.09));
+    for (let i = 0; i < m; i++) k.box(i % 2 ? CREAM : c, [((i + 0.5) / m - 0.5) * (w - 0.08), 0.25, 0.07], [(w - 0.08) / m, 0.014, 0.16], [0.42, 0, 0]);
+  } else {
+    k.box('#7a4a34', [0, 0.12, 0.006], [0.1, 0.2, 0.012]);
+    for (const s of [-1, 1]) if (w > 0.5) win(k, s * (w / 2 - 0.13), 0.15, 0, 0.09, 0.12, seed + s);
+  }
+  const roof = ROOFS[Math.floor(rnd(seed + 5) * ROOFS.length)];
+  if (top === 'gable') {
+    const rise = d * 0.36, t = Math.atan2(rise, d / 2), run = Math.hypot(rise, d / 2) + 0.05;
+    k.plate(wall, [[-d / 2, 0], [d / 2, 0], [0, rise]], w - 0.004, [0, h, z], Math.PI / 2);
+    for (const s of [-1, 1]) k.box(roof, [0, h + rise - Math.sin(t) * (run / 2) + 0.015, z + s * Math.cos(t) * (run / 2)], [w, 0.03, run], [s * t, 0, 0]);
+    k.box('#7f3b2d', [0, h + rise + 0.012, z], [w, 0.03, 0.05]);
+    if (w > 0.5) for (const x of w > 0.75 ? [-0.2, 0.2] : [0]) { k.box(wall, [x, h + rise * 0.42, z + d * 0.33], [0.13, 0.14, 0.16]); win(k, x, h + rise * 0.42, z + d * 0.33 + 0.08, 0.07, 0.08, seed + x); k.box(roof, [x, h + rise * 0.42 + 0.085, z + d * 0.33 + 0.01], [0.17, 0.022, 0.2]); }
+  } else if (top === 'mansard') {
+    const c = SLATE[Math.floor(rnd(seed + 8) * 2)], g = new THREE.CylinderGeometry(0.74, 1, 0.24, 4, 1).rotateY(Math.PI / 4).scale(0.7071 * w, 1, 0.7071 * d);
+    k.add(g.toNonIndexed().translate(0, h + 0.13, z), c);
+    k.box(CREAM, [0, h + 0.255, z], [w * 0.76, 0.02, d * 0.76]);
+    for (let i = 0; i < n - 1; i++) { const x = ((i + 0.5) / (n - 1) - 0.5) * (w - 0.2); k.box(CREAM, [x, h + 0.11, -0.03], [0.1, 0.15, 0.09]); win(k, x, h + 0.11, 0.015, 0.06, 0.09, seed + i * 3, 0.4); }
+  } else {
+    k.box(CREAM, [0, h + 0.03, z], [w, 0.06, d]);
+    k.box('#7b828a', [0, h + 0.062, z], [w - 0.06, 0.006, d - 0.06]);
+    if (rnd(seed + 9) < 0.5) { k.box('#7f9a4c', [0, h + 0.075, z], [w * 0.6, 0.025, d * 0.5]); ball(k, '#6f8d45', [w * 0.12, h + 0.14, z], 0.07); }
+    else { k.cyl('#9c6b43', [w * 0.15, h + 0.12, z - 0.05], 0.08, 0.085, 0.15, 10); k.cyl('#5d6670', [w * 0.15, h + 0.27, z - 0.05], 0.005, 0.095, 0.06, 10); }
+  }
+  if (top !== 'flat') { const cx = (rnd(seed + 2) - 0.5) * w * 0.6; k.box('#9c5a40', [cx, h + (top === 'gable' ? d * 0.36 : 0.3), z - 0.08], [0.07, 0.2, 0.07]); k.box(CREAM, [cx, h + (top === 'gable' ? d * 0.36 : 0.3) + 0.1, z - 0.08], [0.09, 0.02, 0.09]); }
+}
+
+interface Rect { x0: number; z0: number; x1: number; z1: number }
+const mid = (r: Rect): [number, number] => [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2];
+const pave = (k: Kit, r: Rect, c: string, y = 0.05) => k.box(c, [...[(r.x0 + r.x1) / 2, y / 2, (r.z0 + r.z1) / 2]] as V3, [r.x1 - r.x0, y, r.z1 - r.z0]);
+
+/** A closed block: houses all round it, a green courtyard. */
+function closed(k: City, r: Rect, seed: number, o: { lo: number; hi: number; tops: Top[]; shops: number; corner?: boolean }): void {
+  pave(k, r, '#d9cfbb');
+  const g = 0.17, a = { x0: r.x0 + g, z0: r.z0 + g, x1: r.x1 - g, z1: r.z1 - g }, W = a.x1 - a.x0, D = a.z1 - a.z0, d = Math.min(0.72, Math.min(W, D) * 0.34);
+  pave(k, { x0: a.x0 + d, z0: a.z0 + d, x1: a.x1 - d, z1: a.z1 - d }, GRASS, 0.06);
+  const [cx, cz] = mid(a);
+  for (let i = 0; i < 3; i++) if (Math.min(W, D) > 2 * d + 0.5) tree(k, cx + (rnd(seed + i) - 0.5) * (W - 2 * d - 0.4), 0.05, cz + (rnd(seed + i + 5) - 0.5) * (D - 2 * d - 0.4), 0.5, false, seed + i);
+  let n = seed * 100;
+  const side = (px: number, pz: number, turn: number, len: number) => {
+    const m = Math.max(1, Math.round(len / 0.62));
+    const ws = Array.from({ length: m }, (_, i) => 0.8 + rnd(n + i * 3) * 0.5), sum = ws.reduce((x, y) => x + y, 0);
+    let u = -len / 2;
+    k.at([px, 0.05, pz], turn, () => ws.forEach((w0, i) => {
+      const w = (w0 / sum) * len, f = o.lo + Math.floor(rnd(n + i) * (o.hi - o.lo + 1)), top = o.tops[Math.floor(rnd(n + i + 50) * o.tops.length)];
+      k.at([u + w / 2, 0, 0], 0, () => row(k, w, d, f, top, n + i, rnd(n + i + 70) < o.shops, i === 0 || i === m - 1 ? 1 : 0));
+      u += w;
+    }));
+    n += 20;
+  };
+  side(cx, a.z1, 0, W); side(cx, a.z0, Math.PI, W);
+  side(a.x1, cz, Math.PI / 2, D - 2 * d); side(a.x0, cz, -Math.PI / 2, D - 2 * d);
+  if (o.corner) for (const [x, z] of [[a.x1 - 0.2, a.z1 - 0.2], [a.x0 + 0.2, a.z1 - 0.2]]) {
+    const h = o.hi * FH + 0.2;
+    k.cyl(CREAM, [x, 0.05, z], 0.3, 0.31, h + 0.16, 14);
+    for (let f = 0; f < o.hi; f++) for (let i = 0; i < 8; i++) k.at([x, 0, z], (i * Math.PI) / 4, () => win(k, 0, 0.12 + FH * (f + 0.5), 0.3, 0.08, 0.13, seed + f * 8 + i, 0.4));
+    k.add(new THREE.SphereGeometry(0.33, 14, 6, 0, 7, 0, Math.PI / 2).scale(1, 1.15, 1).translate(x, h + 0.21, z), '#4f8a84');
+    k.cyl('#e6b64a', [x, h + 0.55, z], 0.005, 0.035, 0.2, 8);
+  }
+}
+/** Houses with gardens along both long sides. */
+function gardens(k: City, r: Rect, seed: number, nx: number, nz: number, big: number, fill = 1): void {
+  pave(k, r, '#93ad58', 0.035);
+  const W = (r.x1 - r.x0) / nx, D = (r.z1 - r.z0) / nz, [, cz] = mid(r);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const s = seed + i * 11 + j * 17, x = r.x0 + (i + 0.5) * W, z = r.z0 + (j + 0.5) * D;
+    if (rnd(s + 4) > fill) { tree(k, x, 0.03, z, 0.6, rnd(s) < 0.3, s); tree(k, x + 0.3, 0.03, z - 0.25, 0.45, false, s + 1); continue; }
+    k.at([x, 0.035, z], z < cz ? Math.PI : 0, () => {
+      const two = rnd(s) < big, w = Math.min(0.62, W * 0.62), d = 0.46, h = two ? 0.46 : 0.27, wall = WALLS[Math.floor(rnd(s + 1) * WALLS.length)], c = ROOFS[Math.floor(rnd(s + 2) * 4)];
+      gable(k, 0, 0, 0, [w, h, d], 0.24, { wall, foot: '#a59a86', roof: c, rib: c, trim: CREAM }, 0.05);
+      for (let f = 0; f < (two ? 2 : 1); f++) for (const u of [-0.18, 0.18]) for (const q of [0, 1]) k.at([0, 0, 0], q * Math.PI, () => win(k, u, 0.15 + f * 0.22, d / 2, 0.09, 0.1, s + f + u * 5 + q));
+      for (const q of [-1, 1]) k.at([0, 0, 0], (q * Math.PI) / 2, () => win(k, 0, h - 0.1, w / 2, 0.09, 0.1, s + q));
+      k.box('#7a4a34', [0, 0.11, d / 2 + 0.006], [0.09, 0.19, 0.012]);
+      k.box('#9c5a40', [w * 0.25, h + 0.26, -0.08], [0.07, 0.2, 0.07]);
+      k.box('#e2d6bd', [0, 0.004, D / 2 - (D / 2 - d / 2) / 2], [0.12, 0.012, D / 2 - d / 2]);
+      for (const e of [-1, 1]) k.box(rnd(s + 6) < 0.5 ? '#5f7d3a' : CREAM, [e * (W / 4 + 0.02), 0.045, D / 2 - 0.05], [W / 2 - 0.16, 0.07, 0.035]);
+      tree(k, (rnd(s + 7) < 0.5 ? -1 : 1) * W * 0.38, 0, -D * 0.27, 0.45 + rnd(s + 8) * 0.15, false, s);
+    });
+  }
+}
+function park(k: City, r: Rect, pond: boolean, band: boolean, seed: number): void {
+  pave(k, r, '#8fae56', 0.04);
+  const [x, z] = mid(r), W = r.x1 - r.x0, D = r.z1 - r.z0;
+  for (const s of [-1, 1]) k.box('#e6d9bd', [x, 0.044, z], [Math.hypot(W, D) * 0.76, 0.008, 0.14], [0, s * Math.atan2(D, W), 0]);
+  k.cyl('#e6d9bd', [x, 0.04, z], 0.62, 0.62, 0.012, 24);
+  if (pond) { k.cyl('#cfc4ae', [x, 0.045, z], 0.52, 0.54, 0.03, 20); k.cyl('#6fc3cb', [x, 0.05, z], 0.47, 0.47, 0.03, 20); k.cyl('#eefafa', [x, 0.08, z], 0.01, 0.06, 0.22, 7); }
+  if (band) k.at([x, 0.05, z], 0, () => { k.cyl(STONE, [0, 0, 0], 0.4, 0.42, 0.08, 8); for (let i = 0; i < 8; i++) k.cyl(CREAM, [Math.cos(i * 0.785) * 0.34, 0.08, Math.sin(i * 0.785) * 0.34], 0.018, 0.018, 0.34, 6); k.cyl('#4f8a84', [0, 0.42, 0], 0.03, 0.47, 0.22, 8); k.cyl('#e6b64a', [0, 0.64, 0], 0.005, 0.03, 0.1, 6); });
+  for (let i = 0; i < 22; i++) {
+    const a = i * 2.4, R = 0.8 + rnd(seed + i) * 1.2, X = x + Math.cos(a) * R * (W / 3.4), Z = z + Math.sin(a) * R * (D / 3.4);
+    if (X < r.x0 + 0.15 || X > r.x1 - 0.15 || Z < r.z0 + 0.15 || Z > r.z1 - 0.15) continue;
+    tree(k, X, 0.04, Z, 0.55 + rnd(i + seed) * 0.3, i % 6 === 0, i);
+  }
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) ball(k, ['#e2543d', '#f2c14b', '#e88fb0'][i % 3], [x + Math.cos(i * 1.047) * 0.72 + (rnd(i * 5 + j) - 0.5) * 0.14, 0.07, z + Math.sin(i * 1.047) * 0.72 + (rnd(i * 7 + j) - 0.5) * 0.14], 0.028, 0);
+}
+function church(k: City, x: number, z: number, turn: number, s: number, roof = '#8d4e3c'): void {
+  k.at([x, 0.05, z], turn, () => {
+    gable(k, 0, 0, -0.35, [0.62, 0.5, 0.9], 0.3, { wall: '#f6efdf', foot: '#c7bba4', roof, rib: roof, trim: CREAM }, 0.03);
+    k.wall('#f6efdf', 0, 0, 0.28, [0.36, 1.05, 0.36], 0.88);
+    k.box('#d9c9a4', [0, 1.06, 0.28], [0.42, 0.04, 0.42]);
+    k.cyl(roof, [0, 1.08, 0.28], 0.005, 0.27, 0.75, 4, Math.PI / 4);
+    k.bar('#e6b64a', [0, 1.8, 0.28], [0, 2.0, 0.28], 0.018); k.box('#e6b64a', [0, 1.94, 0.28], [0.1, 0.018, 0.018]);
+    k.box('#7a4a34', [0, 0.14, 0.465], [0.13, 0.26, 0.015]);
+    for (let q = 0; q < 4; q++) k.at([0, 0.85, 0.28], (q * Math.PI) / 2, () => win(k, 0, 0, 0.18, 0.1, 0.18, q, 0));
+    for (const e of [-1, 1]) for (let i = 0; i < 3; i++) k.at([e * 0.31, 0, -0.62 + i * 0.27], (e * Math.PI) / 2, () => win(k, 0, 0.3, 0, 0.08, 0.24, i + e, 0.5));
+  }, s);
+}
+function tower(k: City, x: number, z: number, w: number, h: number, c: string, acc: string, seed: number, crown: number): void {
+  k.at([x, 0.05, z], 0, () => {
+    k.wall('#4d5761', 0, 0, 0, [w + 0.12, 0.3, w + 0.12], 0.9);
+    for (let q = 0; q < 4; q++) k.at([0, 0, 0], (q * Math.PI) / 2, () => {
+      k.as('glow', () => k.box(LIT, [0, 0.15, w / 2 + 0.062], [w - 0.02, 0.2, 0.008]));
+      const n = Math.round(w / 0.17), F = Math.floor((h - 0.34) / 0.2);
+      for (let f = 0; f < F; f++) for (let i = 0; i < n; i++) k.as('glow', () => k.box(rnd(seed + f * 9 + i * 5 + q) < 0.27 ? LIT : f % 5 === 4 ? '#7fa7b3' : GLASS, [((i + 0.5) / n - 0.5) * (w - 0.05), 0.45 + f * 0.2, w / 2 + 0.004], [(w - 0.05) / n - 0.035, 0.14, 0.008]));
+      k.box(acc, [w / 2, h / 2 + 0.15, w / 2], [0.05, h - 0.3, 0.05]);
+    });
+    k.box(acc, [0, 0.32, 0], [w + 0.16, 0.035, w + 0.16]);
+    k.wall(c, 0, 0.3, 0, [w, h - 0.3, w], 0.88);
+    k.box(CREAM, [0, h + 0.015, 0], [w + 0.05, 0.05, w + 0.05]);
+    if (crown === 1) { k.wall(c, 0, h, 0, [w * 0.66, 0.4, w * 0.66]); k.cyl(acc, [0, h + 0.4, 0], 0.01, w * 0.5, 0.4, 4, Math.PI / 4); k.bar('#e6b64a', [0, h + 0.75, 0], [0, h + 1.15, 0], 0.02); }
+    else if (crown === 2) { k.cyl('#5a626b', [0, h + 0.04, 0], w * 0.36, w * 0.36, 0.05, 18); k.ring('#f2c14b', [0, h + 0.09, 0], w * 0.3, 0.012, 20); }
+    else { k.box('#7f9a4c', [0, h + 0.05, 0], [w * 0.8, 0.04, w * 0.8]); for (const e of [-1, 1]) tree(k, e * w * 0.2, h + 0.06, 0, 0.28, false, seed + e); }
+  });
+}
+function school(k: City, x: number, z: number): void {
+  k.at([x, 0.05, z], 0, () => {
+    k.wall('#c98468', 0, 0, 0, [1.7, 0.62, 0.62], 0.86);
+    gable(k, 0, 0, 0.12, [0.5, 0.72, 0.6], 0.25, { wall: '#d89a7c', foot: '#a59a86', roof: '#5d6b73', rib: '#4e5b62', trim: CREAM }, 0.04);
+    k.add(new THREE.CylinderGeometry(0.72, 1, 0.22, 4).rotateY(Math.PI / 4).scale(1.23, 1, 0.47).toNonIndexed().translate(0, 0.73, 0), '#5d6b73');
+    for (let q = 0; q < 2; q++) k.at([0, 0, 0], q * Math.PI, () => { for (let i = 0; i < 8; i++) for (let f = 0; f < 2; f++) if (q || Math.abs(i - 3.5) > 1.6) win(k, (i - 3.5) * 0.205, 0.17 + f * 0.27, 0.31, 0.1, 0.15, i + f * 8 + q, 0.4); });
+    k.cyl(CREAM, [0, 0.9, 0.1], 0.1, 0.1, 0.2, 8); k.cyl('#4f8a84', [0, 1.1, 0.1], 0.01, 0.14, 0.18, 8);
+    k.box('#7a4a34', [0, 0.15, 0.425], [0.14, 0.28, 0.015]);
+  });
+}
+function lampAt(k: Kit, x: number, z: number, s = 1): void {
+  k.bar('#4a4a55', [x, 0.03, z], [x, 0.03 + 0.42 * s, z], 0.018);
+  k.as('glow', () => ball(k, '#ffe9ad', [x, 0.05 + 0.43 * s, z], 0.04, 0));
+}
+
+const E = 5.42, R = 1.86;
+/** The town of a level. */
+export function outside(level: number, o: Look = {}): Geoms {
+  const k = new City(), dirt = level === 1, h = level >= 4 ? 0.3 : 0.27;
+  const road = dirt ? '#c2a478' : level === 2 ? '#8d877e' : '#6b6a6c', walk = dirt ? '#8fa957' : '#d9cfbb';
+  // The ground, and the streets on it.
+  k.box(level === 1 ? '#93ad58' : level === 2 ? '#9cb064' : walk, [0, 0.008, 0], [11, 0.03, 11]);
+  const lines = level >= 3 ? [-R, R] : [-R, R], ext = E;
+  const strip = (a: number, b: number, at: number, along: boolean, w = h, c = road, y = 0.03) => {
+    k.box(c, along ? [(a + b) / 2, y, at] : [at, y + 0.001, (a + b) / 2], along ? [b - a, 0.012, w * 2] : [w * 2, 0.012, b - a]);
+    if (dirt) for (const s of [-1, 1]) k.box('#b08f63', along ? [(a + b) / 2, y + 0.007, at + s * 0.1] : [at + s * 0.1, y + 0.008, (a + b) / 2], along ? [b - a, 0.006, 0.05] : [0.05, 0.006, b - a]);
+    else if (c === road && w > 0.2) for (let i = a + 0.3; i < b - 0.2; i += 0.42) if (Math.abs(Math.abs(i) - R) > 0.45) k.box('#ece4cf', along ? [i, y + 0.007, at] : [at, y + 0.008, i], along ? [0.18, 0.004, 0.02] : [0.02, 0.004, 0.18]);
+  };
+  for (const v of lines) { strip(-ext, ext, v, true); strip(-ext, ext, v, false); }
+  if (!dirt) for (const X of lines) for (const Z of lines) for (let q = 0; q < 4; q++) k.at([X, 0.038, Z], (q * Math.PI) / 2, () => { for (let i = 0; i < 5; i++) k.box('#efe8d6', [-0.2 + i * 0.1, 0, h + 0.13], [0.05, 0.004, 0.16]); });
+  // Blocks between them.
+  const i0 = R + h + 0.02, N: Rect = { x0: -R + h, x1: R - h, z0: -E, z1: -i0 }, S: Rect = { ...N, z0: i0, z1: E }, W: Rect = { x0: -E, x1: -i0, z0: -R + h, z1: R - h }, O: Rect = { ...W, x0: i0, x1: E };
+  const NW: Rect = { x0: -E, x1: -i0, z0: -E, z1: -i0 }, NE: Rect = { ...NW, x0: i0, x1: E }, SW: Rect = { ...NW, z0: i0, z1: E }, SE: Rect = { ...NE, z0: i0, z1: E };
+  k.use(hallAt(level), [0, 0.03, 0], 0, level === 1 ? 0.8 : 0.98);
+  const half = (r: Rect, along: boolean, a: number, b: number): Rect => along ? { ...r, x0: r.x0 + (r.x1 - r.x0) * a, x1: r.x0 + (r.x1 - r.x0) * b } : { ...r, z0: r.z0 + (r.z1 - r.z0) * a, z1: r.z0 + (r.z1 - r.z0) * b };
+  /** Cut a block with a lane. */
+  const lane = (r: Rect, along: boolean, at = 0.5): [Rect, Rect] => {
+    const L = along ? r.x1 - r.x0 : r.z1 - r.z0, g = 0.17 / L, m = (along ? r.x0 : r.z0) + L * at;
+    strip(along ? r.z0 : r.x0, along ? r.z1 : r.x1, m, !along, 0.15, dirt ? '#c9ae84' : level > 2 ? '#a79f92' : '#b3a896', 0.031);
+    return [half(r, along, 0, at - g), half(r, along, at + g, 1)];
+  };
+  const T3: Top[] = ['gable', 'gable', 'mansard'];
+  if (level === 1) {
+    gardens(k, N, 3, 3, 2, 0.1, 0.8); gardens(k, W, 40, 3, 2, 0, 0.85); gardens(k, NE, 70, 3, 3, 0, 0.3); gardens(k, SW, 15, 3, 3, 0, 0.5);
+    pave(k, O, '#93ad58', 0.035); church(k, (O.x0 + O.x1) / 2 - 0.3, 0, -Math.PI / 2, 1);
+    for (let i = 0; i < 7; i++) tree(k, O.x0 + 1.9 + rnd(i) * 1.1, 0.03, -1.2 + i * 0.4, 0.55, i % 3 === 0, i);
+    // Orchard, a meadow, a pond.
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) { const x = SE.x0 + 0.45 + i * 0.56, z = SE.z0 + 0.4 + j * 0.56; tree(k, x, 0.03, z, 0.42, false, i + j * 5); for (let q = 0; q < 3; q++) ball(k, '#d8452f', [x + Math.cos(q * 2 + i) * 0.1, 0.27 + q * 0.03, z + Math.sin(q * 2 + i) * 0.1], 0.018, 0); }
+    pave(k, S, '#9db862', 0.03); k.add(new THREE.CylinderGeometry(0.8, 0.8, 0.02, 14).scale(1.35, 1, 0.85).translate(0, 0.045, 3.9), '#6fc3cb'); k.add(new THREE.CylinderGeometry(0.86, 0.86, 0.02, 14).scale(1.35, 1, 0.87).translate(0, 0.035, 3.9), '#d9cba6');
+    for (let i = 0; i < 9; i++) tree(k, Math.cos(i * 0.7) * 1.45, 0.03, 3.9 + Math.sin(i * 0.7) * 1.05, 0.5 + rnd(i) * 0.2, false, i);
+    for (let i = 0; i < 9; i++) tree(k, NW.x0 + 0.4 + rnd(i + 3) * 2.4, 0.03, NW.z0 + 0.4 + rnd(i + 13) * 2.4, 0.7, i % 2 === 0, i);
+  } else if (level === 2) {
+    closed(k, half(N, false, 0.45, 1), 2, { lo: 2, hi: 2, tops: ['gable'], shops: 0.8 }); gardens(k, half(N, false, 0, 0.44), 5, 4, 1, 0.5);
+    closed(k, half(W, true, 0.45, 1), 7, { lo: 2, hi: 2, tops: ['gable'], shops: 0.6 }); gardens(k, half(W, true, 0, 0.44), 6, 2, 2, 0.4);
+    for (const [r, s] of [[NW, 10], [NE, 30], [SW, 50]] as Array<[Rect, number]>) { const [a, b] = lane(r, s === 30); gardens(k, a, s, s === 30 ? 2 : 4, s === 30 ? 3 : 1, 0.4); gardens(k, b, s + 4, s === 30 ? 2 : 4, s === 30 ? 3 : 1, 0.6); }
+    park(k, S, true, false, 1); pave(k, O, '#93ad58', 0.035); church(k, O.x0 + 1.15, 0, -Math.PI / 2, 1.25); gardens(k, half(O, true, 0.62, 1), 81, 1, 3, 0.5);
+    gardens(k, SE, 90, 4, 3, 0.3, 0.9);
+  } else if (level === 3) {
+    closed(k, N, 2, { lo: 3, hi: 4, tops: T3, shops: 0.9 }); closed(k, W, 5, { lo: 3, hi: 4, tops: T3, shops: 0.7 });
+    { const [a, b] = lane(NW, true); closed(k, a, 9, { lo: 3, hi: 3, tops: T3, shops: 0.3 }); closed(k, b, 12, { lo: 3, hi: 4, tops: T3, shops: 0.5 }); }
+    { const [a, b] = lane(NE, false); closed(k, a, 15, { lo: 2, hi: 3, tops: ['gable'], shops: 0.4 }); closed(k, b, 18, { lo: 3, hi: 3, tops: T3, shops: 0.7 }); }
+    pave(k, O, '#d9cfbb'); church(k, O.x0 + 1.1, 0, -Math.PI / 2, 1.3); closed(k, half(O, true, 0.64, 1), 20, { lo: 2, hi: 3, tops: ['gable'], shops: 0.3 });
+    for (const z of [-1.2, 1.2]) for (let i = 0; i < 3; i++) tree(k, O.x0 + 0.4 + i * 0.6, 0.05, z, 0.6, false, i + z);
+    park(k, S, true, false, 4); pave(k, SW, '#93ad58', 0.035); { const [a, b] = lane(SW, false); gardens(k, a, 24, 4, 1, 0.9); gardens(k, b, 27, 4, 1, 0.8); }
+    { const [a, b] = lane(SE, false); pave(k, a, '#cdbf9f'); school(k, mid(a)[0], mid(a)[1] - 0.25); for (let i = 0; i < 5; i++) tree(k, a.x0 + 0.3 + i * 0.6, 0.05, a.z1 - 0.2, 0.42, false, i); gardens(k, b, 33, 4, 1, 0.9); }
+  } else {
+    const top5 = level === 5, tops: Top[] = ['mansard', 'gable', 'mansard', 'flat'], hi = top5 ? 6 : 5;
+    closed(k, N, 2, { lo: 4, hi, tops: ['mansard'], shops: 1, corner: true }); closed(k, W, 5, { lo: 4, hi, tops, shops: 0.9, corner: true });
+    if (top5) {
+      pave(k, NW, '#d6ccb8');
+      tower(k, NW.x0 + 0.85, NW.z0 + 0.85, 0.95, 4.3, '#dcd8cc', '#3b7d7a', 3, 1); tower(k, NW.x1 - 0.75, NW.z0 + 0.8, 0.85, 3.2, '#c08a63', '#e3a72c', 9, 0); tower(k, NW.x0 + 0.8, NW.z1 - 0.75, 0.85, 3.6, '#8fa9b3', '#c4452f', 17, 2); tower(k, NW.x1 - 0.85, NW.z1 - 0.8, 0.75, 2.3, '#dcd8cc', '#4f7fae', 27, 0);
+      { const [a, b] = lane(NE, true, 0.42); pave(k, a, '#d6ccb8'); tower(k, mid(a)[0], a.z0 + 0.7, 0.85, 3.0, '#b9c4bd', '#3b7d7a', 41, 2); tower(k, mid(a)[0], a.z1 - 0.8, 0.8, 2.4, '#dba79a', '#8d4a34', 47, 1); closed(k, b, 44, { lo: 4, hi: 5, tops, shops: 0.6 }); }
+    } else {
+      { const [a, b] = lane(NW, true); closed(k, a, 9, { lo: 4, hi: 5, tops, shops: 0.4 }); closed(k, b, 12, { lo: 4, hi: 5, tops, shops: 0.6 }); }
+      { const [a, b] = lane(NE, true, 0.4); pave(k, a, '#d6ccb8'); tower(k, mid(a)[0], a.z0 + 0.7, 0.8, 2.3, '#dcd8cc', '#3b7d7a', 3, 0); tower(k, mid(a)[0], a.z1 - 0.8, 0.75, 1.9, '#c08a63', '#c4452f', 13, 2); closed(k, b, 15, { lo: 3, hi: 4, tops: T3, shops: 0.7 }); }
+    }
+    pave(k, O, '#d9cfbb'); church(k, O.x0 + 1.15, 0, -Math.PI / 2, 1.42, top5 ? '#4f8a84' : '#a04a36'); closed(k, half(O, true, 0.68, 1), 20, { lo: 3, hi: 4, tops, shops: 0.5 });
+    for (const z of [-1.3, 1.3]) for (let i = 0; i < 4; i++) tree(k, O.x0 + 0.3 + i * 0.5, 0.05, z, 0.6, false, i + z);
+    park(k, S, !top5 ? true : false, top5, 4);
+    { const [a, b] = lane(SW, false); closed(k, a, 24, { lo: 3, hi: top5 ? 5 : 4, tops, shops: 0.6 }); closed(k, b, 27, { lo: 3, hi: 4, tops: T3, shops: 0.4 }); }
+    { const [a, b] = lane(SE, false); if (top5) closed(k, a, 34, { lo: 4, hi: 5, tops, shops: 0.7 }); else { pave(k, a, '#cdbf9f'); school(k, mid(a)[0], mid(a)[1] - 0.25); } closed(k, b, 37, { lo: 3, hi: 4, tops: T3, shops: 0.4 }); }
+  }
+  // Green along the edge, so the town doesn't end like a cut slab.
+  if (level < 4) for (let i = 0; i < 46; i++) {
+    const u = (i / 46) * 4, q = Math.floor(u), t = (u - q - 0.5) * 11;
+    if (Math.abs(Math.abs(t) - R) < 0.55 || rnd(i + 90) < 0.35) continue;
+    const [x, z] = [[t, 5.5], [5.5, t], [t, -5.5], [-5.5, t]][q];
+    if (rnd(i + 60) < 0.4 && q < 2) tree(k, x, 0, z, 0.5 + rnd(i) * 0.25, i % 5 === 0, i); else for (let j = 0; j < 3; j++) ball(k, ['#7f9a4c', '#8fa657', '#6f8d45'][j], [x + (rnd(i + j) - 0.5) * 0.3, 0.05, z + (rnd(i + j + 7) - 0.5) * 0.2], 0.09, 0);
+  }
+  // Street trees, lamps, cars, people.
+  const n = [0, 2, 3, 4, 5, 6][level];
+  for (const v of lines) for (let i = 0; i < 12; i++) {
+    const u = -4.9 + i * 0.89; if (Math.abs(Math.abs(u) - R) < 0.6) continue;
+    if (level > 1) { if (i % 2) lampAt(k, u, v + h + 0.06); else if (level > 2) tree(k, u, 0.04, v - h - 0.08, 0.34, false, i); if (i % 2) lampAt(k, v + h + 0.06, u); }
+    const m = o.jam ? 3 : 1;
+    for (let q = 0; q < m; q++) if (o.jam || rnd(i * 3 + v + level) < 0.1 + n * 0.09) {
+      const c = CARS[(i * 5 + q * 2 + level) % 6], s = rnd(i + v) < 0.5 ? 1 : -1, p = u + q * 0.28;
+      if (i % 3 === 0 && level > 2) k.use(van(), [p, 0.036, v + s * 0.13], s > 0 ? 0 : Math.PI, 0.72);
+      else { k.use(carPaint(), [p, 0.036, v + s * 0.13], s > 0 ? 0 : Math.PI, 0.78, c); k.use(carRest(), [p, 0.036, v + s * 0.13], s > 0 ? 0 : Math.PI, 0.78); }
+      k.use(carPaint(), [v - s * 0.13, 0.036, p + 0.2], s > 0 ? -Math.PI / 2 : Math.PI / 2, 0.78, CARS[(i + q + 2) % 6]); k.use(carRest(), [v - s * 0.13, 0.036, p + 0.2], s > 0 ? -Math.PI / 2 : Math.PI / 2, 0.78);
+    }
+    for (let q = 0; q < Math.max(1, n - 1); q++) { const w = rnd(i * 7 + q * 3 + v) - 0.5; k.use(folk((i + q) % 6), [u + w * 0.8, 0.045, v + (q % 2 ? 1 : -1) * (h + 0.12)], rnd(i + q) * 6, 0.32); k.use(folk((i + q + 3) % 6), [v + (q % 2 ? 1 : -1) * (h + 0.12), 0.045, u - w * 0.8], rnd(i + q) * 6, 0.32); }
+  }
+  for (let i = 0; i < 6 * n; i++) k.use(folk(i % 6), [(rnd(i) - 0.5) * 2.6, 0.06, 0.35 + rnd(i + 40) * 1.05], rnd(i) * 6, 0.32);
+  if (level >= 2) for (const [x, z, a] of [[0.6, R + 0.13, 0], [-3.4, -R - 0.13, Math.PI]] as V3[]) { k.use(busPaint(), [x, 0.036, z], a, 0.85, '#f0a52e'); k.use(busRest(), [x, 0.036, z], a, 0.85); }
+  if (o.tram) {
+    for (const s of [-1, 1]) for (const t of [-0.045, 0.045]) k.box('#c9ccd0', [0, 0.043, R + s * 0.13 + t], [10.8, 0.006, 0.012]);
+    for (let i = 0; i < 3; i++) { k.use(tramPaint(0.42), [2.9 + i * 0.4, 0.04, R + 0.13], 0, 0.9, '#e2543d'); k.use(tramRest(0.42, i === 2 ? 1 : i === 0 ? -1 : 0), [2.9 + i * 0.4, 0.04, R + 0.13], 0, 0.9); }
+    k.bar(DARK, [-5.3, 0.43, R], [5.3, 0.43, R], 0.008);
+  }
+  if (o.feast) {
+    const P: V3[] = [[-1.45, 0.95, -0.1], [1.45, 0.95, -0.1], [1.45, 0.95, 1.45], [-1.45, 0.95, 1.45]];
+    const cs = ['#e2543d', '#f2c14b', '#3b9a94', '#e88fb0'];
+    const line = (a: V3, b: V3) => { for (let i = 0; i <= 14; i++) { const t = i / 14, y = a[1] + (b[1] - a[1]) * t - 0.22 * 4 * t * (1 - t); k.plate(cs[i % 4], [[-0.05, 0], [0.05, 0], [0, -0.1]], 0.008, [a[0] + (b[0] - a[0]) * t, y, a[2] + (b[2] - a[2]) * t], Math.atan2(-(b[2] - a[2]), b[0] - a[0])); } };
+    for (const p of P) k.bar('#8a5a38', [p[0], 0, p[2]], p, 0.03);
+    line(P[0], P[2]); line(P[1], P[3]); line(P[3], P[2]);
+    for (const s of [-1, 1]) for (let i = -2; i < 3; i++) line([i * 2 - 0.3, 1.0, s * R - 0.3], [i * 2 + 0.3, 1.0, s * R + 0.3]);
+    for (let i = 0; i < 70; i++) k.use(folk(i % 6), [(rnd(i + 200) - 0.5) * 2.7, 0.06, 0.2 + rnd(i + 340) * 1.25], rnd(i) * 6, 0.32);
+    ['#e2543d', '#f2c14b', '#4f86b0', '#7fb069', '#e88fb0'].forEach((c, i) => { const x = -1.2 + i * 0.62, y = 2.6 + rnd(i) * 1.3; ball(k, c, [x, y, 0.9 + rnd(i + 3)], 0.13, 2); k.bar('#ffffff', [x, y - 0.4, 0.9 + rnd(i + 3)], [x, y - 0.12, 0.9 + rnd(i + 3)], 0.006); });
+  }
+  return k.all();
+}

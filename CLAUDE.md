@@ -843,6 +843,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- A VÁROS KÍVÜLRŐL (2026-12-28, a felhasználó kérte: „kívülről elég béna”): látványterv kész, JÓVÁHAGYÁSRA VÁR: `docs/tervek/varos-kivulrol/` (a képek kódja: `vazlat.ts.txt`, kiindulásnak). Addig NE építsd meg.
 - A VÁROS SZINTJEI + ÜNNEP: KÉSZ (a felhasználó kipróbálja). Terv: `docs/tervek/varos-szintek/README.md`. A 6–10. szint és a bányamenedzser a megyékkel jön.
 - „KÖZLEKEDÉS” FÜL: KÉSZ (a felhasználó kipróbálja). Buszsáv nincs eldöntve.
 - MOST EZ JÖN (az MVP vége): mentés fájlba, automatikus grafika, városkártya: KÉSZ → pénz hangolása (ELŐBB BESZÉLNI a felhasználóval, ő kérte) → külső tesztelők.

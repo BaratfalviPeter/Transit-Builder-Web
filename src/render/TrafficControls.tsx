@@ -27,6 +27,7 @@ import {
   type LightState,
   type TerrainMap,
 } from '../sim';
+import { roadRise } from './crossings';
 import { groundAtGrid } from './railGeometry';
 
 /** Road coat top above the ground (cells). */
@@ -86,7 +87,7 @@ function polePlace(map: TerrainMap, cellSize: number, jx: number, jz: number, ax
   const back = BACK + (len - 1) / 2;
   const gx = jx - hx * back + -hz * SIDE;
   const gz = jz - hz * back + hx * SIDE;
-  const y = (groundAtGrid(map, gx, gz) + ROAD_TOP) * cellSize;
+  const y = (groundAtGrid(map, gx, gz) + roadRise(map, gx, gz) + ROAD_TOP) * cellSize;
   // The face (+Z of the group) looks back at the oncoming traffic.
   const rotY = Math.atan2(-hx, -hz);
   return { pos: [(gx - half) * cellSize, y, (gz - half) * cellSize] as [number, number, number], rotY };
@@ -140,7 +141,7 @@ export function TrafficControls({ map, cellSize }: { map: TerrainMap; cellSize: 
           out.push({ key: `l${x},${z},${d}`, ...p, node: 'signal', axis: lightAxis(DIR8[d][0], DIR8[d][1]) });
         }
       } else if (kind === 'roundabout') {
-        const y = (groundAtGrid(map, x, z) + ROAD_TOP) * cellSize;
+        const y = (groundAtGrid(map, x, z) + roadRise(map, x, z) + ROAD_TOP) * cellSize;
         out.push({ key: `r${x},${z}`, pos: [(x - half) * cellSize, y, (z - half) * cellSize], rotY: 0, node: 'island', axis: 'x' });
       } else {
         const j = signJunction(map, x, z);
@@ -212,7 +213,7 @@ export function TrafficPreview({
   const half = (map.size - 1) / 2;
   const reason = problem ?? (canAfford ? null : 'Nincs elég pénz');
   const ok = reason === null;
-  const y = (groundAtGrid(map, x, z) + ROAD_TOP) * cellSize;
+  const y = (groundAtGrid(map, x, z) + roadRise(map, x, z) + ROAD_TOP) * cellSize;
   return (
     <group position={[(x - half) * cellSize, y, (z - half) * cellSize]}>
       {kind === 'biground' ? (

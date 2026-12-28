@@ -387,7 +387,7 @@ function PartCard({ pins, at, plant, part, onTurn, onRemove, onFloor, onTap }: C
       {part.kind === 'tower' && (
         <span className="fv-pin__row">
           <button type="button" disabled={!!plant.floorProblem()} title={plant.floorProblem() ?? ''} onClick={onFloor}>
-            🧱 + Emelet ({money(FLOOR_COST)})
+            {plant.floorProblem() ? `🧱 Kész: ${part.floors} emelet, ennél magasabb nem lehet` : `🧱 + Emelet (${money(FLOOR_COST)})`}
           </button>
         </span>
       )}

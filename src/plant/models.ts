@@ -31,7 +31,7 @@ export const tor = (k: Kit, c: string, p: V3, R: number, r: number, axis: 'x' | 
   if (axis === 'y') g.rotateX(Math.PI / 2);
   k.add(g.translate(...p), c);
 };
-const lazy = <A>(f: () => A): (() => A) => {
+export const lazy = <A>(f: () => A): (() => A) => {
   let v: A | null = null;
   return () => (v ??= f());
 };
@@ -107,13 +107,6 @@ export const fire = lazy(() =>
       for (let i = 0; i < 5; i++) k.box('#ff9d3e', [(-0.36 + i * 0.18) * BS, -0.62 * BS, 0], [0.065, 0.065, 0.02]);
     }),
   ),
-);
-/** The coal belt's chute into a boiler. */
-export const hopper = lazy(() =>
-  kit((k) => {
-    k.add(flat(new THREE.CylinderGeometry(0.34, 0.2, 0.32, 4).rotateY(Math.PI / 4)), '#e0a63a');
-    k.box('#c98d2c', [0, -0.22, 0], [0.26, 0.2, 0.26]);
-  }),
 );
 
 // ---------------------------------------------------------------- engine, turbine, generator

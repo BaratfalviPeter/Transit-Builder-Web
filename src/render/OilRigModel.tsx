@@ -350,8 +350,8 @@ export function OilRigModel({ position = [0, 0, 0], scale = 1, rotationY = 0, ph
       <Helipad phase={phase} />
       <Tanks />
       <Cargo />
-      <Crane p={[-0.05, -0.92]} yaw={-0.6} boom={0.95} lift={0.75} phase={phase} hook />
-      <Crane p={[0.05, 0.9]} yaw={2.6} boom={0.7} lift={0.6} phase={phase + 3} />
+      <Crane p={[-0.05, -0.92]} yaw={Math.PI / 2} boom={0.95} lift={0.75} phase={phase} hook />
+      <Crane p={[0.05, 0.9]} yaw={-Math.PI / 2} boom={0.7} lift={0.6} phase={phase + 3} />
       <Lifeboats />
       <Boat p={[-1.27, 0.5]} yaw={Math.PI / 2} phase={phase} />
       <Boat p={[1.18, -1.28]} yaw={0} phase={phase + 1.3} />
@@ -685,7 +685,7 @@ function Helipad({ phase }: { phase: number }) {
       {/* Parked helicopter */}
       <group position={[0.02, 0.012, 0.0]} rotation={[0, -0.6, 0]}>
         <Box p={[0, 0.05, 0]} s={[0.17, 0.08, 0.08]} m={M.heli} cast />
-        <Box p={[0.06, 0.06, 0]} s={[0.06, 0.06, 0.082]} m={M.glass} />
+        <Box p={[0.06, 0.063, 0]} s={[0.06, 0.063, 0.087]} m={M.glass} />
         <Box p={[0, 0.05, 0]} s={[0.172, 0.012, 0.082]} m={M.heliStripe} />
         <Box p={[-0.15, 0.065, 0]} s={[0.16, 0.025, 0.02]} m={M.heli} />
         <Box p={[-0.225, 0.09, 0]} s={[0.03, 0.05, 0.008]} m={M.heli} />
@@ -838,7 +838,7 @@ function Crane({
 }) {
   const slew = useRef<THREE.Group>(null);
   useFrame((s) => {
-    if (slew.current) slew.current.rotation.y = yaw + Math.sin(s.clock.getElapsedTime() * 0.12 + phase) * 0.5;
+    if (slew.current) slew.current.rotation.y = yaw + Math.sin(s.clock.getElapsedTime() * 0.12 + phase) * 0.35;
   });
   const PED = 0.36;
   const tip: V3 = [boom * Math.cos(lift), 0.08 + boom * Math.sin(lift), 0];

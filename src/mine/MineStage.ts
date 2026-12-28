@@ -17,7 +17,7 @@ import * as M from './models';
 import { BACK, CH, Digs, LightMap, S, SHAFT, WINDOW, X0, X1, ZB, clamp, dirOf, ease, faceLumps, faceZ, floorOf, mix, mod, moleHome, rockOf, lengthOf, xAt } from './ground';
 
 const { RZ, SK, CG, HEAD } = M;
-const TOP = 4.05;
+const TOP = 4.35;
 const flat = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
 const CELL = { ok: flat('#5fe0b8', 0.5), bad: flat('#ff6b57', 0.5), find: flat('#ffd25e', 0.55) };
 const LINE = new THREE.LineBasicMaterial({ color: '#fff3d6', transparent: true, opacity: 0.28 });
@@ -254,7 +254,7 @@ export class MineStage {
     // The rest room, the mole.
     model(mat, M.restRoom(), this.resting);
     this.bird = model(mat, M.birdCage(), this.resting);
-    this.bird.position.set(-10.95, -2.05, -0.8);
+    this.bird.position.set(...M.BIRD);
     this.kitty = model(mat, cat(), this.resting);
     this.kitty.position.set(-13.75, -2.47, BACK + 0.66);
     this.resters = [new Man(mat, this.resting, 1, false, '#f1ede2'), new Man(mat, this.resting, 3)];
@@ -628,11 +628,12 @@ export class MineStage {
       }
     } else if (lift.stage === 'tip') {
       for (let i = 0; i < 30; i++) {
-        // Out of the leaning skip into the hopper, then along the chute into the funnel.
-        const u = clamp(lift.at * 0.85 - 0.2 - rnd(i) * 0.4), q = u / 0.22, r = (u - 0.3) / 0.7, side = rnd(i * 3) - 0.5;
+        // Out of the leaning skip into the tray, through the back of the tower into the hopper, then along the chute into the funnel.
+        const u = clamp(lift.at * 0.85 - 0.2 - rnd(i) * 0.4), q = u / 0.2, h = (u - 0.2) / 0.28, r = (u - 0.56) / 0.44, side = rnd(i * 3) - 0.5;
         if (u <= 0 || u >= 1) continue;
         if (q < 1) this.bit(SK + side * 0.5, mix(TOP + 0.95, M.TIP[1] + 0.1, q * q), mix(RZ - 0.35, M.TIP[2] + 0.05, q), 0.12 + rnd(i) * 0.05, i + t * 3);
-        else if (r > 0) this.bit(mix(SK + 0.1, M.TIP_END[0], r), mix(M.TIP[1] - 0.12, M.TIP_END[1] + 0.1, r), mix(M.TIP[2], M.TIP_END[2], r) + side * 0.34, 0.1 + rnd(i) * 0.05, i + t * 3);
+        else if (h < 1) this.bit(SK + side * 0.42, mix(M.TIP[1], M.HOPPER[1] + 0.3, h) + 0.08, mix(M.TIP[2], M.HOPPER[2], h), 0.12 + rnd(i) * 0.05, i + t * 3);
+        else if (r > 0) this.bit(mix(SK - 0.1, M.TIP_END[0], r), mix(M.HOPPER[1] - 0.12, M.TIP_END[1] + 0.1, r), mix(M.HOPPER[2], M.TIP_END[2], r) + side * 0.34, 0.1 + rnd(i) * 0.05, i + t * 3);
       }
       if (lift.at > 1.9) go('idle');
     }

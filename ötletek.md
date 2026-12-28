@@ -37,6 +37,18 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 - 💡 **Buszsáv** (ötlet, nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
 
+## ❓ „Odaérnek” 98% rossz úthálózattal is (a hibanapló 19–23. pontja, 2026-12-28; EGYÜTT BESZÉLJÜK MEG, addig ne nyúlj hozzá)
+
+A felhasználó észrevétele (6640 lakos): az út és a tömegközlekedés is rosszul van megtervezve, 5 épület be sincs kötve, több híd nem vezet sehova, mégis 97–98% az „Odaérnek”. „Az épületek tudják, hogy mennyi ház van, és ne legyen elég egyet bekötni, hanem az összeset vagy legalább a 80%-ot be kelljen kötni, mert annyit kér: annyi utast, annyi forgalmat.” „Eddig ennyi embernél írtó nagy dugók voltak, most nincs, nem baj, de eltűnt a challenge.”
+
+Amit a mentésén mértem (csak megnéztem, nem változtattam):
+- A szám csak azt nézi, hogy **aki elindult, odaért-e**. A bekötetlen ház lakói el sem indulnak, ezért nem rontják (5 a 40 házból).
+- Egy hely annyi látogatót kér, amennyi a **méretéből és a lakosságból** jön, nem abból, hány ház van a színéből. Itt az üzem 0,64-et kér naponta, a rá jutó 9 ház 1,8-at is elbírna: ezért nincs dugó.
+- A „két lila háztól bezárt a mozi” javítása óta egy hely nem kér többet, mint amennyit a házai el tudnak vinni. Ez itt csak két helynél fog vissza (piac, iskola); nélküle hosszabb idő után 74% lenne a 84% helyett.
+- A 98% pillanatnyi csúcs: ugyanezt a várost 250 napig futtatva 84%-ra áll be.
+
+Kérdések a megbeszéléshez: a bekötetlen ház rontsa-e a számot; legyen-e külön feltétel („a házak 80%-a be van kötve”); a házak száma adja-e a forgalmat (akkor újra kell mérni, hogy 10 000 lakosnál is teljesíthető-e).
+
 ## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; terv, még nincs elkezdve)
 
 **A részletes terv külön dokumentumban van: [`docs/tervek/megyek.md`](docs/tervek/megyek.md).** Képekben, tíz megye témájával: [látványterv](docs/tervek/megyek/README.md) (mind a tíz téma maradhat). Röviden:

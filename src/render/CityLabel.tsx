@@ -5,8 +5,8 @@
  *
  * drei <Html>, like BuildingIcons; only its button takes pointer events. drei
  * only says where it goes, the size is set here: it grows as the camera comes
- * closer, but only to MAX_SCALE, and it stays below the top bar while the city
- * itself is in the picture.
+ * closer, but only to MAX_SCALE. It stays over the city like the other
+ * buildings' icons: it does not follow the picture's edge.
  */
 
 import { Html } from '@react-three/drei';
@@ -24,8 +24,6 @@ const FLAT_TOP = CELL_STYLE[CellType.Empty].scaleY;
 const DISTANCE = 16;
 /** The card is never drawn larger than this. */
 const MAX_SCALE = 0.65;
-/** Between the top bar and the card (px). */
-const GAP = 10;
 
 export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
   const dev = useCity();
@@ -40,19 +38,14 @@ export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number
 
   const card = useRef<HTMLDivElement>(null);
   const at = useRef({ v: new Vector3(), style: '' });
-  useFrame(({ camera, size }) => {
+  useFrame(({ camera }) => {
     const el = card.current, { v } = at.current;
     if (!el) return;
     let scale = 1;
     if (camera instanceof PerspectiveCamera) scale = DISTANCE / (2 * Math.tan((camera.fov * Math.PI) / 360) * v.set(x, y, z).distanceTo(camera.position));
     else if (camera instanceof OrthographicCamera) scale = camera.zoom * DISTANCE;
     scale = Math.min(scale, MAX_SCALE);
-    const onScreen = (h: number) => ((1 - v.set(x, h, z).project(camera).y) / 2) * size.height;
-    const top = Number.parseFloat(document.documentElement.style.getPropertyValue('--hud-top')) || 0;
-    // Down from under the bar, but not below the city's ground.
-    const need = top + GAP + (el.offsetHeight * scale) / 2 - onScreen(y);
-    const down = Math.max(0, Math.min(need, onScreen(0) - onScreen(y)));
-    const style = `translateY(${down.toFixed(1)}px) scale(${scale.toFixed(4)})`;
+    const style = `scale(${scale.toFixed(4)})`;
     if (style !== at.current.style || el.style.transform === '') el.style.transform = at.current.style = style;
   });
   if (!box) return null;

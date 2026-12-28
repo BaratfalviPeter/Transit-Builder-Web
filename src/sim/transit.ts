@@ -372,6 +372,8 @@ export class Transit {
       if (!t.isRoad(c) || t.land[c] !== Land.Grass) return 'Buszmegálló csak utcára kerülhet';
       if (this.crossing(c)) return 'Itt villamos megy át';
       if (t.ringOf(c) || t.ways(c) > 2 || t.flies.some((f) => f.a === c || f.b === c)) return 'Ne kereszteződésbe: egy mezővel arrébb jó lesz';
+      // (A stop that is there already stays, whatever became of the street.)
+      if (!t.straight(c) && !this.stopAt('bus', c)) return 'Buszmegálló csak egyenes útra kerülhet: kanyarba és az út végére nem';
       return null;
     }
     if (kind === 'metro' && this.entrances.has(c)) return null;

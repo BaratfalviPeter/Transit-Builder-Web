@@ -14,6 +14,7 @@ import { ARROW_G, GHOST, LAMP_G, SIGNAL, Swarm, TILE, Worker, clamp, mix, mod, m
 import { Dots, floorGrid, ghostModel, landing, openHall, places, sunlight } from '../factory/hallStage';
 import { kit } from '../factory/hall';
 import { CAT_AT, cat } from '../factory/pieces';
+import { FlareFlame } from './flame';
 import * as P from './hall';
 import * as M from './models';
 
@@ -59,11 +60,13 @@ const arrowOf = (s: Stuff): THREE.Material => {
 
 export class RefineryStage {
   readonly root = new THREE.Group();
-  private readonly roofs: THREE.Object3D[] = [];
+  private readonly roofs: THREE.Group[] = [];
+  /** What each bay of the roof was made with. */
+  private readonly roofSigns: string[] = [];
   private readonly front: THREE.Object3D;
   private readonly right: THREE.Object3D;
   private readonly lorry: THREE.Object3D;
-  private readonly flame: THREE.Object3D;
+  private readonly flame = new FlareFlame();
   private readonly flareLight: THREE.PointLight | null = null;
   private readonly hubs: Swarm;
   private readonly arms: Swarm;
@@ -91,15 +94,16 @@ export class RefineryStage {
     model(g.still, root);
     model(g.lamps, root, false);
     for (let i = 0; i < P.ROOFS; i++) {
-      const o = model(g.roof, root);
+      const o = new THREE.Group();
+      root.add(o);
       o.position.set(X0 + (i * HALL_W) / P.ROOFS, P.H + 0.14, 0);
       this.roofs.push(o);
     }
     this.front = model(g.front, root);
     this.right = model(g.right, root);
     this.lorry = model(g.lorry, root);
-    this.flame = model(P.flame(), root, false);
-    this.flame.position.set(P.FLARE[0], P.FLARE[1] + 0.12, P.FLARE[2]);
+    this.flame.root.position.set(P.FLARE[0], P.FLARE[1] + 0.1, P.FLARE[2]);
+    root.add(this.flame.root);
     this.hubs = new Swarm(M.PIPE().hub, TILES * 3, root);
     this.arms = new Swarm(M.PIPE().arm, TILES * 6, root);
     this.bands = new Swarm(M.band(), TILES * 3, root);
@@ -138,6 +142,8 @@ export class RefineryStage {
     this.beads.dispose();
     this.puffs.dispose();
     this.sun.shadow.map?.dispose();
+    this.flame.dispose();
+    for (const r of this.roofs) r.traverse((m) => m instanceof THREE.Mesh && (m.geometry as THREE.BufferGeometry).dispose());
     for (const s of this.shown.values()) this.drop(s);
   }
   private drop(s: Shown): void {
@@ -235,6 +241,7 @@ export class RefineryStage {
     for (const p of parts) if (!isPipe(p.kind)) for (const t of partTiles(p)) taken.add(t.join());
     for (const p of parts) if (!isPipe(p.kind) && !this.shown.has(p.id)) this.shown.set(p.id, this.make(p, first));
     for (const s of this.shown.values()) this.staff(s, taken);
+    this.makeRoof();
 
     for (const s of this.swarms) s.clear();
     const under = new Map<string, number>();
@@ -310,6 +317,40 @@ export class RefineryStage {
     }
     return s;
   }
+  /** The roof is left open round everything that stands out of it. */
+  private makeRoof(): void {
+    const gaps: P.Gap[] = [], v = new THREE.Vector3(), low = P.H + 0.12;
+    for (const { part, o, gas } of this.shown.values()) {
+      if (isPipe(part.kind)) continue;
+      const g: P.Gap = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }, size = o.scale.x;
+      o.scale.setScalar(1);
+      o.updateWorldMatrix(true, true);
+      o.traverse((m) => {
+        for (let q: THREE.Object3D | null = m; q; q = q.parent) if (q === gas) return;
+        const p = m instanceof THREE.Mesh ? (m.geometry as THREE.BufferGeometry).getAttribute('position') : null;
+        if (!p) return;
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld);
+          if (v.y < low) continue;
+          g.x0 = Math.min(g.x0, v.x - 0.2);
+          g.x1 = Math.max(g.x1, v.x + 0.2);
+          g.z0 = Math.min(g.z0, v.z - 0.2);
+          g.z1 = Math.max(g.z1, v.z + 0.2);
+        }
+      });
+      o.scale.setScalar(size);
+      if (g.x1 > g.x0) gaps.push(g);
+    }
+    const bay = HALL_W / P.ROOFS;
+    this.roofs.forEach((o, i) => {
+      const mine = gaps.filter((g) => g.x1 > X0 + i * bay && g.x0 < X0 + (i + 1) * bay), sign = JSON.stringify(mine);
+      if (sign === this.roofSigns[i]) return;
+      this.roofSigns[i] = sign;
+      o.traverse((m) => m instanceof THREE.Mesh && (m.geometry as THREE.BufferGeometry).dispose());
+      o.clear();
+      model(P.roofBay(i, mine), o);
+    });
+  }
   /** Off the tower's head, over the wall to the flare. */
   private gasLine(p: Part, o: THREE.Group): THREE.Object3D | undefined {
     if ((p.floors ?? 1) < 3) return undefined;
@@ -352,9 +393,7 @@ export class RefineryStage {
     // The flare: its flame is what burns there.
     const lost = this.plant.flare();
     this.burn += ((run > 0.02 || lost > 0.01 ? 0.22 + Math.min(1.25, lost * 1.7) : 0) - this.burn) * (1 - Math.exp(-dt / 0.7));
-    this.flame.visible = this.burn > 0.03;
-    const f = 1 + Math.sin(this.t * 13) * 0.05 + Math.sin(this.t * 7.7) * 0.05;
-    this.flame.scale.set(this.burn * (2 - f), this.burn * f, this.burn * (2 - f));
+    this.flame.frame(this.burn, this.t);
     if (this.flareLight) this.flareLight.intensity = this.burn * 26;
     this.puffs.dust(60, X0, Z0, HALL_W, HALL_D);
     openHall(this.roofs, [this.front, this.right], open, P.H);

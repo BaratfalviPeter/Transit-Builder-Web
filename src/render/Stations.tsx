@@ -80,7 +80,7 @@ export function Stations({ map, cellSize }: { map: TerrainMap; cellSize: number 
         const { pos, rot } = placement(map, cellSize, s.anchor, s.side);
         const total = prod.stationTotal(s.id);
         const stock = prod.stationStock(s.id);
-        const parts = (Object.keys(stock) as Item[]).filter((k) => stock[k]).map((k) => `${ITEMS[k].icon} ${stock[k]}`);
+        const parts = (Object.keys(stock) as Item[]).filter((k) => Math.floor(stock[k] ?? 0) > 0).map((k) => `${ITEMS[k].icon} ${Math.floor(stock[k] ?? 0)}`);
         return (
           <group key={s.id}>
             {/* (Already merged geometry: no StaticBatch.) */}
@@ -89,10 +89,10 @@ export function Stations({ map, cellSize }: { map: TerrainMap; cellSize: number 
             ) : (
               <StationModel position={pos} rotationY={rot} scale={cellSize * INDUSTRY_MODEL_SCALE} phase={s.id * 1.7} fill={total / STATION_CAPACITY} ext={s.ext ?? 0} />
             )}
-            {total > 0 && (
+            {total >= 1 && (
               <Html zIndexRange={[10, 0]} position={[pos[0], pos[1] + cellSize * 1.9, pos[2]]} center style={{ pointerEvents: 'none' }}>
                 <div className={'station-tip station-stock' + (total >= STATION_CAPACITY ? ' is-bad' : '')}>
-                  {parts.join('  ')} · {total}/{STATION_CAPACITY}
+                  {parts.join('  ')} · {Math.floor(total)}/{STATION_CAPACITY}
                 </div>
               </Html>
             )}
@@ -118,7 +118,7 @@ function Depot({ map, cellSize, st }: { map: TerrainMap; cellSize: number; st: S
   const { pos, rotY, scale } = lotPose(map, cellSize, st, depotCenter(st));
   const total = prod.stationTotal(st.id);
   const stock = prod.stationStock(st.id);
-  const parts = (Object.keys(stock) as Item[]).filter((k) => stock[k]).map((k) => `${ITEMS[k].icon} ${stock[k]}`);
+  const parts = (Object.keys(stock) as Item[]).filter((k) => Math.floor(stock[k] ?? 0) > 0).map((k) => `${ITEMS[k].icon} ${Math.floor(stock[k] ?? 0)}`);
   return (
     <group>
       <DepotModel position={pos} rotationY={rotY} scale={scale} staticOnly />

@@ -658,6 +658,11 @@ export class TownSim {
     for (let d = 0; d < 8; d++) if (m & (1 << d) && !this.homeAt(this.to(c, d))) n++;
     return n;
   }
+  /** A street that runs straight through a cell (homes' drives don't count). */
+  straight(c: number): boolean {
+    const m = this.allArms(c), dirs = [0, 1, 2, 3, 4, 5, 6, 7].filter((d) => m & (1 << d) && !this.homeAt(this.to(c, d)));
+    return dirs.length === 2 && (dirs[0] ^ 4) === dirs[1];
+  }
   /** Put a light up, or take it down. */
   light(c: number): boolean {
     if (!this.lights.delete(c)) {

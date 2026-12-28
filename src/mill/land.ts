@@ -1,7 +1,7 @@
 /** The land of a lumber mill's inside: its shape, colours, water, and what grows between the trees. */
 
 import * as THREE from 'three';
-import { CROSS_R, LANE_A, LANE_B, PLOTS, bank, isFarBank, middle, riverAt, tipOf, type MillSim, type Plot } from '../sim/mill';
+import { APART, CROSS_L, CROSS_R, LANE_A, LANE_B, PLOTS, bank, isFarBank, middle, riverAt, tipOf, type MillSim, type Plot } from '../sim/mill';
 import { Kit, rnd, type Geoms, type V3 } from '../render/modelKit';
 
 export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -38,7 +38,10 @@ export const BEND = 18.1;
 export const BEND_R = 1.7;
 
 const inside = (p: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number, m = 0) => x > p.x0 - m && x < p.x1 + m && z > p.z0 - m && z < p.z1 + m;
-const HALF = 0.88;
+/** Half the width of the trucks' road, the horses' path. */
+const ROAD_W = 1.22, PATH_W = 0.92;
+/** The middles of the two on lanes A and B (the horses are on the inner side). */
+const A_ROAD = LANE_A + APART, A_PATH = LANE_A - APART, B_ROAD = LANE_B - APART, B_PATH = LANE_B + APART;
 
 /** Distance from the middle of the lane it is on; null: not a lane. `far`: how far each lane is used. */
 interface Lanes {
@@ -70,18 +73,31 @@ export function lanesOf(mill: MillSim): Lanes {
   }
   return l;
 }
-/** How far off the middle of a path (null: not on one). */
+/** How far off the middle of a road or a path, 0…1 of its half width (null: not on one). */
 function onLane(l: Lanes, x: number, z: number): number | null {
-  const w = HALF + noise(x, z) * 0.1;
-  if (x < -1.7 && x > l.a && Math.abs(z - LANE_A) < w) return Math.abs(z - LANE_A);
-  if (x < 0 ? x > l.left && l.left < 0 : x < l.right && l.right > 0) if (Math.abs(z - LANE_B) < w) return Math.abs(z - LANE_B);
-  if (l.left < 0 && Math.abs(x + 12.7) < w * 0.75 && z < LANE_A && z > LANE_B) return Math.abs(x + 12.7);
-  if (l.cross && Math.abs(x - CROSS_R) < w * 0.9 && z > LANE_B && z < 9) return Math.abs(x - CROSS_R);
+  const n = noise(x, z) * 0.08;
+  const by = (d: number, w: number) => (Math.abs(d) < w + n ? Math.abs(d) / w : null);
+  if (x < 1.5 && x > l.a) {
+    const at = by(z - A_ROAD, ROAD_W) ?? by(z - A_PATH, PATH_W);
+    if (at !== null) return at;
+  }
+  if (x < 0 ? x > l.left && l.left < 0 : x < l.right && l.right > 0) {
+    const at = by(z - B_ROAD, ROAD_W) ?? by(z - B_PATH, PATH_W);
+    if (at !== null) return at;
+  }
+  if (l.left < 0 && z < A_ROAD && z > B_ROAD) {
+    const at = by(x - CROSS_L + 1, ROAD_W * 0.95) ?? by(x - CROSS_L - 1, PATH_W * 0.9);
+    if (at !== null) return at;
+  }
+  if (l.cross && z > B_ROAD && z < 9) {
+    const at = by(x - CROSS_R, ROAD_W * 0.85);
+    if (at !== null) return at;
+  }
   // In front of the hall.
-  if (Math.abs(z - FRONT) < 1.05 && x > 6.5 && x < BEND) return Math.abs(z - FRONT);
+  if (Math.abs(z - FRONT) < 1.05 && x > 6.5 && x < BEND) return Math.abs(z - FRONT) / 1.05;
   if (x >= BEND) {
     const d = Math.hypot(x - BEND, z - FRONT - BEND_R) - BEND_R;
-    if (Math.abs(d) < 1.05 && z < FRONT + BEND_R + 0.4) return Math.abs(d);
+    if (Math.abs(d) < 1.05 && z < FRONT + BEND_R + 0.4) return Math.abs(d) / 1.05;
   }
   return null;
 }
@@ -94,8 +110,9 @@ export function ground(x: number, z: number): number {
   const dry = ease((f - 1.1) / 6);
   const hill = ease((-5.5 - z) / 15) * dry * (x < 0 ? 3 : 3.6);
   const sides = (ease((-19 - x) / 11) * 0.9 * ease((3 - z) / 5) + ease((x - 20) / 9) * 0.8 * ease((2 - z) / 5)) * dry;
-  const lane = Math.min(Math.abs(z - LANE_A), Math.abs(z - LANE_B), Math.abs(x + 12.7) + (z > LANE_A ? 9 : 0), Math.abs(x - CROSS_R));
-  const calm = inside(HALL, x, z, 1) || z > 9.4 && x > 5 ? 0.015 : mix(0.015, 0.075, ease((lane - 0.6) / 0.8));
+  const lane = Math.max(0, Math.min(Math.abs(z - LANE_A), Math.abs(z - LANE_B), Math.abs(x - CROSS_L) + (z > LANE_A ? 9 : 0)) - 1.6);
+  const side = Math.abs(x - CROSS_R);
+  const calm = inside(HALL, x, z, 1) || z > 9.4 && x > 5 ? 0.015 : mix(0.015, 0.075, ease((Math.min(lane, side) - 0.6) / 0.8));
   return shore + hill + sides + noise(x * 0.9, z * 0.9) * calm * ease(f);
 }
 
@@ -183,7 +200,7 @@ export function paintLand(g: THREE.BufferGeometry, top: number, floors: readonly
     const lane = onLane(lanes, x, z);
     if (f < -0.1) tint.copy(BED);
     else if (f < 0.42) tint.copy(SAND);
-    else if (lane !== null) tint.copy(Math.abs(lane - 0.45) < 0.17 ? RUT : ROAD);
+    else if (lane !== null) tint.copy(Math.abs(lane - 0.5) < 0.17 ? RUT : ROAD);
     else {
       const p = plotAt(x, z), kind = p && floors[p.id];
       if (kind === 'soil') tint.copy(Math.abs(((z - p!.z0) / 1.55) % 1 - 0.5) < 0.24 ? SOIL2 : SOIL);
@@ -244,7 +261,7 @@ export const decor = () =>
     const at = (x: number, z: number, i: number, f: () => void, s = 1, y = ground(x, z)) => k.at([x, y, z], rnd(i) * 6.28, f, s);
     for (let i = 0; i < 1250; i++) {
       const x = mix(X0 + 0.3, X1 - 0.3, rnd(i * 1.13 + 4)), z = mix(Z0 + 0.3, Z1 - 0.3, rnd(i * 2.71 + 9));
-      if (bank(x, z) < 0.3 || inside(HALL, x, z, 0.6) || Math.abs(z - LANE_A) < 1 && x < 0 || Math.abs(z - LANE_B) < 1 || Math.abs(x + 12.7) < 0.8 && z < LANE_A || Math.abs(x - CROSS_R) < 1 || z > 9.4 && x > 5 && x < 21.5) continue;
+      if (bank(x, z) < 0.3 || inside(HALL, x, z, 0.6) || Math.abs(z - LANE_A) < 2.6 && x < 0 || Math.abs(z - LANE_B) < 2.6 || Math.abs(x - CROSS_L) < 2.1 && z < LANE_A || Math.abs(x - CROSS_R) < 1 || z > 9.4 && x > 5 && x < 21.5) continue;
       const wood = plotAt(x, z);
       if (i % 23 === 0)
         at(x, z, i, () => {
@@ -278,7 +295,7 @@ export const decor = () =>
     // Stones and reeds along the bank.
     for (let i = 0; i < 700; i++) {
       const x = mix(-5, 5.6, rnd(i * 1.9)), z = mix(Z0 + 0.3, Z1 - 0.3, rnd(i * 3.7 + 1)), f = bank(x, z);
-      if (f < -0.2 || f > 0.3 || (x > 3.2 && z > 2.6 && z < 6.4) || (x < 0 && z > 2.2 && z < 5) || Math.abs(z - LANE_B) < 1.2) continue;
+      if (f < -0.2 || f > 0.3 || (x > 3.2 && z > 2.6 && z < 6.4) || (x < 0 && z > 1.1 && z < 6.2) || Math.abs(z - LANE_B) < 2.5) continue;
       if (i % 4 === 0)
         at(x, z, i, () => {
           for (let j = 0; j < 7; j++) {
@@ -337,38 +354,45 @@ export const fence = (id: number) =>
     edge(p.x0, p.z0, p.x0, p.z1);
   });
 
-/** The bridge of the upper lane; before it is bought: two posts and a rope (`planned`). */
-export const BRIDGE_X: readonly [number, number] = [riverAt(LANE_B) - 2.35, riverAt(LANE_B) + 2.35];
-export function bridgeY(x: number): number {
-  const u = clamp((x - BRIDGE_X[0]) / (BRIDGE_X[1] - BRIDGE_X[0]));
-  return mix(ground(BRIDGE_X[0], LANE_B), ground(BRIDGE_X[1], LANE_B), u) + 0.1 + Math.sin(u * Math.PI) * 0.45;
+/** The bridges of the upper lane: a wide one for the trucks, a narrow one for the horses. */
+interface Span { z: number; half: number; x0: number; x1: number }
+const span = (z: number, half: number): Span => ({ z, half, x0: riverAt(z) - 2.35, x1: riverAt(z) + 2.35 });
+const SPANS: readonly Span[] = [span(B_ROAD, 1.25), span(B_PATH, 0.95)];
+function spanY(s: Span, x: number): number {
+  const u = clamp((x - s.x0) / (s.x1 - s.x0));
+  return mix(ground(s.x0, s.z), ground(s.x1, s.z), u) + 0.1 + Math.sin(u * Math.PI) * 0.45;
 }
 export const bridge = () =>
   kit((k) => {
-    const [a, b] = BRIDGE_X, z = LANE_B, n = 18;
-    for (let i = 0; i < n; i++) {
-      const x = mix(a, b, (i + 0.5) / n), slope = (bridgeY(x + 0.05) - bridgeY(x - 0.05)) / 0.1;
-      k.box(i % 2 ? '#c08f57' : '#b3824c', [x, bridgeY(x) - 0.05, z], [(b - a) / n + 0.01, 0.1, 1.9], [0, 0, Math.atan(slope)]);
-    }
-    for (const s of [-1, 1]) {
-      let was: V3 | null = null;
-      for (let i = 0; i <= 6; i++) {
-        const x = mix(a, b, i / 6), y = bridgeY(x), p: V3 = [x, y + 0.55, z + s * 0.92];
-        k.bar('#8a5a36', [x, i === 0 || i === 6 ? y - 0.3 : y - 0.12, p[2]], p, 0.1);
-        if (was) k.bar('#a5764a', was, p, 0.08);
-        was = p;
+    for (const sp of SPANS) {
+      const { x0: a, x1: b, z, half } = sp, n = 18, y = (x: number) => spanY(sp, x);
+      for (let i = 0; i < n; i++) {
+        const x = mix(a, b, (i + 0.5) / n), slope = (y(x + 0.05) - y(x - 0.05)) / 0.1;
+        k.box(i % 2 ? '#c08f57' : '#b3824c', [x, y(x) - 0.05, z], [(b - a) / n + 0.01, 0.1, half * 2], [0, 0, Math.atan(slope)]);
       }
-      for (const u of [0.28, 0.72]) k.bar('#6d3d24', [mix(a, b, u), -1.1, z + s * 0.75], [mix(a, b, u), bridgeY(mix(a, b, u)) - 0.08, z + s * 0.75], 0.17);
+      for (const s of [-1, 1]) {
+        let was: V3 | null = null;
+        for (let i = 0; i <= 6; i++) {
+          const x = mix(a, b, i / 6), p: V3 = [x, y(x) + 0.55, z + s * (half - 0.03)];
+          k.bar('#8a5a36', [x, i === 0 || i === 6 ? y(x) - 0.3 : y(x) - 0.12, p[2]], p, 0.1);
+          if (was) k.bar('#a5764a', was, p, 0.08);
+          was = p;
+        }
+        for (const u of [0.28, 0.72]) k.bar('#6d3d24', [mix(a, b, u), -1.1, z + s * (half - 0.2)], [mix(a, b, u), y(mix(a, b, u)) - 0.08, z + s * (half - 0.2)], 0.17);
+      }
     }
   });
 
 /** The height people and vehicles go at. */
-export const roadY = (x: number, z: number, hasBridge: boolean) => (hasBridge && Math.abs(z - LANE_B) < 1.2 && x > BRIDGE_X[0] && x < BRIDGE_X[1] ? bridgeY(x) : Math.max(WATER, ground(x, z)));
+export const roadY = (x: number, z: number, hasBridge: boolean) => {
+  const s = hasBridge ? SPANS.find((q) => Math.abs(z - q.z) < q.half && x > q.x0 && x < q.x1) : undefined;
+  return s ? spanY(s, x) : Math.max(WATER, ground(x, z));
+};
 
 /** The place of a plot's landing: at its edge towards the path; turned if that runs to the front. */
 export function landing(id: number): { x: number; z: number; turn: number } {
   const p = PLOTS[id], [mx, mz] = middle(p);
   if (p.col === 5 && p.row <= 1) return { x: p.x0 + 0.1, z: mz + 1.6, turn: Math.PI / 2 };
-  const front = p.row === 1 || p.row === 3 ? p.z1 - 0.05 : p.z0 + 0.05;
-  return { x: mx + (isFarBank(p) ? -1.5 : 1.5), z: front, turn: 0 };
+  const front = p.row === 1 || p.row === 3 ? p.z1 - 0.45 : p.z0 + 0.45;
+  return { x: p.col === 0 ? p.x0 + 2.9 : mx + (isFarBank(p) ? -1.5 : 1.5), z: front, turn: 0 };
 }

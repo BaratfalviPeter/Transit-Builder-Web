@@ -40,8 +40,10 @@ import {
   type TerrainMap,
 } from '../sim';
 import { band, highways, hwLines, middles, roundedLine } from './hwMesh';
+import { isLifted, roadRise } from './crossings';
 import { roundabout } from './roundMesh';
 import { curvedCell, holoLine, isCurved, type EndMark } from './roadCurve';
+import { groundAtGrid } from './railGeometry';
 import { CELL_STYLE } from './terrainStyle';
 
 const FLAT_TOP = CELL_STYLE[CellType.Empty].scaleY;
@@ -174,6 +176,8 @@ export interface CellShape {
   /** World cell (for the dirt's uneven edge). */
   x: number;
   z: number;
+  /** It climbs over a track here or nearby: cut into finer slices. */
+  lifted?: boolean;
 }
 
 type Edge = (t: number) => number;
@@ -273,6 +277,7 @@ function surface(S: RoadSheets, D: Drape, c: CellShape, color: ColorName): Array
     const fine = junction || DIRS.some((d) => arms[d] && DIRS.some((e) => e % 2 !== d % 2 && c.branch(d, e)));
     if (c.dirt) ts.push(-0.5, -0.25, 0, 0.25, 0.5);
     if (fine) ts.push(...FINE);
+    if (c.lifted) for (let i = 0; i <= 10; i++) ts.push(-0.5 + i / 10);
     if (!ts.length) ts.push(-0.5, 0.5);
     ts.sort((a, b) => a - b);
   }
@@ -350,9 +355,10 @@ function drapeOver(map: TerrainMap, x: number, z: number, cellSize: number): Dra
 function drapeOf(map: TerrainMap, x: number, z: number, cellSize: number, level?: number): Drape {
   const half = (map.size - 1) / 2;
   const [h00, h10, h11, h01] = level === undefined ? cellCornerHeights(map, x, z) : [level, level, level, level];
+  const lifted = level === undefined && map.cells[x][z] === CellType.Road && hwAt(map, x, z) < 0 && isLifted(map, x, z);
   return (u, v, y) => {
     const p = u + 0.5, q = v + 0.5;
-    const h = (h00 * (1 - p) + h10 * p) * (1 - q) + (h01 * (1 - p) + h11 * p) * q;
+    const h = (h00 * (1 - p) + h10 * p) * (1 - q) + (h01 * (1 - p) + h11 * p) * q + (lifted ? roadRise(map, x + Math.min(0.499, Math.max(-0.499, u)), z + Math.min(0.499, Math.max(-0.499, v))) : 0);
     return [(x - half + u) * cellSize, (FLAT_TOP + h + y) * cellSize, (z - half + v) * cellSize];
   };
 }
@@ -412,11 +418,13 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
       x, z, arms, dirt, roundabout, solid,
       town: town[k] === 1 && !dirt,
       full: !!stationAt(map, x, z),
+      lifted: isLifted(map, x, z),
       branch: (d, e) => {
         const [ax, az] = HW_VEC[d as HwDir];
         return arms[d] && !arms[e] && bit(x + ax, z + az, e) && fanout(x + ax, z + az) >= 3;
       },
     };
+    if (c.lifted) bank(S.ground, D, map, x, z, cellSize);
     const oneWay = slips.get(k);
     if (net && (oneWay !== undefined || isCurved(net, x, z))) {
       const own = control === 'yield' || control === 'stop' ? control : null;
@@ -428,7 +436,7 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
         return { zebra: c.town && !stationAt(map, jx, jz), bar: sign && sign[0] === jx && sign[1] === jz ? own : light ? 'stop' : null };
       };
       const drop = (dx: number, dz: number) => map.cells[x + dx]?.[z + dz] === CellType.Water;
-      curvedCell(S, drapeOver(map, x, z, cellSize), { net, x, z, dirt, town: c.town, bare: rail || !!c.full, roundabout, solid, end, drop, oneWay, over: map.highway?.size ? (u, v) => hwAt(map, Math.round(x + u), Math.round(z + v)) >= 0 : undefined }, dirt ? 'dirt' : c.town ? 'town' : 'asphalt', cellSize);
+      curvedCell(S, drapeOver(map, x, z, cellSize), { net, x, z, dirt, lifted: c.lifted, town: c.town, bare: rail || !!c.full, roundabout, solid, end, drop, oneWay, over: map.highway?.size ? (u, v) => hwAt(map, Math.round(x + u), Math.round(z + v)) >= 0 : undefined }, dirt ? 'dirt' : c.town ? 'town' : 'asphalt', cellSize);
       continue;
     }
     const lines = surface(S, D, c, dirt ? 'dirt' : c.town ? 'town' : 'asphalt');
@@ -449,6 +457,24 @@ export function buildRoads(map: TerrainMap, cellSize: number): RoadSheets {
     roundabout(S, drapeOver(map, r.x, r.z, cellSize), arms, DIRS.some((d) => arms[d] && town[armCell(r, d)[0] * n + armCell(r, d)[1]] === 1));
   }
   return S;
+}
+
+/** The earth sides of a road that climbs over a track: from its edges down to the ground beside it. */
+function bank(out: Sheet, D: Drape, map: TerrainMap, x: number, z: number, cs: number): void {
+  const half = (map.size - 1) / 2;
+  for (const d of DIRS) {
+    const [dx, dz] = HW_VEC[d as HwDir];
+    if (!inMap(map, x + dx, z + dz) || map.cells[x + dx][z + dz] === CellType.Road) continue;
+    let prev: [V3, V3] | null = null;
+    for (let i = 0; i <= 10; i++) {
+      const t = -0.5 + i / 10, u = dx ? dx * 0.499 : t, v = dz ? dz * 0.499 : t;
+      const rise = roadRise(map, x + Math.min(0.499, Math.max(-0.499, u)), z + Math.min(0.499, Math.max(-0.499, v))), foot = 0.5 + rise * 1.6 + 0.02;
+      const gx = x + (dx ? dx * foot : t), gz = z + (dz ? dz * foot : t);
+      const now: [V3, V3] = [D(u, v, Y_GROUND), [(gx - half) * cs, (groundAtGrid(map, gx, gz) - 0.012) * cs, (gz - half) * cs]];
+      if (prev && rise > 0.002) out.quad(prev[0], now[0], now[1], prev[1], 'verge');
+      prev = now;
+    }
+  }
 }
 
 /** Wheel ruts and a grassy middle on a dirt road. */

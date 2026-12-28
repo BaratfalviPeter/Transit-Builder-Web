@@ -16,6 +16,8 @@ import {
   TREE_KINDS,
   bank,
   between,
+  gapOf,
+  haulerBody,
   isFarBank,
   logsOf,
   stageOf,
@@ -348,5 +350,29 @@ describe('a fatelep a játékban', () => {
     fresh.importState(prod.exportState());
     go(fresh, store, 90);
     expect(fresh.stationTotal(s.id)).toBe(0);
+  });
+});
+
+describe('a ló és az autó az úton', () => {
+  it.each([[1, 0], [0, 1], [2, 0], [0, 2], [1, 1], [2, 2]])('nem mennek egymásba, és annyit hoznak, amennyit a becslés ígér (%i ló, %i autó)', (horses, trucks) => {
+    const m = new MillSim(7), days = 300;
+    m.settle(24, true);
+    Object.assign(m.crew, { horse: horses, truck: trucks, cutter: 0 });
+    (m as unknown as { staff(): void }).staff();
+    let over = 0, brought = 0;
+    for (let i = 0; i < days * 20; i++) {
+      for (const p of m.plots) if (p.owned) p.logs = LANDING;
+      const was = m.pond;
+      m.tick(0.05, true, true);
+      brought += Math.max(0, m.pond - was);
+      m.pond = 5;
+      const hs = m.haulers;
+      for (let a = 0; a < hs.length; a++) for (let b = a + 1; b < hs.length; b++) if (gapOf(haulerBody(hs[a]), haulerBody(hs[b])) < -0.03) over++;
+    }
+    // (At the very start they may stand in one another.)
+    expect(over / 20).toBeLessThan(3);
+    const month = (brought / days) * MONTH, said = m.report().haul;
+    expect(month).toBeGreaterThan(said * 0.85);
+    expect(month).toBeLessThan(said * 1.25);
   });
 });

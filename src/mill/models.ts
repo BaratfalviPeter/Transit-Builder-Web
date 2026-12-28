@@ -125,10 +125,6 @@ export const truckLogs = (n: number) => cached(`truckLogs${n}`, (k) => {
     k.at([-0.65 + (rnd(i) - 0.5) * 0.12, 0.79 + l * 0.38, (j - (l === 2 ? 0.5 : 1)) * 0.43], 0, () => logOn(k, 0.21, 3.2, true, i));
   }
 });
-export const truckPlanks = () => cached('truckPlanks', (k) => {
-  bundleOn(k, -1.45, 0.58, 0);
-  bundleOn(k, 0.25, 0.58, 0);
-});
 /** A strapped bundle of planks, 1.6 long, foot at y. */
 function bundleOn(k: Kit, x: number, y: number, z: number, L = 1.55, layers = 6): void {
   for (const s of [-1, 1]) k.box(C.wood, [x + s * L * 0.3, y + 0.04, z], [0.1, 0.08, 1.02]);
@@ -217,9 +213,9 @@ export const machine: Record<MachineId, () => Geoms> = {
     // Debarker: a ring of knives in a teal house.
     const T = '#3f8f8a', cy = BY + 0.3;
     for (const s of [-1, 1]) { k.wall(T, DEB, FY, LINE + s * 0.86, [1.15, 1.95, 0.42], 0.82); k.box('#f1e8d2', [DEB, FY + 1.97, LINE + s * 0.86], [1.22, 0.07, 0.48]); }
-    k.box(T, [DEB, BY + 1.02, LINE], [1.15, 0.36, 2.1]); k.box('#f1e8d2', [DEB, BY + 1.23, LINE], [1.24, 0.08, 2.2]);
-    for (const x of [-0.6, 0.6]) { k.add(new THREE.TorusGeometry(0.56, 0.11, 8, 22).rotateY(Math.PI / 2).translate(DEB + x, cy, LINE), '#efb83a'); for (let i = 0; i < 8; i++) { const q = i * 0.785 + 0.3; k.as('metal', () => k.bar('#dfe4e6', [DEB + x, cy + Math.sin(q) * 0.52, LINE + Math.cos(q) * 0.52], [DEB + x * 1.12, cy + Math.sin(q + 0.28) * 0.33, LINE + Math.cos(q + 0.28) * 0.33], 0.09, 0.03)); } }
-    for (let i = 0; i < 6; i++) k.box(i % 2 ? '#2f333a' : '#efb83a', [DEB - 0.48 + i * 0.19, BY + 1.02, LINE + 1.06], [0.19, 0.16, 0.02]);
+    k.box(T, [DEB, BY + 1.1, LINE], [1.19, 0.24, 2.18]); k.box('#f1e8d2', [DEB, BY + 1.23, LINE], [1.24, 0.08, 2.2]);
+    for (const x of [-0.6, 0.6]) { k.add(new THREE.TorusGeometry(0.5, 0.1, 8, 22).rotateY(Math.PI / 2).translate(DEB + x, cy, LINE), '#efb83a'); for (let i = 0; i < 8; i++) { const q = i * 0.785 + 0.3; k.as('metal', () => k.bar('#dfe4e6', [DEB + x, cy + Math.sin(q) * 0.47, LINE + Math.cos(q) * 0.47], [DEB + x * 1.12, cy + Math.sin(q + 0.28) * 0.33, LINE + Math.cos(q + 0.28) * 0.33], 0.09, 0.03)); } }
+    for (let i = 0; i < 6; i++) k.box(i % 2 ? '#2f333a' : '#efb83a', [DEB - 0.48 + i * 0.19, BY + 1.1, LINE + 1.1], [0.19, 0.16, 0.03]);
     k.as('glow', () => k.box('#7dff9c', [DEB + 0.4, FY + 1.4, LINE + 1.08], [0.1, 0.1, 0.02])); k.box('#2f333a', [DEB - 0.1, FY + 1.35, LINE + 1.08], [0.5, 0.32, 0.03]);
     // Bark falls down a chute in front, into a box.
     k.box('#2b5c5b', [DEB, FY + 0.72, LINE + 1.3], [0.8, 0.06, 0.6], [0.7, 0, 0]);
@@ -268,8 +264,8 @@ export const lampOf = (on: boolean) => cached(`lamp${on}`, (k) => {
 /** Where they stand: on top of the machine. */
 export const LAMP_AT: Record<MachineId, V3> = { lift: [6.2, BY + 0.12, LINE + 0.62], peel: [DEB, BY + 1.3, LINE + 0.9], saw: [SAW, FY + 3, LINE + 0.95], tie: [TIE, FY + 2.32, LINE + 0.92] };
 
-/** The water wheel by the hall (round Z; at `MILL_WHEEL`), and its axle. */
-export const MILL_WHEEL: V3 = [3.75, 0.5, 0.6];
+/** The water wheel: it stands in the river, its axle (along X) turns the line in the hall. */
+export const MILL_WHEEL: V3 = [2.14, 0.72, 0.35];
 export const millWheel = () => cached('millWheel', (k) => {
   for (const z of [-0.32, 0.32]) {
     k.add(new THREE.TorusGeometry(1.15, 0.07, 6, 22).translate(0, 0, z), '#8a5a36');
@@ -279,8 +275,64 @@ export const millWheel = () => cached('millWheel', (k) => {
   k.add(new THREE.CylinderGeometry(0.12, 0.12, 1.6, 10).rotateX(Math.PI / 2), '#4a4a50');
 });
 export const axle = () => cached('axle', (k) => {
-  k.box('#6d3d24', [4.8, 0.25, 0.6], [0.2, 1.1, 0.24]);
-  k.bar('#4a4a50', [3.6, 0.5, 0.6], [6, 0.5, 0.6], 0.13);
+  const [x, y, z] = MILL_WHEEL;
+  k.bar('#4a4a50', [x - 0.3, y, z], [6, y, z], 0.13);
+  // Its trestle on the bank, and a second one before the hall.
+  for (const at of [x + 0.62, 4.6]) {
+    for (const s of [-1, 1]) k.bar('#6d3d24', [at, -0.6, z + s * 0.5], [at, y + 0.04, z + s * 0.08], 0.17);
+    k.box('#8a5a36', [at, y, z], [0.26, 0.24, 0.34]);
+  }
+  k.bar('#8a5a36', [x + 0.62, y - 0.42, z + 0.3], [x + 0.62, y - 0.42, z - 0.3], 0.1);
+});
+
+// ---------------------------------------------------------------- the crane
+
+/** The overhead crane: its rails run along X over the yard; the bridge reaches out over the lorry. */
+export const CRANE = { x0: 11.1, x1: 18.72, back: 2.95, front: 9.62, y: FY + 3.95, out: 11.7 };
+/** Columns and the two rails. */
+export const craneway = () => cached('craneway', (k) => {
+  const { x0, x1, back, front, y } = CRANE;
+  for (const z of [back, front]) {
+    k.box('#4b8b86', [(x0 + x1) / 2, y - 0.14, z], [x1 - x0 + 0.3, 0.26, 0.2]);
+    k.box('#2b5c5b', [(x0 + x1) / 2, y - 0.29, z], [x1 - x0 + 0.3, 0.05, 0.3]);
+    k.as('metal', () => k.box('#aab3bb', [(x0 + x1) / 2, y + 0.02, z], [x1 - x0 + 0.3, 0.06, 0.08]));
+    for (const x of [x0, x1]) {
+      const foot = z === front ? -0.05 : FY;
+      k.wall('#4b8b86', x, foot, z, [0.22, y - 0.27 - foot, 0.22], 0.82);
+      k.box('#8f8a80', [x, foot + 0.08, z], [0.42, 0.18, 0.42]);
+      k.bar('#4b8b86', [x, y - 1, z], [x + (x === x0 ? 0.75 : -0.75), y - 0.3, z], 0.11);
+      k.box('#efb83a', [x + (x === x0 ? -0.1 : 0.1), y + 0.1, z], [0.1, 0.24, 0.24]);
+    }
+  }
+});
+/** The bridge across them (moves along X; its middle at x 0). */
+export const craneBridge = () => cached('craneBridge', (k) => {
+  const { back, front, y, out } = CRANE, a = back - 0.25;
+  for (const s of [-1, 1]) {
+    k.box('#efb83a', [s * 0.34, y + 0.36, (a + out) / 2], [0.14, 0.34, out - a]);
+    k.as('metal', () => k.box('#aab3bb', [s * 0.34, y + 0.55, (a + out) / 2], [0.06, 0.04, out - a]));
+    for (let i = 0; i < 9; i++) k.box('#2f333a', [s * 0.42, y + 0.36, a + 0.5 + (i * (out - a - 1)) / 8], [0.02, 0.22, 0.16]);
+  }
+  for (const z of [a, out]) k.box('#d99a2b', [0, y + 0.36, z], [0.82, 0.36, 0.14]);
+  for (const z of [back, front]) {
+    k.box('#d99a2b', [0, y + 0.14, z], [1.3, 0.16, 0.2]);
+    for (const s of [-1, 1]) k.add(new THREE.CylinderGeometry(0.1, 0.1, 0.16, 12).rotateX(Math.PI / 2).translate(s * 0.48, y + 0.13, z), '#2f333a');
+  }
+});
+/** The trolley on the bridge (moves along Z; its middle at z 0). */
+export const craneTrolley = () => cached('craneTrolley', (k) => {
+  const y = CRANE.y + 0.58;
+  k.box('#c8402f', [0, y + 0.1, 0], [0.86, 0.14, 0.7]);
+  k.add(new THREE.CylinderGeometry(0.17, 0.17, 0.56, 14).rotateZ(Math.PI / 2).translate(0, y + 0.33, 0), '#4a4a50');
+  k.box('#f1e8d2', [0.3, y + 0.32, 0.12], [0.2, 0.3, 0.3]);
+});
+/** What it grips a bundle with (its foot at the bundle's top). */
+export const craneGrip = () => cached('craneGrip', (k) => {
+  k.box('#efb83a', [0, 0.1, 0], [1.1, 0.1, 0.16]);
+  for (const s of [-1, 1]) {
+    k.box('#efb83a', [s * 0.5, 0.1, 0], [0.12, 0.12, 1.16]);
+    for (const q of [-1, 1]) k.box('#2f333a', [s * 0.5, -0.24, q * 0.56], [0.1, 0.62, 0.05]);
+  }
 });
 export const bird = () => cached('bird', (k) => {
   for (const s of [-1, 1]) k.box('#fff6e6', [0, 0.05, s * 0.15], [0.12, 0.02, 0.32], [s * -0.45, 0.5, 0]);

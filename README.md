@@ -92,7 +92,7 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 
 ### Az erőmű belseje
 
-- Kijelölés → erőműre kattintva **„Belépés az erőműbe”**. Üresen indul, és amíg nem raktad össze, a városnak nincs árama: **kazán → gőzcső → gőzgép → generátor**, a gép oldalától pedig **vízcső** vissza a kazánhoz. A szenet **fűtők** lapátolják. Kész erőmű nincs, a kártya lépésenként segít.
+- Kijelölés → erőműre kattintva **„Belépés az erőműbe”**. Üresen indul, és amíg nem raktad össze, a városnak nincs árama: **kazán → gőzcső → gőzgép → generátor**, a gép oldalától pedig **vízcső** vissza a kazánhoz. A szenet **fűtők** lapátolják, később **szénszalag** hozza, és robotkar rakja a tűzre. Kész erőmű nincs, a kártya lépésenként segít.
 - **Magától szabályoz:** annyi szenet éget, amennyi áramot a város kér. A nyomásmérőt nem kell figyelni, semmi nem robban fel; ha kevés az áram vagy a szén, a 🔔 szól, és megmutatja, hol a baj.
 - **Csövek:** csak ott kapcsolódnak, ahová húzod őket, egymás mellett is elférnek. Csővel a kézben nyíl mutatja, hol hiányzik még; a piros sapka nyitott véget jelent.
 - **Számít az elrendezés:** a szénhez közel gyorsabban etetnek, a hosszú gőzcső kihűl, egy cső pedig csak egy kazán gőzét viszi el. A kártya megmondja, mi a szűk keresztmetszet.
@@ -145,7 +145,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 
 - **Egyre több az autó.** Ha valahová túl sokan várnak hiába, megtelik a piros kör, és egy időre bezár. Segít a második út, a lámpa, a körforgalom és a házak fölött futó gyorsút.
 - **Ki hova megy?** Minden ház a tetője színének megfelelő helyre jár, és amelyik helyen várnak, oda mindig a legközelebbi szabad autó indul. Vidd az egeret egy házra vagy helyre: kirajzolja az útjukat. Jó szabály: a színek minél kevesebb közös úton menjenek.
-- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
+- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (buszmegálló csak egyenes utcára kerülhet; villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
 
   | | Mikortól | Férőhely | Jellemzője |
   |---|---|---|---|

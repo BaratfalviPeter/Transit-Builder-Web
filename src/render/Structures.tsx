@@ -309,14 +309,16 @@ function quads(list: V3[][]): THREE.BufferGeometry {
  * One end of a hill tunnel. Local frame: x = 0 where the span begins, +x into
  * the hill, the floor at y = 0. The first cell is an open cutting between
  * retaining walls that climb with the hillside (`hill`: the ground at its far
- * corners, z = −½ and +½); at x = 1 stands the portal, and behind it the lined
+ * corners, z = −½ and +½; three heights: a mouth two cells wide, for both
+ * directions of a motorway); at x = 1 stands the portal, and behind it the lined
  * tube fades into the dark (`dark` cells in). `covered` false: a cutting only.
  */
-function tunnelEnd(k: Kit, hill: [number, number], dark: number, covered: boolean, carries: Structure['carries']): void {
-  const { w, spring, rise } = MOUTH;
+function tunnelEnd(k: Kit, hill: readonly number[], dark: number, covered: boolean, carries: Structure['carries']): void {
+  const wide = hill.length - 1, half = wide / 2, lanes = wide > 1 ? [-0.5, 0.5] : [0];
+  const { spring, rise } = MOUTH, w = MOUTH.w + wide - 1;
   // Retaining walls: courses of stone, a coping, an end post.
   for (const sd of [-1, 1] as const) {
-    const h = hill[sd < 0 ? 0 : 1], z = sd * 0.48;
+    const h = hill[sd < 0 ? 0 : wide], z = sd * (half - 0.02);
     const N = 5;
     for (let i = 0; i < N; i++) {
       const x0 = i / N, x1 = (i + 1) / N;
@@ -332,9 +334,11 @@ function tunnelEnd(k: Kit, hill: [number, number], dark: number, covered: boolea
   }
   // Floor: the road, or the track's bed (Rails.tsx lays the track on it); it darkens inside.
   const fade = (x: number) => (x <= 1 ? 1 : Math.max(0, 1 - (x - 1) / dark) ** 1.6);
-  k.box(MASONRY.gravel, [0.5, -0.05, 0], [1, 0.1, 0.96]);
-  if (carries === 'road') k.box(MASONRY.asphalt, [0.5, 0.0, 0], [1, 0.026, ROAD_HW * 2]);
-  if (carries === 'road') for (let x = 0.13; x < 1; x += 0.26) k.box(MASONRY.line, [x, 0.0145, 0], [0.14, 0.003, 0.032]);
+  k.box(MASONRY.gravel, [0.5, -0.05, 0], [1, 0.1, wide - 0.04]);
+  if (carries === 'road') k.box(MASONRY.asphalt, [0.5, 0.0, 0], [1, 0.026, ROAD_HW * 2 + wide - 1]);
+  if (carries === 'road') for (const z of lanes) for (let x = 0.13; x < 1; x += 0.26) k.box(MASONRY.line, [x, 0.0145, z], [0.14, 0.003, 0.032]);
+  // (The low wall between the two directions.)
+  if (wide > 1) k.box(MASONRY.cap, [0.5, 0.04, 0], [1, 0.07, 0.052]);
   if (!covered) return;
   k.as('glow', () => {
     const STEP = 6;
@@ -351,28 +355,27 @@ function tunnelEnd(k: Kit, hill: [number, number], dark: number, covered: boolea
       }
     }
     k.add(quads(floor), color, undefined, fade);
+    if (wide > 1) k.box(MASONRY.soot, [1.2, 0.04, 0], [0.4, 0.07, 0.052]);
     k.add(quads(tube), MASONRY.soot, undefined, (x, y) => fade(x) * (0.55 + 0.45 * Math.min(1, y / 0.6)));
     // The dark, and a lamp or two under the crown.
     k.add(new THREE.ShapeGeometry(new THREE.Shape(line.map(([z, y]) => new THREE.Vector2(z, y)))).rotateY(-Math.PI / 2).translate(1 + dark, 0, 0), '#050506');
     k.add(new THREE.ShapeGeometry(new THREE.Shape(line.map(([z, y]) => new THREE.Vector2(z, y)))).rotateY(Math.PI / 2).translate(1 + dark, 0, 0), '#050506');
-    for (let x = 1.35; x < 1 + dark - 0.1; x += 0.5) k.box(MASONRY.lamp, [x, spring + rise - 0.022, 0], [0.07, 0.02, 0.05]);
+    for (let x = 1.35; x < 1 + dark - 0.1; x += 0.5) for (const z of lanes) k.box(MASONRY.lamp, [x, spring + Math.sqrt(1 - ((2 * z) / w) ** 2) * rise - 0.022, z], [0.07, 0.02, 0.05]);
   });
   // The portal: a wall as high as the ground behind it, with the arched opening.
   const F = 0.93, T = 0.13; // its face, its thickness
-  const [hl, hr] = hill;
   const wall = new THREE.Shape();
-  wall.moveTo(-0.5, -0.1);
+  wall.moveTo(-half, -0.1);
   wall.lineTo(-w / 2, -0.1);
   for (const [z, y] of [...archLine(w, spring, rise)].reverse()) wall.lineTo(z, y);
   wall.lineTo(w / 2, -0.1);
-  wall.lineTo(0.5, -0.1);
-  wall.lineTo(0.5, hr + 0.05);
-  wall.lineTo(-0.5, hl + 0.05);
+  wall.lineTo(half, -0.1);
+  for (let i = wide; i >= 0; i--) wall.lineTo(i - half, hill[i] + 0.05);
   // Shape x → z (across), extrusion → x (into the hill).
   const place = (g: THREE.BufferGeometry, x: number, depth: number) => g.rotateY(-Math.PI / 2).translate(x + depth, 0, 0);
   k.add(place(new THREE.ExtrudeGeometry(wall, { depth: T, bevelEnabled: false }), F, T), MASONRY.stone[1], undefined, (_x, y) => 0.8 + 0.2 * Math.min(1, Math.max(0, y) / 0.8));
   // Voussoirs round the arch, one by one, a keystone at the crown; quoins down the jambs.
-  const N = 11;
+  const N = wide > 1 ? 21 : 11;
   for (let i = 0; i < N; i++) {
     const a0 = (Math.PI * i) / N + 0.012, a1 = (Math.PI * (i + 1)) / N - 0.012, key = i === (N - 1) / 2;
     const out = key ? 0.115 : 0.075;
@@ -383,9 +386,11 @@ function tunnelEnd(k: Kit, hill: [number, number], dark: number, covered: boolea
   }
   for (const sd of [-1, 1]) for (let j = 0; j < 4; j++) k.box(j % 2 ? MASONRY.dark : '#7c766b', [F - 0.012, 0.0525 + j * 0.105, sd * (w / 2 + 0.028)], [0.036, 0.098, 0.064]);
   // The coping along its top.
-  const slope = Math.atan2(hr - hl, 1);
-  k.box(MASONRY.cap, [F + T / 2 - 0.02, (hl + hr) / 2 + 0.075, 0], [T + 0.09, 0.055, Math.hypot(1, hr - hl) + 0.1], [-slope, 0, 0]);
-  k.box(MASONRY.dark, [F + T / 2 - 0.02, (hl + hr) / 2 + 0.036, 0], [T + 0.05, 0.03, Math.hypot(1, hr - hl) + 0.06], [-slope, 0, 0]);
+  for (let i = 0; i < wide; i++) {
+    const hl = hill[i], hr = hill[i + 1], z = i + 0.5 - half, slope = Math.atan2(hr - hl, 1), long = Math.hypot(1, hr - hl);
+    k.box(MASONRY.cap, [F + T / 2 - 0.02, (hl + hr) / 2 + 0.075, z], [T + 0.09, 0.055, long + 0.1], [-slope, 0, 0]);
+    k.box(MASONRY.dark, [F + T / 2 - 0.02, (hl + hr) / 2 + 0.036, z], [T + 0.05, 0.03, long + 0.06], [-slope, 0, 0]);
+  }
 }
 
 function Tunnel({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: Structure }) {
@@ -393,20 +398,36 @@ function Tunnel({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: St
   return <HillTunnel map={map} cellSize={cellSize} s={s} />;
 }
 
+/** Whether another road tunnel (a motorway's other direction) has its mouth on a cell, going the same way (ix, iz) into the hill. */
+function mouthBeside(map: TerrainMap, s: Structure, x: number, z: number, ix: number, iz: number): boolean {
+  if (s.carries !== 'road') return false;
+  const long = (o: Structure) => interiorOf(o).length > 2;
+  return (map.structures ?? []).some((o) => {
+    if (o === s || o.kind !== 'tunnel' || o.carries !== 'road' || o.level !== s.level || long(o) !== long(s)) return false;
+    return [[o.a, o.b], [o.b, o.a]].some(([p, q]) => p[0] === x && p[1] === z && Math.sign(q[0] - p[0]) === ix && Math.sign(q[1] - p[1]) === iz);
+  });
+}
+
 /** A tunnel through a hill: two ends (see `tunnelEnd`), facing each other. */
 function HillTunnel({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: Structure }) {
   const { pos, len, yaw } = frameOf(map, s, cellSize);
   const [dx, dz] = axisOf(s);
   // The ground at the far corners of each cutting (above the floor), left / right of the way in.
+  // Beside the motorway's other direction the two mouths are ONE wide portal: this one draws both, or neither (null).
   const corners = ([s.a, s.b] as const).map(([x, z], i) => {
     const e = i ? -1 : 1, ix = dx * e, iz = dz * e;
     const at = (sd: number) => cornerHeightAt(map, x + 1.5 * ix - iz * sd * 0.5 + 0.5, z + 1.5 * iz + ix * sd * 0.5 + 0.5) - s.level;
-    return [at(-1), at(1)] as [number, number];
+    // (More than two in a row: in pairs.)
+    let before = 0;
+    while (mouthBeside(map, s, x + iz * (before + 1), z - ix * (before + 1), ix, iz)) before++;
+    if (before % 2) return null;
+    return mouthBeside(map, s, x - iz, z + ix, ix, iz) ? [at(-1), at(1), at(3)] : [at(-1), at(1)];
   });
-  const key = corners.flat().join();
+  const key = JSON.stringify(corners);
   const parts = useMemo(
     () =>
       corners.map((hill) => {
+        if (!hill) return null;
         const k = new Kit();
         tunnelEnd(k, hill, tunnelDark(s), len > 2, s.carries);
         return k.build();
@@ -416,11 +437,16 @@ function HillTunnel({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s
   );
   return (
     <group position={pos} rotation-y={yaw} scale={cellSize}>
-      {parts.map((g, i) => (
-        <group key={i} position={[((i ? 1 : -1) * len) / 2, FLAT_TOP + s.level, 0]} rotation-y={i ? Math.PI : 0}>
-          <Parts g={g} />
-        </group>
-      ))}
+      {parts.map((g, i) => {
+        const aside = (corners[i]?.length ?? 2) > 2 ? 0.5 : 0;
+        return (
+          g && (
+            <group key={i} position={[((i ? 1 : -1) * len) / 2, FLAT_TOP + s.level, i ? -aside : aside]} rotation-y={i ? Math.PI : 0}>
+              <Parts g={g} />
+            </group>
+          )
+        );
+      })}
     </group>
   );
 }

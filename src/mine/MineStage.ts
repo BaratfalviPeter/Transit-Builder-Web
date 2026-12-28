@@ -14,7 +14,7 @@ import { cat } from '../factory/pieces';
 import { kit } from '../factory/hall';
 import { rnd, type Geoms, type Slot, type V3 } from '../render/modelKit';
 import * as M from './models';
-import { BACK, CH, Digs, LightMap, S, SHAFT, WINDOW, X0, X1, ZB, clamp, dirOf, ease, faceLumps, faceZ, floorOf, mix, mod, moleHome, rockOf, xAt } from './ground';
+import { BACK, CH, Digs, LightMap, S, SHAFT, WINDOW, X0, X1, ZB, clamp, dirOf, ease, faceLumps, faceZ, floorOf, mix, mod, moleHome, rockOf, lengthOf, xAt } from './ground';
 
 const { RZ, SK, CG, HEAD } = M;
 const TOP = 2.2;
@@ -87,6 +87,9 @@ class Crew {
   men: Man[] = [];
   pusher: Man;
   carts: Array<{ o: THREE.Group; heap: THREE.Group }> = [];
+  readonly bin: THREE.Group;
+  readonly binCoal: THREE.Group;
+  readonly belt: THREE.Group;
   engine: THREE.Group;
   driver: Man;
   cutter = new THREE.Group();
@@ -97,6 +100,9 @@ class Crew {
   wheels: THREE.Group[] = [];
   constructor(private readonly mat: Paint, parent: THREE.Object3D, private readonly seed: number) {
     this.pusher = new Man(mat, this.o, seed);
+    this.bin = model(mat, M.bin(), this.o);
+    this.binCoal = model(mat, M.binCoal(), this.bin);
+    this.belt = model(mat, M.cartBelt(), this.bin);
     this.engine = model(mat, M.engine(), this.o);
     this.driver = new Man(mat, this.o, seed + 3, false, '#f1ede2');
     model(mat, M.cutter(), this.cutter);
@@ -175,7 +181,12 @@ export class MineStage {
   private bn = 0;
   private t = 0;
   /** The skip's round: what it does, since when, where from / to. */
-  private lift = { at: 0, stage: 'idle' as 'idle' | 'down' | 'load' | 'up' | 'tip', from: TOP, y: TOP, row: 0, next: 0 };
+  private lift = { at: 0, stage: 'idle' as 'idle' | 'down' | 'load' | 'up' | 'tip', from: TOP, y: TOP, row: 0, side: 'R' as MineSide, next: 0 };
+  /** Coal in the galleries' bins (0…1), and the chute from the bin to the skip. */
+  private readonly bins = new Map<string, number>();
+  private readonly chute: THREE.Group;
+  /** Game time of this frame. */
+  private step = 0;
   private carried = { stage: 'top' as 'top' | 'down' | 'low' | 'up', at: 0, y: 0.1, to: 0 };
   /** How busy the belt is (it runs on for a while). */
   private busy = 0;
@@ -227,6 +238,7 @@ export class MineStage {
       return o;
     });
     this.ropes = [this.rope(root), this.rope(root)];
+    this.chute = model(mat, M.chute(), root);
     this.skip = model(mat, M.skip(), root);
     this.skipCoal = model(mat, M.skipCoal(), this.skip);
     this.cage = model(mat, M.cage(), root);
@@ -300,12 +312,16 @@ export class MineStage {
   private sign(t: number): string {
     const { mine } = this, from = t * TERRITORY - 3, to = (t + 1) * TERRITORY + 3;
     let s = `${t < mine.owned}|${clamp(Math.round(mine.shaft * 2) / 2, from, to)}|${t === 0 && mine.rest}`;
-    for (const g of mine.galleries.values()) if (g.row >= from && g.row < to) s += `|${g.side}${g.row}:${g.len >= g.goal ? Math.round(g.len * 5) : Math.round(g.len * 2.5) * 2},${g.fan > 0},${this.workFace(g) !== null},${mine.along(g.side, g.row).filter(mine.isOpen).length}`;
+    for (const g of mine.galleries.values()) if (g.row >= from && g.row < to) s += `|${g.side}${g.row}:${g.len >= g.goal ? Math.round(lengthOf(mine, g) * 5) : Math.round(lengthOf(mine, g) * 2.5) * 2},${g.fan > 0},${this.workFace(g) !== null},${mine.along(g.side, g.row).filter(mine.isOpen).length}`;
     return s;
   }
   /** Where a gallery's seam is being cut (world x), or null. */
   private workFace(g: Gallery): number | null {
-    return this.mine.face(g) ? xAt(g.side, g.len) : null;
+    return this.mine.face(g) ? xAt(g.side, lengthOf(this.mine, g)) : null;
+  }
+  /** Is coal cut and taken away there? (Without miners the carts wait, empty.) */
+  private manned(g: Gallery): boolean {
+    return this.mine.face(g) !== null && g.cart > 0 && g.miner + g.cutter - g.broken.cutter > 0 && !this.mine.flooded(g);
   }
 
   private window(viewY: number): void {
@@ -356,7 +372,7 @@ export class MineStage {
     const galleries = [...mine.galleries.values()].filter((g) => g.row >= r0 && g.row < r1 && g.len > 0.02);
     for (const g of galleries) {
       const x = this.workFace(g), f = mine.face(g);
-      if (x !== null && f) rock.lumps.push(...faceLumps(x, floorOf(g.row), (g.len > f.a + 0.3 ? f.high : 1) * S, dirOf(g.side)));
+      if (x !== null && f) rock.lumps.push(...faceLumps(x, floorOf(g.row), (mine.left(f) < f.coal && lengthOf(mine, g) > f.a + 0.3 ? f.high : 1) * S, dirOf(g.side)));
     }
     if (rock.lumps.length) {
       const m = new THREE.InstancedMesh(LUMP_G, this.coal, rock.lumps.length);
@@ -422,19 +438,19 @@ export class MineStage {
       stripes(k, SHAFT[0], -3);
     }
     for (const g of rows) {
-      const y = floorOf(g.row), dir = dirOf(g.side), edge = xAt(g.side, 0), len = g.len * S;
+      const y = floorOf(g.row), dir = dirOf(g.side), edge = xAt(g.side, 0), cells = lengthOf(mine, g), len = cells * S;
       const [p, q] = dir > 0 ? [edge, edge + len] : [edge - len, edge];
       const things = mine.along(g.side, g.row).filter((f) => (f.kind === 'seam' ? mine.left(f) < f.coal : mine.isOpen(f)));
       if (len > 1) M.rails(k, dir > 0 ? p : p + 0.5, dir > 0 ? q - 0.5 : q, y);
       stripes(k, edge, y);
-      for (let d = 0.5; d < g.len - 0.25; d += 1) {
+      for (let d = 0.5; d < cells - 0.25; d += 1) {
         const f = things.find((f) => d > f.a - 0.1 && d < f.a + f.n + 0.2);
         // (A cave needs none; in a worked-out seam they are tall, and fewer.)
         if (f?.kind === 'pocket' || (f && Math.floor(d - f.a) % 2 === 0)) continue;
         M.prop(k, edge + dir * d * S, y, f ? f.high * S - 0.08 : S);
       }
       if (g.fan > 0) M.airPipe(k, dir > 0 ? p + 1.5 : p + 0.8, dir > 0 ? q - 0.8 : q - 1.5, y + 1.12);
-      if (g.len > 2.2 && g.row % 2) M.crateAt(k, edge + dir * 1.55 * S, y);
+      if (cells > 2.2 && g.row % 2) M.crateAt(k, edge + dir * 1.55 * S, y);
       for (const f of things) {
         if (f.kind !== 'pocket') continue;
         const u = xAt(f.side, f.a), v = xAt(f.side, f.a + f.n), x0 = Math.min(u, v), x1 = Math.max(u, v), seed = f.row * 7 + f.a;
@@ -522,6 +538,7 @@ export class MineStage {
   frame(dt: number, speed: number, open: number, viewY: number): void {
     const { mine } = this, step = Math.min(dt, 0.1) * (speed > 1 ? 1.8 : speed);
     this.t += step;
+    this.step = step;
     this.lightAge -= dt;
     this.window(viewY);
     this.build(1);
@@ -560,26 +577,44 @@ export class MineStage {
   /** The skip fetching coal from the galleries at work, the cage with the miners. */
   private drawShaft(step: number, down: boolean): void {
     const { mine, lift, carried: c, t } = this;
-    const rows = mine.running ? [...mine.galleries.values()].filter((g) => mine.face(g) && g.cart > 0 && g.miner + g.cutter > 0 && !mine.flooded(g)).map((g) => g.row) : [];
+    const jobs = mine.running ? [...mine.galleries.values()].filter((g) => this.manned(g)) : [], rows = jobs.map((g) => g.row);
+    const coal = (g: { side: MineSide; row: number }) => this.bins.get(`${g.side}${g.row}`) ?? 0.7;
+    // (Where nobody looks, the bins fill by themselves.)
+    for (const g of jobs) if (!this.crews.has(`${g.side}${g.row}`)) this.bins.set(`${g.side}${g.row}`, Math.min(1, coal(g) + step * 0.08));
     const deepest = Math.max(1, ...rows), pace = 1 / Math.max(1.6, (deepest * S) / 9);
     lift.at += step;
     const go = (stage: typeof lift.stage) => ((lift.stage = stage), (lift.at = 0), (lift.from = lift.y));
-    if (lift.stage === 'idle' && rows.length) {
-      lift.row = rows[lift.next++ % rows.length];
-      go('down');
+    this.chute.visible = false;
+    if (lift.stage === 'idle') {
+      // To the fullest bin.
+      const g = jobs.reduce<Gallery | null>((a, b) => (a && coal(a) >= coal(b) ? a : b), null);
+      if (g && coal(g) > 0.4) {
+        lift.next++;
+        lift.row = g.row;
+        lift.side = g.side;
+        go('down');
+      }
     } else if (lift.stage === 'down') {
       const to = floorOf(lift.row) - 0.95, u = clamp(lift.at * pace);
       lift.y = mix(lift.from, to, ease(u));
       if (u >= 1) go('load');
     } else if (lift.stage === 'load') {
-      if (lift.at > 1.3) {
+      const dir = dirOf(lift.side), y = floorOf(lift.row), from = xAt(lift.side, 0) + dir * M.BIN[0], to = SK + dir * 0.47;
+      // (On the left the chute crosses the cage's way: it waits till that is clear.)
+      if (dir < 0 && (c.stage === 'down' || c.stage === 'up' || Math.abs(c.y + 0.75 - y) < 1.1)) lift.at = 0;
+      const at = lift.at, out = ease(at / 0.45) * (1 - ease((at - 1.75) / 0.4));
+      this.chute.visible = out > 0.02;
+      this.chute.position.set(from, y, RZ);
+      this.chute.scale.set(Math.max(0.02, (Math.abs(from - to) - 0.02) * out), 1, 1);
+      this.chute.rotation.y = dir > 0 ? 0 : Math.PI;
+      if (at > 0.45 && at < 1.6) this.bins.set(`${lift.side}${lift.row}`, Math.max(0, coal(lift) - step));
+      for (let i = 0; i < 26; i++) {
+        const q = clamp((at - 0.45 - rnd(i) * 0.65) / 0.6);
+        if (q > 0 && q < 1) this.bit(q < 0.8 ? mix(from, to, q / 0.8) : mix(to, SK, (q - 0.8) / 0.2), y + mix(0.3, -0.06, q), RZ + (rnd(i * 3) - 0.5) * 0.26, 0.07 + rnd(i) * 0.04, i + t * 6);
+      }
+      if (at > 2.15) {
         go('up');
         this.tips++;
-      }
-      const dir = mine.gallery('R', lift.row)?.cart ? 1 : -1, y = floorOf(lift.row);
-      for (let i = 0; i < 16; i++) {
-        const q = clamp(lift.at * 1.4 - rnd(i) * 0.6);
-        if (q > 0 && q < 1) this.bit(mix(dir > 0 ? -1.35 : -3, SK + 0.05, q) + (rnd(i) - 0.5) * 0.2, y + mix(0.5, 0, q) + q * (1 - q) * 0.7, RZ + (rnd(i * 3) - 0.5) * 0.5, 0.08 + rnd(i) * 0.05, i + t * 6);
       }
     } else if (lift.stage === 'up') {
       const u = clamp(lift.at * pace);
@@ -598,19 +633,20 @@ export class MineStage {
     this.skip.visible = this.ropes[0].visible = mine.lift > 0;
     this.skip.position.set(SK, lift.y, RZ);
     this.skip.rotation.z = lift.stage === 'tip' ? Math.sin(clamp(lift.at) * Math.PI) * 0.35 : 0;
-    this.skipCoal.visible = (lift.stage === 'load' && lift.at > 0.5) || lift.stage === 'up' || (lift.stage === 'tip' && lift.at < 0.4);
+    this.skipCoal.visible = (lift.stage === 'load' && lift.at > 1) || lift.stage === 'up' || (lift.stage === 'tip' && lift.at < 0.4);
 
     // The cage: down with a shift, up again; at an alarm it stays up.
     c.at += step;
     const men = rows.length > 0 && !down, turn = (stage: typeof c.stage) => ((c.stage = stage), (c.at = 0));
-    if (c.stage === 'top' && men && c.at > 6) {
+    const crossed = lift.stage === 'load' && lift.side === 'L' && lift.at > 0;
+    if (c.stage === 'top' && men && c.at > 6 && !crossed) {
       c.to = floorOf(rows[Math.floor(rnd(this.lift.next) * rows.length)]) + 0.05;
       turn('down');
     } else if (c.stage === 'down') {
       const u = clamp(c.at * pace * 0.8);
       c.y = mix(0.1, c.to, ease(u));
       if (u >= 1) turn('low');
-    } else if (c.stage === 'low' && c.at > 5) turn('up');
+    } else if (c.stage === 'low' && c.at > 5 && !crossed) turn('up');
     else if (c.stage === 'up') {
       const u = clamp(c.at * pace * 0.8);
       c.y = mix(c.to, 0.1, ease(u));
@@ -696,13 +732,15 @@ export class MineStage {
   }
 
   private drawGallery(g: Gallery, crew: Crew, down: boolean): void {
-    const { mine, t } = this, y = floorOf(g.row), dir = dirOf(g.side), edge = xAt(g.side, 0), len = g.len * S;
+    const { mine, t } = this, y = floorOf(g.row), dir = dirOf(g.side), edge = xAt(g.side, 0), len = lengthOf(mine, g) * S;
     const X = (d: number) => edge + dir * d, facing = (a: number) => (dir > 0 ? a : Math.PI - a);
     const face = mine.face(g) !== null, digging = !face && g.len < g.goal - 1e-6, wet = mine.flooded(g);
-    const crewed = !down && !wet, work = crewed && face && mine.running && g.cart > 0;
+    const crewed = !down && !wet, manned = this.manned(g), work = crewed && manned && mine.running;
     // (Nobody waits in the dark: until the gallery gets there, those who dig are shown.)
-    const men = !crewed || g.len < 0.4 ? 0 : digging ? 2 : face ? g.miner : 0, room = Math.max(0, len - 1.2);
-    const carts = face ? Math.min(g.cart, Math.max(1, Math.floor(room / 1.02))) : 0;
+    const men = !crewed || g.len < 0.4 ? 0 : digging ? 2 : face ? g.miner : 0;
+    // The first cart stands by the bin at the shaft (`near`); up to `end` there is room behind it.
+    const near = M.BIN[0] + M.BIN[1] + 0.45, end = len - (g.cutter ? 3 : 0);
+    const carts = face ? Math.min(g.cart, Math.max(1, Math.floor((end - near - 0.4) / 1.02))) : 0;
     crew.fit(men, carts, face || digging ? g.fan : 0);
     const seed = g.row * 0.37, hack = (d: number, h: number, s: number, dust: string) => {
       for (let i = 0; i < 7; i++) {
@@ -725,33 +763,56 @@ export class MineStage {
     });
 
     // The carts go to the shaft and back, all together.
-    const near = 0.52, far = Math.max(near, len - (g.cutter ? 4.4 : 1.4) - (carts - 1) * 1.02), way = (far - near) / 2.1;
+    const far = Math.max(near, end - 1.4 - (carts - 1) * 1.02), way = (far - near) / 2.1;
     const T = 1.4 * carts + 2.4 + 2 * way, u = work ? mod(t + seed * 11, T) : 1.4 * carts + way + 1, tipT = 1.4 * carts;
     const out = clamp((u - tipT) / Math.max(0.01, way)), back = clamp((u - (T - way)) / Math.max(0.01, way));
     const d = u < tipT ? near : mix(near, far, u > T - way ? 1 - ease(back) : ease(out)), moving = work && far - near > 0.05 && ((out > 0 && out < 1) || back > 0);
+    let filled = 0;
     crew.carts.forEach((c, i) => {
       if (i >= carts) return;
       const v = (u - i * 1.4) / 1.4, tip = v > 0 && v < 1 ? Math.sin(ease(v) * Math.PI) * 1.05 : 0;
-      const full = u < tipT ? 1 - ease((v - 0.25) / 0.35) : u < tipT + way ? 0 : clamp(((u - tipT - way) / 2.4) * carts - (carts - 1 - i));
-      c.o.position.set(X(d + i * 1.02 - Math.sin(tip) * 0.1), y + 0.05 + Math.sin(tip) * 0.32, RZ);
-      c.o.rotation.z = tip * dir;
+      const full = !manned ? 0 : u < tipT ? 1 - ease((v - 0.25) / 0.35) : u < tipT + way ? 0 : clamp(((u - tipT - way) / 2.4) * carts - (carts - 1 - i));
+      // The first one tips into the bin, those behind it sideways on the belt.
+      const side = i > 0, at = d + i * 1.02;
+      c.o.position.set(X(side ? at : at - Math.sin(tip) * 0.1), y + 0.05 + Math.sin(tip) * 0.5, side ? RZ - Math.sin(tip) * 0.1 : RZ);
+      c.o.rotation.set(side ? tip : 0, 0, side ? 0 : tip * dir);
       c.heap.visible = full > 0.05;
       c.heap.position.y = -0.22 * (1 - full);
       if (tip > 0.3)
         for (let j = 0; j < 10; j++) {
           const q = clamp(v * 1.7 - 0.25 - rnd(j) * 0.6);
-          if (q > 0 && q < 1) this.bit(X(mix(0.1, -0.6, q)) + (rnd(j) - 0.5) * 0.2, y + mix(0.72, 0, q) + q * (1 - q) * 0.7, RZ + (rnd(j * 3) - 0.5) * 0.5, 0.08 + rnd(j) * 0.05, j + t * 6);
+          if (q > 0 && q < 1) this.bit(X(side ? at : mix(near - 0.72, near - 0.86, q)) + (rnd(j) - 0.5) * (side ? 0.7 : 0.3), y + mix(0.62, side ? 0.42 : 0.24, q), RZ + (side ? mix(0.6, M.BELT_Z, q) : (rnd(j * 3) - 0.5) * 0.5), 0.08 + rnd(j) * 0.05, j + t * 6);
         }
+      if (tip > 0.3 && v < 0.75) filled += this.step * 0.9;
     });
+    // Along the belt, from the cart that is being tipped to the bin.
+    const tipped = Math.floor(u / 1.4);
+    if (work && u < tipT && tipped > 0)
+      for (let j = 0; j < 9 * tipped; j++) {
+        const q = mod(j / (9 * tipped) + t * (0.9 / tipped), 1);
+        this.bit(X(mix(near + tipped * 1.02, near - 0.6, q)), y + 0.44, RZ + M.BELT_Z + (rnd(j) - 0.5) * 0.14, 0.075, j);
+      }
+    const key = `${g.side}${g.row}`, bin = clamp((this.bins.get(key) ?? (manned ? 0.7 : 0)) + filled);
+    if (face) this.bins.set(key, bin);
+    crew.bin.visible = carts > 0;
+    crew.bin.position.set(edge, y, RZ);
+    crew.bin.rotation.y = dir > 0 ? 0 : Math.PI;
+    // (The left side is turned round: its belt lies on the other side of the bin's own axis.)
+    crew.bin.scale.z = crew.bin.rotation.y ? -1 : 1;
+    crew.belt.visible = carts > 1;
+    crew.belt.position.x = M.BIN[0] + M.BIN[1] - 0.06;
+    crew.belt.scale.x = Math.max(0.1, (carts - 1) * 1.02 + 0.75);
+    crew.binCoal.visible = bin > 0.08;
+    crew.binCoal.position.y = -0.2 * (1 - bin);
     // Loading them.
     if (work && u > tipT + way && u < T - way)
       for (let i = 0; i < 6; i++) {
         const q = mod(t * 0.9 + i / 6, 1);
-        this.bit(X(mix(len - 0.4, d + (carts - 1) * 1.02, q)), y + 0.4 + Math.sin(q * Math.PI) * 0.7 + q * 0.3, RZ, 0.075, i + t * 5);
+        this.bit(X(mix(g.cutter ? end : len - 0.4, d + (carts - 1) * 1.02, q)), y + 0.4 + Math.sin(q * Math.PI) * 0.7 + q * 0.3, RZ, 0.075, i + t * 5);
       }
     const last = d + (carts - 1) * 1.02, pull = carts > 0 && crewed;
-    crew.engine.visible = crew.driver.o.visible = pull && g.engine > 0;
-    crew.pusher.o.visible = pull && !g.engine && len > 2;
+    crew.engine.visible = crew.driver.o.visible = pull && g.engine > 0 && last + 1.6 < end;
+    crew.pusher.o.visible = pull && !g.engine && last + 0.95 < end;
     if (g.engine) {
       crew.engine.position.set(X(last + 1.08), y + 0.05, RZ);
       crew.engine.rotation.y = dir > 0 ? 0 : Math.PI;

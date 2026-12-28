@@ -48,6 +48,7 @@ const beside = (what: Holds): { m: MineSim; f: Feature } => {
   }
   throw new Error(`no pocket with ${what}`);
 };
+import { lengthOf } from '../src/mine/ground';
 
 describe('a bánya földje', () => {
   it('ugyanaz a bánya mindig ugyanazt rejti, más bánya mást', () => {
@@ -333,5 +334,31 @@ describe('a bánya a játékban', () => {
     fresh.importState(prod.exportState());
     go(fresh, store, 60);
     expect(fresh.stationTotal(s.id)).toBe(0);
+  });
+
+  it('az akna melletti telepnél is akkora járatot rajzol, amibe a gép befér, és a végén a valódi hosszal ér össze', () => {
+    let seen = 0;
+    for (let seed = 1; seed < 40; seed++) {
+      const mine = new MineSim(seed);
+      mine.buyTerritory();
+      for (const f of mine.ground(1).features.filter((f) => f.kind === 'seam')) {
+        mine.dig(f.side, f.row, f.a, true);
+        const g = mine.gallery(f.side, f.row)!;
+        mine.add('cutter', g);
+        // (The machine is 2 cells long, a cart and its bin another one.)
+        expect(lengthOf(mine, g)).toBeGreaterThanOrEqual(3);
+        let was = 0;
+        for (g.len = f.a; g.len < f.a + f.n; g.len += 0.25) {
+          const len = lengthOf(mine, g);
+          expect(len).toBeGreaterThanOrEqual(Math.max(was, g.len));
+          expect(len).toBeLessThanOrEqual(f.a + f.n);
+          was = len;
+        }
+        g.len = f.a + f.n;
+        expect(lengthOf(mine, g)).toBeCloseTo(f.a + f.n);
+        if (f.a < 3) seen++;
+      }
+    }
+    expect(seen).toBeGreaterThan(20);
   });
 });

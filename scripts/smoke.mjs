@@ -78,7 +78,9 @@ async function mine(page) {
   check((await view.boundingBox())?.width === 1280, 'a bánya az egész képernyőt kitölti');
   await page.waitForTimeout(8000);
   await page.screenshot({ path: `${out}mine.png` });
-  await bug(page, 'A bánya belseje', 'hibak.html');
+  // (As deep in the mine: the dark behind the view is at its strongest. It must not cover the picture.)
+  await page.addStyleTag({ content: '.mnv-deep { opacity: 1 !important }' });
+  await bug(page, 'A bánya belseje', 'hibak.html', true);
   await back(view, 'a bánya belseje');
 }
 async function mill(page) {
@@ -220,12 +222,21 @@ async function chapters(page) {
 }
 
 /** A bug report: picture, place, a ring on the picture, a note — and out in a file. */
-async function bug(page, where, file) {
+async function bug(page, where, file, deep = false) {
   const name = `hiba feljegyzése (${where})`, note = `Próba: ${where} </script>`;
   await page.keyboard.press(',');
   const box = page.locator('.bug-box');
   if (!check(await box.waitFor({ timeout: 60_000 }).then(() => true, () => false), name)) return;
   check((await box.innerText()).includes(where), `${name}: tudja, hol vagyok`);
+  if (deep) {
+    const shades = await box.locator('.bug-pic img').evaluate((img) => {
+      const g = Object.assign(document.createElement('canvas'), { width: 40, height: 40 }).getContext('2d');
+      g.drawImage(img, img.naturalWidth * 0.35, img.naturalHeight * 0.3, img.naturalWidth * 0.3, img.naturalHeight * 0.4, 0, 0, 40, 40);
+      const d = g.getImageData(0, 0, 40, 40).data;
+      return new Set(Array.from({ length: 1600 }, (_, i) => `${d[i * 4] >> 4},${d[i * 4 + 1] >> 4},${d[i * 4 + 2] >> 4}`)).size;
+    });
+    check(shades > 12, `${name}: a képen a bánya is látszik (${shades} árnyalat)`);
+  }
   await box.locator('.bug-pic').click({ position: { x: 200, y: 120 } });
   // (Letters are the note's, not the game's keys.)
   await box.locator('textarea').fill(note);

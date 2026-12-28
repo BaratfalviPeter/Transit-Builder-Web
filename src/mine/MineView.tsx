@@ -46,7 +46,7 @@ import { GameClock } from '../render/GameCanvas';
 import { FrameLimiter, useQuality } from '../render/quality';
 import { Pin, placePins, type Pins } from '../ui/Pin';
 import { MineStage } from './MineStage';
-import { CH, S, clamp, ease, floorOf, mix, placeAt, xAt } from './ground';
+import { CH, S, clamp, ease, floorOf, mix, placeAt, lengthOf, xAt } from './ground';
 import { useMineSound } from './useMineSound';
 import '../factory/factory.css';
 import { MINE_UPGRADES } from '../sim/upgrades';
@@ -306,7 +306,7 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
   const why = placing && over ? mine.addProblem(placing, over) : null;
   const mark = tool === 'drill' ? overPocket : (over ?? sel);
   const markKey = mark
-    ? JSON.stringify('id' in mark ? [mark.side, mark.row, mark.a, mark.a + mark.n, mark.high, 'on'] : [mark.side, mark.row, 0, Math.max(mark.goal, mark.len, 1), 1, !placing ? 'on' : why ? 'bad' : 'drop'])
+    ? JSON.stringify('id' in mark ? [mark.side, mark.row, mark.a, mark.a + mark.n, mark.high, 'on'] : [mark.side, mark.row, 0, Math.max(mark.goal, lengthOf(mine, mark), 1), 1, !placing ? 'on' : why ? 'bad' : 'drop'])
     : '';
   useEffect(() => {
     if (!markKey) return stage.setPick(null);
@@ -600,7 +600,7 @@ interface CardProps {
   onRepair: () => void;
 }
 function GalleryCard({ pins, mine, g, poor, onAdd, onRemove, onRepair }: CardProps) {
-  const r = mine.galleryReport(g), mend = mine.repairCost(g), mid = Math.round(Math.max(1, g.len) / 2);
+  const r = mine.galleryReport(g), mend = mine.repairCost(g), mid = Math.round(Math.max(1, lengthOf(mine, g)) / 2);
   const at = useMemo(() => new THREE.Vector3(xAt(g.side, mid), floorOf(g.row) + S * 1.1, 0.3), [g, mid]);
   const goes = r.seam ? null : mine.next(g.side, g.row);
   return (

@@ -63,6 +63,9 @@ function styles(): string {
 
 const depth = (e: Element) => Number.parseInt(getComputedStyle(e).zIndex, 10) || 0;
 
+/** Is `o` behind its sibling `e`? Of two at the same depth the later one is on top. */
+const behind = (o: Element, e: Element) => depth(o) < depth(e) || (depth(o) === depth(e) && !!(o.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING));
+
 /**
  * The page without the 3D view, as an SVG: what is behind it (`under`: the backgrounds only) or what is over it.
  * The view itself is drawn between the two: an image inside the SVG would stay empty in Safari.
@@ -77,7 +80,7 @@ function page(css: string, under: boolean): string {
   // From the view up to the page: these lie behind it, and what is beside them behind or before.
   for (let e: HTMLElement | null = shown; e && e !== root; e = e.parentElement) {
     if (!under) twin(e).style.background = 'none';
-    for (const o of Array.from(e.parentElement!.children)) if (o instanceof HTMLElement && o !== e && (under || depth(o) < depth(e))) twin(o).style.display = 'none';
+    for (const o of Array.from(e.parentElement!.children)) if (o instanceof HTMLElement && o !== e && under !== behind(o, e)) twin(o).style.display = 'none';
   }
   seen.forEach((from, i) => {
     const to = made[i];

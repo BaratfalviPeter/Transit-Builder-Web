@@ -10,12 +10,12 @@ import { gable, lamp, person, tree } from '../render/modelParts';
 import { cylZ } from '../plant/models';
 import { KINDS, type PlaceKind } from '../sim/town';
 
-const kit = (f: (k: Kit) => void): Geoms => {
+export const kit = (f: (k: Kit) => void): Geoms => {
   const k = new Kit();
   f(k);
   return k.build();
 };
-const cached = <A extends unknown[]>(f: (...a: A) => Geoms) => {
+export const cached = <A extends unknown[]>(f: (...a: A) => Geoms) => {
   const done = new Map<string, Geoms>();
   return (...a: A): Geoms => {
     const key = a.join();

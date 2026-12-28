@@ -7,13 +7,14 @@ import { chromium } from 'playwright';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { createServer, preview } from 'vite';
 
-/** The saved game (the city just big enough for buses inside), with a refinery put in near the middle of the map (it has none), and where that is. */
+/** The saved game (its village ready to become a small town), with a refinery put in near the middle of the map (it has none), and where that is. */
 async function savedGame() {
-  const data = JSON.parse(gunzipSync(readFileSync(new URL('../tests/fixtures/save-v1.json.gz', import.meta.url))).toString());
-  const houses = data.city.buildings;
-  for (let k = 0; houses.reduce((a, b) => a + b.level, 0) < 90; k++) if (houses[k % houses.length].level < 5) houses[k % houses.length].level++;
+  const raw = JSON.parse(gunzipSync(readFileSync(new URL('../tests/fixtures/save-v1.json.gz', import.meta.url))).toString());
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   const S = await vite.ssrLoadModule('/src/sim/index.ts');
+  const data = S.migrate(raw);
+  Object.assign(data.city, { steady: S.STEADY_DAYS, lit: true });
+  data.game.money = Math.max(data.game.money, 60_000);
   const terrain = new S.TerrainStore({ seed: 1 });
   terrain.load(S.mapOf(data));
   const n = data.map.size, spots = [];
@@ -96,14 +97,24 @@ async function plant(page) {
   await page.screenshot({ path: `${out}plant.png` });
   await back(view, 'az erőmű belseje');
 }
-/** The city opens by itself at 2000 people; a road is drawn in it. */
+/** The village is raised to a small town: the question, the holiday, life again; then a road and buses are drawn in it. */
 async function town(page) {
-  const name = 'a város belseje', enter = page.getByText('Belépek a városba');
-  if (!check(await enter.waitFor({ timeout: 60_000 }).then(() => true, () => false), `${name}: megnyílik 2000 lakosnál`)) return;
-  await enter.click();
-  const view = page.locator('.fv');
-  // (Big enough for buses, too: said once.)
-  check(await page.getByText('Jöhet a busz!').waitFor({ timeout: 60_000 }).then(() => true, () => false), `${name}: a busz bejelentése`);
+  const name = 'a város belseje', view = page.locator('.fv'), seen = (what) => what.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+  const raise = page.locator('.citycard .cty__go');
+  if (!check(await seen(raise), 'a város kártyáján ott a gomb')) return;
+  // (Far away the card is tiny.)
+  await raise.dispatchEvent('click');
+  const box = page.locator('.ctw .ui-over__box');
+  check((await seen(box)) && /1\. szint → 2\. szint/i.test(await box.innerText()), 'szintlépés előtt: mi jön, és mennyi kell majd');
+  await page.screenshot({ path: `${out}town-ask.png` });
+  await box.locator('.is-main').click();
+  check(await seen(page.getByText('Gratulálunk!')), 'szintlépés: gratuláció, bent a városban');
+  await page.waitForTimeout(5000);
+  await page.screenshot({ path: `${out}town-feast.png` });
+  await page.getByText('Ünnepeljünk!').click();
+  await view.getByText('Kezdődjön az élet!').click();
+  check(await seen(view.getByText('A 3. szinthez')), 'az ünnep után: mi kell a következő szinthez');
+  check(await seen(page.getByText('Jöhet a busz!')), `${name}: a busz bejelentése`);
   await page.getByText('Később').first().click();
   check(await view.getByText('Hogy megy a város?').waitFor({ timeout: 90_000 }).then(() => true, () => false), 'a város kártyája');
   const roads = async () => Number.parseInt(await view.locator('.fv-tool__cost').first().innerText(), 10), had = await roads();

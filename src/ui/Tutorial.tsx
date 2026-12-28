@@ -5,7 +5,7 @@
  */
 
 import { useState } from 'react';
-import { GOAL_POPULATION, HALF_POPULATION } from '../sim';
+import { CITY_LEVELS, TOP_LEVEL } from '../sim';
 import { usePause } from './Guide';
 import './tutorial.css';
 
@@ -26,8 +26,8 @@ const PAGES: Page[] = [
           között, és ebből keresel.
         </p>
         <p className="tut__goal">
-          🎯 A cél: nőjön a város <b>{GOAL_POPULATION.toLocaleString('hu-HU')} lakosra</b>. Félúton, {HALF_POPULATION.toLocaleString('hu-HU')} lakosnál is
-          szólunk; ez egy bétateszt, a cél után is játszhatsz tovább.
+          🎯 A cél: az üres telekből legyen <b>{CITY_LEVELS[TOP_LEVEL].name.toLowerCase()}</b>, {CITY_LEVELS[TOP_LEVEL].people.toLocaleString('hu-HU')} lakossal. Deszkából és
+          áruból alapítod meg a várost, aztán {TOP_LEVEL} szinten át te fejleszted. A cél után is játszhatsz tovább.
         </p>
       </>
     ),

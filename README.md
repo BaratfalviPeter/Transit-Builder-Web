@@ -2,8 +2,8 @@
 
 Magyar nyelvű, böngészős 3D logisztikai és városépítő játék. Te kötöd össze az
 iparágakat és a várost: utat, sínt, állomást, raktárat építesz, járatokat
-indítasz, és figyelsz a pénzre. A város csak akkor nő tovább, ha ellátod. A cél
-10 000 lakos (félúton, 5000-nél is szól a játék).
+indítasz, és figyelsz a pénzre. A város üres telekkel indul: te alapítod meg, és
+öt szinten át te fejleszted megyeszékhellyé (10 000 lakos). Ez a cél.
 
 **Stack:** React 18 · React Three Fiber · drei · Three.js · Vite · TypeScript
 
@@ -30,7 +30,7 @@ A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egysz
 
 A játék 1970-ben indul, egy nap egy másodperc. Új játéknál választhatsz:
 
-- **Kezdjük!** – négy rövid fejezet (kb. 20–30 perc), $15 000 kezdőpénzzel: fatelep → gyár → bánya és erőmű → a város belseje.
+- **Kezdjük!** – négy rövid fejezet (kb. 20–30 perc), $15 000 kezdőpénzzel: fatelep → gyár → városalapítás → áram a városnak.
   A kártya bal oldalt egyszerre egy feladatot mutat, a „Mutasd” odaviszi a kamerát. Ami később jön, azon lakat van. Minden fejezet
   végén pénzjutalom jár (összesen $35 000), és a fejezetek alatt nem lehet csődbe menni. A végén minden megnyílik.
 - **Mindent nyiss meg** – $50 000 kezdőpénz, semmi nincs lezárva. (A kártyán a „kihagyom” menet közben is ezt teszi.)
@@ -56,7 +56,7 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 | Fatelep | deszka | Gyár vagy a város |
 | Gyár | áru (deszkából) | Város |
 | Olajfúró | olaj, csővezetéken | Olajdepó → Finomító |
-| Finomító | benzin (olajból) | Város (gyorsabban nő tőle) |
+| Finomító | benzin (olajból) | Város (a 3. szinttől kell neki) |
 
 - Egy ipar csak akkor termel, ha van megállója, és abban van hely. A bányát, a fatelepet, a gyárat, az erőművet és a finomítót előbb belül is ki kell építeni.
 - Egy térképen több is van a legtöbb iparból; a helyüket a térkép adja, te a szállítást építed.
@@ -109,9 +109,28 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 - **Sima / jó / prémium benzin:** a jobbért többet fizet a város, de krakkolt benzin kell bele.
 - Tovább is bővíthető: keverő, labor, krakkoló, új égők. A jó és a prémium benzinhez keverő és krakkoló kell. Régi mentésben a meglévő finomító kész berendezést kap.
 
+### A város szintjei
+
+A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kártyáján.
+
+| Szint | Lakos | Ami kell hozzá | Ára | Mit hoz |
+|---|---|---|---|---|
+| 0. Üres telek | – | – | – | tábla, kitűzött házhelyek |
+| 1. Falu | 1500 | összesen 120 deszka, 60 áru | – | a város belseje |
+| 2. Kisváros | 3500 | havi 50 áru, 30 deszka | $10 000 | busz |
+| 3. Város | 5500 | havi 70 áru, 40 deszka, 15 benzin | $25 000 | villamos |
+| 4. Nagyváros | 8000 | havi 90 áru, 50 deszka, 25 benzin | $50 000 | metró |
+| 5. Megyeszékhely | 10 000 | havi 110 áru, 60 deszka, 35 benzin | $80 000 | 🏆 kész a megye |
+
+- A 2. szinttől az **áram 80%-a** is kell, és hogy bent az **emberek 80%-a odaérjen**, ahova menne.
+- Mindennek **egyszerre, 30 napig** kell meglennie. Ha valami elmarad, a napok lassan visszacsúsznak; ha megvolt, a gomb ott marad, amíg meg nem nyomod.
+- **Ünnep:** minden szintlépés után megáll az élet a városban (kint minden megy tovább). Nem kér semmit, a szállítmányok árát félreteszi, te pedig nyugodtan átépítheted az utakat. A „▶ Kezdődjön az élet!” indítja újra, vagy 60 nap után magától.
+- Régi mentésben a lakók maradnak, a város a nekik megfelelő szintet kapja.
+
 ### A város belseje
 
-- **2000 lakosnál nyílik meg.** Kijelölés → városra kattintva **„Belépés a városba”**. A főtér kész utcákkal fogad, onnantól minden utat te húzol.
+- **Az alapításkor nyílik meg**, de az üres telket és az építkezést is megnézheted belülről. Kijelölés → városra kattintva **„Belépés a városba”**. A főtér kész utcákkal fogad, onnantól minden utat te húzol.
+- **Szintenként új városháza** épül a főtéren, és amíg nincs áram, sötét a város.
 - **Az épületek maguktól jelennek meg.** Minden háznak színe van, és a lakói a hozzá illő helyre járnak: piros tető → piac, kék → irodaház, sárga → üzem, zöld → iskola, lila → mozi. Kösd össze őket!
 - **Az út fogy:** negyedévente kapsz újat, és mellé választhatsz egy ajándékot (híd, lámpa, körforgalom, gyorsút vagy még több út). A boltban pénzért is vehetsz, de útból negyedévente csak két csomagot. Amit elbontasz, az visszakerül a készletbe.
 - **Egyre több az autó.** Ha valahová túl sokan várnak hiába, megtelik a piros kör, és egy időre bezár. Segít a második út, a lámpa, a körforgalom és a házak fölött futó gyorsút.
@@ -126,7 +145,7 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 
 - **Az emberek maguk döntenek:** ha a vonallal gyorsabb (a sétát és a várakozást is számolva), otthon hagyják az autót. Átszállni is tudnak. A jegyek a fenntartásnak csak egy részét hozzák vissza: a haszon a kevesebb dugó.
 - **Az árut furgonok hordják** a kapuktól a piacokra. Kapu ott van, ahol kint megálló áll a város oldalán.
-- **Visszahat a térképre:** ha bent simán megy a közlekedés, a város gyorsabban nő; ha bedugul, alig, ha sok ház nincs bekötve, egyáltalán nem. A lakók utazásai pénzt is hoznak.
+- **Visszahat a térképre:** a következő szinthez az emberek 80%-ának oda kell érnie, ahova menne, és ne legyen sok bekötetlen ház. A lakók utazásai pénzt is hoznak.
 
 ### Utak
 
@@ -164,7 +183,7 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 - **Kihasználtság és forgalom:** járatonként látszik, mennyire van tele, mennyit vár és áll dugóban, tanáccsal együtt. A „Forgalom” nézet zöldtől pirosig színezett vonallal mutatja a dugókat az utakon.
 - **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
 - **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Nagy hálózatnál **nyereségadó** is: $4000 havi haszonig nincs, fölötte 30%, $10 000 fölött 50%; amit abban a hónapban építesz vagy veszel, az után nem jár. Hat mínuszos hónap után csőd.
-- **Város:** árut, deszkát és benzint kér. Kb. 1600 lakosig magától nő, fölötte csak akkor, ha kap elég árut és deszkát, és az áramigényének legalább 80%-a megvan. 2000 lakostól a belső közlekedés is számít. 5000 lakos fölött a kereslet és az áramigény már lassabban nő. A benzin gyorsítja. A kártyája **havonta** számol (az utolsó két hónap átlaga): mennyi érkezik most, mennyi kell a fejlődéshez, és mennyi hiányzik még. Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár.
+- **Város:** árut, deszkát és benzint vesz. A kártyája **havonta** számol (az utolsó két hónap átlaga). Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár. 5000 lakos fölött a kereslet és az áramigény már lassabban nő.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
 - **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
 - **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is.
@@ -231,6 +250,7 @@ dev/         Vite-bővítmény a modellszerkesztőhöz
 ```
 
 - `sim/mine.ts`, `sim/mill.ts`, `sim/factory.ts`, `sim/plant.ts` és `sim/refinery.ts`: a bánya, a fatelep, a gyár, az erőmű és a finomító belsejének szabályai; az azonos nevű mappák (`src/mine/`, `src/refinery/`…) csak kirajzolja és kezeli őket.
+- `sim/CityDevelopment.ts` és `sim/cityLevels.ts`: a város szintjei, igényei, az ünnep (az ablakok: `src/ui/CityCard.tsx`, `CityWindows.tsx`).
 - `sim/town.ts`, `sim/townTraffic.ts` és `sim/transit.ts`: a város belsejének szabályai, forgalma és tömegközlekedése (`src/town/` rajzolja).
 - `sim/transport.ts`: a kamionok és vonatok mozgása; a legnagyobb és legkényesebb fájl.
 - Az állapotot megfigyelhető tárolók tartják (`TerrainStore`, `GameState`, `TransportSim`…), a React `useSyncExternalStore`-ral olvassa őket.
@@ -248,6 +268,7 @@ eszközeivel, percekig futtatja rajtuk a szimulációt, és azt nézi, hogy:
 - betartja-e a raktár a korlátokat, és nem tűnik-e el semmi;
 - járható-e minden, amit az úttervező megépített;
 - azt adja-e a bánya, a fatelep, a gyár, az erőmű és a finomító, amit bent kiépítettek, elfogynak-e a telepek, visszanő-e az erdő;
+- a város szintjei: alapítás, feltételek, ünnep, régi mentés;
 - célba érnek-e a város lakói, nem ragad-e be a belső forgalom, segít-e a lámpa és a körforgalom;
 - jól szólnak-e a jelzések, számolnak-e a szerződések;
 - mentés és visszatöltés után ugyanaz-e a játék.

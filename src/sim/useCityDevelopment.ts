@@ -57,7 +57,7 @@ export function CityDriver(): null {
   useEffect(
     () =>
       production.subscribe(() => {
-        production.setNeed(city.powerDemand(), city.winterShare(), game.getSnapshot().dateMs);
+        production.setNeed(city.powerDemand(true), city.winterShare(), game.getSnapshot().dateMs);
         city.setPower(production.powerSupply());
       }),
     [city, production, game],
@@ -77,6 +77,7 @@ export function CityDriver(): null {
       if (days <= 0) return;
       last = now;
       city.advance(days, now);
+      for (const [line, amount] of city.takeDue()) game.earn(amount, line);
     });
   }, [city, game]);
   return null;

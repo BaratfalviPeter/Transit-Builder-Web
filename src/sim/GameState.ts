@@ -67,7 +67,6 @@ export interface GameSave {
   /** Date (ms) the goal population was first reached, if it was. */
   goalAt?: number | null;
   /** The same of the halfway point (missing: a save from when that was the goal). */
-  halfAt?: number | null;
 }
 
 /** One closed month for the statistics window (kept HISTORY_MONTHS back). */
@@ -120,7 +119,6 @@ export interface GameSnapshot {
   history: readonly MonthRecord[];
   /** Date (ms) the goal population was reached, or null. */
   goalAt: number | null;
-  halfAt: number | null;
 }
 
 /** Game starts on 1 January 1970. */
@@ -141,7 +139,6 @@ export class GameState {
   private negMonths = 0;
   private history: MonthRecord[] = [];
   private goalAt: number | null = null;
-  private halfAt: number | null = null;
 
   // Clock
   private dateMs = START_DATE_MS;
@@ -284,7 +281,6 @@ export class GameState {
       negMonths: this.negMonths,
       history: this.history,
       goalAt: this.goalAt,
-      halfAt: this.halfAt,
     };
   }
 
@@ -295,10 +291,9 @@ export class GameState {
   }
 
   /** The goal, or halfway to it, was reached now (once). */
-  reachGoal(half = false): void {
-    if ((half ? this.halfAt : this.goalAt) !== null) return;
-    this.halfAt ??= this.dateMs;
-    if (!half) this.goalAt = this.dateMs;
+  reachGoal(): void {
+    if (this.goalAt !== null) return;
+    this.goalAt = this.dateMs;
     this.publish();
   }
 
@@ -318,8 +313,7 @@ export class GameState {
     this.loan = s?.loan ?? 0;
     this.negMonths = s?.negMonths ?? 0;
     this.history = (s?.history ?? []).map((r) => ({ ...r, cat: { ...emptyBooks().cat, ...r.cat } }));
-    this.halfAt = s?.halfAt ?? s?.goalAt ?? null;
-    this.goalAt = s && 'halfAt' in s ? (s.goalAt ?? null) : null;
+    this.goalAt = s?.goalAt ?? null;
     if (this.isBankrupt()) this.speed = 0;
     else if (this.speed === 0 && !s) this.speed = 1;
     this.publish();
@@ -401,7 +395,6 @@ export class GameState {
       bankrupt: this.isBankrupt(),
       history: this.history,
       goalAt: this.goalAt,
-      halfAt: this.halfAt,
     };
   }
 

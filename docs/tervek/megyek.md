@@ -39,7 +39,7 @@ A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az 
 
 ### Lépcsők
 
-**Képekben: [látványterv, a város szintjei](varos-szintek/README.md)** (2026-12-28, jóváhagyásra vár).
+**Képekben: [látványterv, a város szintjei](varos-szintek/README.md)** (2026-12-28, jóváhagyva; az 1–5. szint és az ünnep MEGÉPÍTVE).
 
 ✅ A felhasználó döntései (2026-12-28):
 
@@ -51,17 +51,18 @@ A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az 
 
 💡 A szintek a meglévő nyitásokhoz igazodnak:
 
-| Szint | Lakos | Mit nyit | Áru / hó | Deszka / hó | Benzin / hó | Áram |
-|---|---|---|---|---|---|---|
-| 0 | 0 | üres telek | összesen 60 | összesen 120 | – | – |
-| 1 | 1500 | a város belseje, bánya, erőmű | ❓ | ❓ | – | ❓ |
-| 2 | 3500 | busz | 215 | 108 | 161 | 1750 MW |
-| 3 | 5500 | villamos | 295 | 148 | 221 | 2610 MW |
-| 4 | 8000 | metró | 320 | 160 | 240 | 3180 MW |
-| 5 | 10 000 | a megye célja | 340 | 170 | 255 | 3630 MW |
-| 6–10 | ❓ | szintenként új városrész | + egy-egy másik megye áruja | | | |
+✅ Az első öt szint, ahogy a játékban van (`src/sim/cityLevels.ts`): ennyi kell, hogy a város **odáig** eljusson.
 
-📏 A 2–5. szint sorai a **mostani szabályokkal** számolt teljes havi kereslet, kerekítve. Télen az áramigény legfeljebb 1,3-szeres. Más megye áruja még nincs benne.
+| Szint | Lakos | Mit nyit | Áru / hó | Deszka / hó | Benzin / hó | Ár |
+|---|---|---|---|---|---|---|
+| 1 | 1500 | a város belseje | összesen 60 | összesen 120 | – | – |
+| 2 | 3500 | busz | 50 | 30 | – | $10 000 |
+| 3 | 5500 | villamos | 70 | 40 | 15 | $25 000 |
+| 4 | 8000 | metró | 90 | 50 | 25 | $50 000 |
+| 5 | 10 000 | a megye célja | 110 | 60 | 35 | $80 000 |
+| 6–10 | ❓ | szintenként új városrész | + egy-egy másik megye áruja | | | ❓ |
+
+A 2. szinttől az áram 80%-a és a 80% odaérés is kell. A benzin azért kevés, mert térképenként egy olajfúró van. A város ennél jóval többet is megvesz teljes áron (10 000 lakosnál havi 340 áru, 170 deszka, 255 benzin).
 
 📏 5000 lakos fölött a kereslet szándékosan laposabb (`BIG`), mert a kinti utak nem bírnák. A más megyéből jövő áru pont ezt a hiányzó igényt pótolhatja.
 
@@ -72,8 +73,8 @@ A gond, amit meg kell oldani: 10 megyénél a játékos ne ugráljon folyton az 
 ✅ A feltételeknek **tartósan** kell teljesülniük, nem egy pillanatra. 💡 Ez egy teljes hónap (30 nap):
 
 1. ✅ **Forgalom:** az emberek legalább 80%-a odaér, ahova menne. **Fix határ**, minden lépcsőn ugyanannyi; később a játék nehézsége emelheti vagy csökkentheti.
-2. ✅ **Beszállítás:** lépcsőnként egy konkrét, kiírt igény, amit **stabilan** el kell érni, pl. „60 áru / hó” (nem százalék). 📏 Most a növekedéshez a kereslet 25%-a elég, ez a gombhoz kevés. ❓ A pontos számok lépcsőnként, bottal kimérve.
-3. 💡 **Áram:** legalább 80% (📏 ez a mostani határ is).
+2. ✅ **Beszállítás:** lépcsőnként egy konkrét, kiírt igény, amit **stabilan** el kell érni, pl. „60 áru / hó” (nem százalék). ✅ Bottal kimérve, lásd fent.
+3. ✅ **Áram:** legalább 80% (📏 ez a mostani határ is).
 4. 💡 **Más megye áruja:** csak a magasabb lépcsőkön, és csak ha már van második megye.
 
 💡 **Hogyan számol:** minden feltételnek saját sávja van. Amíg mind teljesül, gyűlnek a napok (0–30). Ha valamelyik kiesik, a számláló lassan visszacsúszik, nem nullázódik, hogy egy rossz nap ne vigyen el egy hónapot.

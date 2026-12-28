@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { CellType, useCity, useCitySnapshot, useGame, useGameSnapshot, useInteriorSnapshot, useInteriorStore, useTerrainStore, type GameSpeed } from '../sim';
+import { CITY_LEVELS, CellType, cityWindow, useCity, useCityWindow, useCitySnapshot, useGame, useGameSnapshot, useInteriorSnapshot, useInteriorStore, useTerrainStore, type GameSpeed } from '../sim';
 import { PARTY, RIDES, RIDE_KINDS, type Line, type Plan, type Ride } from '../sim/transit';
 import { GOODS, GOOD_KINDS, KINDS, PLACE_KINDS, TH, TW, cell, inTown, patience, type Good, type Place, type TownReport, type TownSim } from '../sim/town';
 import { play } from '../audio/engine';
@@ -15,6 +15,7 @@ import { CAMERA_KEYS } from '../factory/hallView';
 import { clamp, ease, mix } from '../factory/FactoryStage';
 import { GameClock } from '../render/GameCanvas';
 import { FrameLimiter, useQuality } from '../render/quality';
+import { CityProgress, levelName } from '../ui/CityCard';
 import { Pin, placePins, type Pins } from '../ui/Pin';
 import { TownStage, middle, type Mark } from './TownStage';
 import type { Draft } from './TransitStage';
@@ -38,7 +39,7 @@ export function TownView() {
   const map = useTerrainStore().getMap();
   const city = useCity();
   useCitySnapshot();
-  return open && map.cells[open[0]][open[1]] === CellType.CityCenter && city.town.founded ? <Inside key={open.join()} town={city.town} /> : null;
+  return open && map.cells[open[0]][open[1]] === CellType.CityCenter ? <Inside key={`${open.join()} ${city.town.founded}`} town={city.town} /> : null;
 }
 
 // ---------------------------------------------------------------- 3D
@@ -59,7 +60,7 @@ function Scene({ stage, look, pins, keys, draws, onPointer }: { stage: TownStage
   const q = useQuality();
   const now = useRef<Look | null>(null);
   useEffect(() => () => stage.dispose(), [stage]);
-  const eco = q.preset === 'eco', shade = useRef(0);
+  const eco = q.preset === 'eco', shade = useRef(0), sky = useRef('0.00');
   useEffect(() => {
     gl.toneMappingExposure = 0.95;
     gl.shadowMap.autoUpdate = !eco;
@@ -85,6 +86,9 @@ function Scene({ stage, look, pins, keys, draws, onPointer }: { stage: TownStage
     camera.lookAt(n.x, 0, n.z);
     camera.updateMatrixWorld();
     stage.frame(dt);
+    // (The evening of a holiday: the sky behind the picture.)
+    const eve = stage.show.eve.toFixed(2);
+    if (eve !== sky.current) gl.domElement.closest<HTMLElement>('.twn')?.style.setProperty('--eve', (sky.current = eve));
     // The picture, then the lines (or what is below the ground) over it.
     const over = stage.transit;
     gl.autoClear = true;
@@ -188,6 +192,7 @@ function Inside({ town }: { town: TownSim }) {
   const game = useGame();
   const snap = useGameSnapshot();
   const city = useCitySnapshot();
+  const dev = useCity();
   const q = useQuality();
   useSyncExternalStore(town.subscribe, town.getVersion);
   const eco = q.preset === 'eco';
@@ -197,8 +202,14 @@ function Inside({ town }: { town: TownSim }) {
   const [keys] = useState(() => new Set<string>());
   const [look] = useState<Look>(() => ({ x: -5, z: 0.5, far: 42, az: 0.12, el: 0.98 }));
   useTownSound(town, look);
+  const { level, holiday, lit } = city, done = city.site?.done ?? 0;
+  useEffect(() => stage.show.set({ level, done, holiday, lit }), [stage, level, done, holiday, lit]);
+  useEffect(() => {
+    stage.show.onBang = () => play('firework', { gain: 0.5, pan: Math.random() - 0.5, gap: 0.12 });
+  }, [stage]);
 
-  const [tool, setTool] = useState<Tool>('road');
+  const founded = town.founded, feast = city.holiday !== null, asked = useCityWindow();
+  const [tool, setTool] = useState<Tool>(founded ? 'road' : null);
   const [hover, setHover] = useState(-1);
   /** First end of a fast road. */
   const [from, setFrom] = useState(-1);
@@ -219,7 +230,9 @@ function Inside({ town }: { town: TownSim }) {
   useEffect(() => {
     if (snap.bankrupt) store.close();
   }, [snap.bankrupt, store]);
-  useEffect(() => town.welcome(), [town, mapSeed]);
+  useEffect(() => {
+    if (town.founded) town.welcome();
+  }, [town, mapSeed]);
 
   const complain = (text: string | null) => {
     if (!text) return;
@@ -403,6 +416,8 @@ function Inside({ town }: { town: TownSim }) {
     const dir = CAMERA_KEYS[e.code];
     if (dir) return void keys.add(dir);
     if (e.repeat) return;
+    if (e.code === 'Escape' && cityWindow.get()) return cityWindow.set(null);
+    if (cityWindow.get()) return;
     if (e.code === 'Escape') {
       if (linePen?.stop()) redraw((n) => n + 1);
       else if (from >= 0) setFrom(-1);
@@ -412,6 +427,7 @@ function Inside({ town }: { town: TownSim }) {
       stopPen.turn();
       redraw((n) => n + 1);
     } else if (e.code === 'KeyE' && ride) setStops(!stops);
+    else if (!founded) return;
     else if (e.code === 'KeyV') pick(null);
     else if (e.code === 'KeyB') pick('erase');
     else if (/^Digit[1-9]$/.test(e.code)) act(Number(e.code.slice(5)) - 1);
@@ -450,7 +466,7 @@ function Inside({ town }: { town: TownSim }) {
 
   return (
     <div className={`ui fv mnv twn${ride === 'metro' ? ' is-below' : ride ? ' is-lines' : ''}${leaving ? ' is-leaving' : ''}`} onContextMenu={(e) => e.preventDefault()}>
-      <RideOpened town={town} onEnter={(k) => pick(k)} />
+      {!feast && !asked && <RideOpened town={town} onEnter={(k) => pick(k)} />}
       <Canvas
         className="fv-canvas"
         frameloop={q.fps > 0 ? 'demand' : 'always'}
@@ -478,8 +494,10 @@ function Inside({ town }: { town: TownSim }) {
       </div>
 
       <div className="ui-card fv-top">
-        <b>🏙️ A város belseje</b>
-        <span>👥 {city.population.toLocaleString('hu-HU')} lakos</span>
+        <b>
+          {CITY_LEVELS[level].icon} {founded ? 'A város belseje' : 'A városod telke'}
+        </b>
+        {founded && <span>👥 {city.population.toLocaleString('hu-HU')} lakos</span>}
         <span className={`fv-money${snap.money < 0 ? ' is-minus' : ''}`}>{money(snap.money)}</span>
         <span className="fv-speed">
           {([[0, '⏸', 'Szünet (Szóköz)'], [1, '▶', 'Normál'], [3, '▶▶', 'Gyors (T)']] as Array<[GameSpeed, string, string]>).map(([s, label, title]) => (
@@ -492,6 +510,38 @@ function Inside({ town }: { town: TownSim }) {
       <button type="button" className="ui-card fv-close" onClick={close} title="Esc">
         ← Vissza a térképre
       </button>
+
+      <div className="twn-left">
+        <div className="ui-card twn-feast">
+          <b>
+            {CITY_LEVELS[level].icon} {levelName(level)}
+          </b>
+          <CityProgress city={city} dev={dev} />
+        </div>
+        {gift && (
+          <div className="ui-card twn-gift" key={`g${town.gifts.length}`}>
+            <b>🎁 Negyedévi ajándék{town.gifts.length > 1 ? ` (${town.gifts.length})` : ''}: melyik legyen?</b>
+            <div>
+              {gift.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  title={GOODS[g].hint}
+                  onClick={() => {
+                    town.choose(g);
+                    play('levelUp', { gain: 0.6 });
+                  }}
+                >
+                  <span>{GOODS[g].icon}</span>
+                  <b>
+                    {town.giftSize(g)} {GOODS[g].label.toLowerCase()}
+                  </b>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
 
       {news && (
         <button
@@ -506,31 +556,8 @@ function Inside({ town }: { town: TownSim }) {
           {news.icon} {news.text}
         </button>
       )}
-      {gift && (
-        <div className="ui-card twn-gift" key={`g${town.gifts.length}`}>
-          <b>🎁 Negyedévi ajándék{town.gifts.length > 1 ? ` (${town.gifts.length})` : ''}: melyik legyen?</b>
-          <div>
-            {gift.map((g) => (
-              <button
-                key={g}
-                type="button"
-                title={GOODS[g].hint}
-                onClick={() => {
-                  town.choose(g);
-                  play('levelUp', { gain: 0.6 });
-                }}
-              >
-                <span>{GOODS[g].icon}</span>
-                <b>
-                  {town.giftSize(g)} {GOODS[g].label.toLowerCase()}
-                </b>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {tool === 'shop' ? <Shop town={town} poor={(n) => !game.canAfford(n)} onBuy={buy} onClose={() => setTool('road')} /> : ride ? <LinesCard town={town} kind={ride} acts={lineActs} poor={(n) => !game.canAfford(n)} onClose={() => setTool('road')} /> : <Report town={town} r={report} />}
+      {!founded ? null : tool === 'shop' ? <Shop town={town} poor={(n) => !game.canAfford(n)} onBuy={buy} onClose={() => setTool('road')} /> : ride ? <LinesCard town={town} kind={ride} acts={lineActs} poor={(n) => !game.canAfford(n)} onClose={() => setTool('road')} /> : <Report town={town} r={report} feast={feast} />}
 
       <div className="fv-bottom">
         {ride && (
@@ -542,8 +569,8 @@ function Inside({ town }: { town: TownSim }) {
             ))}
           </div>
         )}
-        <div className={`fv-hint${why ? ' is-bad' : ''}`}>{hint}</div>
-        <div className="ui-dock fv-dock">
+        <div className={`fv-hint${why ? ' is-bad' : ''}`}>{founded ? hint : 'Ide épül a városod. Ahogy jön a deszka és az áru, úgy nőnek a házak · húzás: mozgás · jobb gomb: forgatás'}</div>
+        {founded && <div className="ui-dock fv-dock">
           {dock.map((d, i) => {
             const n = d.good ? town.stock[d.good] : 0;
             return (
@@ -554,7 +581,7 @@ function Inside({ town }: { town: TownSim }) {
               </button>
             );
           })}
-        </div>
+        </div>}
       </div>
     </div>
   );
@@ -642,7 +669,7 @@ function Shop({ town, poor, onBuy, onClose }: { town: TownSim; poor: (n: number)
   );
 }
 
-function Report({ town, r }: { town: TownSim; r: TownReport }) {
+function Report({ town, r, feast }: { town: TownSim; r: TownReport; feast: boolean }) {
   const [open, setOpen] = useState(true);
   const flow = Math.round(r.flow * 100), kinds = PLACE_KINDS.filter((k) => town.places.some((p) => p.kind === k));
   const vans = town.gates.length * town.fleet;
@@ -673,7 +700,7 @@ function Report({ town, r }: { town: TownSim; r: TownReport }) {
           <div className="fv-sum" title="A kapuknál várakozó áru; furgonok viszik a piacokra">
             <span>📦 {Math.floor(town.goods)} áru a kapuknál · {vans} furgon</span>
           </div>
-          <Advice r={r} town={town} />
+          {feast ? <p className="fv-tip">🎉 Ünnep van: senki nem autózik, senki nem vár. Most a legjobb átépíteni az utakat, és bekötni az új házakat.</p> : <Advice r={r} town={town} />}
         </>
       )}
     </div>
@@ -682,8 +709,8 @@ function Report({ town, r }: { town: TownSim; r: TownReport }) {
 
 function Advice({ r, town }: { r: TownReport; town: TownSim }) {
   const bad = (text: ReactNode) => <p className="fv-tip is-bad">{text}</p>;
-  if (r.state === 'cut') return bad(`⛔ ${r.cut} ház nincs bekötve (!): amíg ilyen sok van, nem nő a város. Húzz hozzájuk utat.`);
-  if (r.state === 'jam') return bad('⛔ Bedugult a város, ezért alig nő. Vidd külön utakra a színeket, hogy ne egy kereszteződésen menjen át mindenki, és tegyél buszt vagy villamost a leghosszabb útra.');
+  if (r.state === 'cut') return bad(`⛔ ${r.cut} ház nincs bekötve (!): amíg ilyen sok van, a város nem fejleszthető tovább. Húzz hozzájuk utat.`);
+  if (r.state === 'jam') return bad('⛔ Bedugult a város. Vidd külön utakra a színeket, hogy ne egy kereszteződésen menjen át mindenki, és tegyél buszt vagy villamost a leghosszabb útra.');
   if (r.noVans) return bad('⚠️ A furgonok nem érnek el a piachoz: kösd össze a kapuval.');
   if (r.hot) return bad(`⚠️ ${KINDS[r.hot.kind].label}: túl sokan várnak. Ha megtelik a piros kör, egy időre bezár.`);
   if (r.shut) return bad(`🔒 ${r.shut} hely zárva: sokan vártak hiába. Magától kinyit, addig tedd jobbá az utat.`);
@@ -691,5 +718,5 @@ function Advice({ r, town }: { r: TownReport; town: TownSim }) {
   if (r.bare) return <p className="fv-tip">🧺 Üres a piac polca: a térképen hozz több árut a városba.</p>;
   if (town.stock.road < 4) return <p className="fv-tip">🛣️ Fogytán az út: negyedévente kapsz, a boltban vehetsz, a felesleget elbonthatod.</p>;
   if (r.jam) return <p className="fv-tip">🚗 Van, ahol áll a sor: egy kerülőút vagy lámpa sokat segít.</p>;
-  return <p className="fv-tip">💡 Minden rendben: gyűlnek az új házak. Hagyj helyet a második útnak is.</p>;
+  return <p className="fv-tip">💡 Minden rendben. Hagyj helyet a második útnak is.</p>;
 }

@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { play } from '../audio/engine';
 import { focusCamera } from '../render/cameraFocus';
-import { CHAPTERS, FREE_NEWS, GOAL_POPULATION, guide, START_MONEY, useGame, useGameSnapshot, useGuide, type GameSpeed, type GuideSnapshot } from '../sim';
+import { CHAPTERS, FREE_NEWS, guide, START_MONEY, useGame, useGameSnapshot, useGuide, type GameSpeed, type GuideSnapshot } from '../sim';
 import './tutorial.css';
 import './guide.css';
 
@@ -47,7 +47,7 @@ export function Welcome() {
       <div className="ui-over__box ui-over__box--goal gd-welcome">
         <div className="ui-over__title">👋 Üdv a Transit Builderben!</div>
         <p>
-          Szállítási vállalatot vezetsz: utakat építesz, kamionokat indítasz, és közben felnő egy város. A cél <b>{GOAL_POPULATION.toLocaleString('hu-HU')} lakos</b>.
+          Szállítási vállalatot vezetsz: utakat építesz, kamionokat indítasz, és az üres telekből <b>megyeszékhely</b> lesz.
         </p>
         <div className="gd-ways">
           <button
@@ -171,7 +171,7 @@ export function GuideWin() {
   return g.won && CHAPTERS[g.chapter] ? <WinWindow key={g.chapter} chapter={g.chapter} /> : null;
 }
 
-const CONFETTI = Array.from({ length: 26 }, (_, i) => ({
+export const CONFETTI = Array.from({ length: 26 }, (_, i) => ({
   left: `${(i * 37) % 100}%`,
   background: ['#ffd25e', '#6cc36a', '#5aa2ff', '#f28b6b', '#c99bf0'][i % 5],
   animationDelay: `${((i * 53) % 90) / 100}s`,
@@ -206,7 +206,7 @@ function WinWindow({ chapter }: { chapter: number }) {
               <span key={n}>{n}</span>
             ))}
           </div>
-          <p className="ui-over__note">{next ? next.about : `Innen a te céged: építsd úgy, ahogy szeretnéd. A cél ${GOAL_POPULATION.toLocaleString('hu-HU')} lakos.`}</p>
+          <p className="ui-over__note">{next ? next.about : 'Innen a te céged: építsd úgy, ahogy szeretnéd. A cél: legyen a városod megyeszékhely (5. szint).'}</p>
           <button
             type="button"
             onClick={() => {

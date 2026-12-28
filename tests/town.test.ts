@@ -1,23 +1,23 @@
-/** The inside of the city: roads and their stock, what turns up, the traffic, saving, and what it does to the city's growth. */
+/** The inside of the city: roads and their stock, what turns up, the traffic, saving. (The city's levels: levels.test.ts.) */
 import { describe, expect, it } from 'vitest';
-import { CityDevelopment, POP_PER_LEVEL, TerrainStore } from '../src/sim';
-import { DIR, HALL, Land, TOWN_OPENS, TW, TownSim, carsOf, cell, cellX, cellZ, placeCells } from '../src/sim/town';
+import { DIR, HALL, Land, TW, TownSim, carsOf, cell, cellX, cellZ, placeCells } from '../src/sim/town';
 import type { Car } from '../src/sim/townTraffic';
 import { Pen } from '../src/town/pen';
 import { Mayor, overlaps } from './helpers/mayor';
 
 const [HX, HZ] = HALL;
+const FIRST = 2000;
 const at = (x: number, z: number) => cell(HX + x, HZ + z);
 const town = (seed = 5) => {
   const t = new TownSim();
   t.found(seed, ['W']);
   return t;
 };
-/** Days under a mayor who joins everything; the people outside grow as the town lets them. */
+/** Days under a mayor who joins everything; its people grow `perDay` while it does well. */
 function run(t: TownSim, days: number, perDay: number, mayor: Mayor | null = new Mayor(t, true)): number {
-  let people = TOWN_OPENS, near = 0;
+  let people = FIRST, near = 0;
   for (let d = 0; d < days; d++) {
-    people += perDay * t.growth();
+    people += perDay * { cut: 0, jam: 0.2, busy: 0.8, good: 1.2 }[t.report().state];
     t.setOutside(people, 0.8);
     if (d % 30 === 0) t.month(d / 30);
     if (d % 4 === 0) mayor?.work();
@@ -35,28 +35,6 @@ describe('a new town', () => {
       run(t, 60, 0, null);
       expect(t.trips).toBeGreaterThan(5);
     }
-  });
-  it('opens for the city only where somebody runs it, at 2000 people', () => {
-    const terrain = new TerrainStore({ seed: 5 }), date = Date.UTC(1971, 0, 1);
-    const grown = (sides: boolean) => {
-      const city = new CityDevelopment(terrain.getMap());
-      city.importState({ ...city.exportState(), buildings: Array.from({ length: 10 }, (_, i) => ({ x: i, z: 0, level: 5 })), recent: undefined, satisfaction: { goods: 1, plank: 1 }, powerSat: 1 }, terrain.getMap());
-      if (sides) city.setSides(['N']);
-      city.advance(1, date);
-      return city;
-    };
-    expect(50 * POP_PER_LEVEL).toBe(TOWN_OPENS);
-    expect(grown(false).town.founded).toBe(false);
-    const city = grown(true);
-    expect(city.town.founded).toBe(true);
-    expect(city.getSnapshot().growth).toBe('supplied');
-    // Without its streets it stops growing.
-    for (let x = -6; x <= 6; x++) city.town.erase(at(x, 3));
-    city.advance(1, date);
-    expect(city.getSnapshot().growth).toBe('traffic');
-    const size = city.getSnapshot().size;
-    for (let i = 0; i < 20; i++) city.advance(1, date);
-    expect(city.getSnapshot().size).toBe(size);
   });
 });
 
@@ -234,7 +212,7 @@ describe('a growing town', () => {
     for (const seed of [9, 2, 3]) {
       const t = town(seed), m = new Mayor(t);
       for (let d = 0; d < 240; d++) {
-        t.setOutside(TOWN_OPENS + d * 20, 0.8);
+        t.setOutside(FIRST + d * 20, 0.8);
         if (d % 30 === 0) t.month(d / 30);
         if (d % 4 === 0) m.work();
         for (let k = 0; k < 10; k++) t.tick(0.1);
@@ -245,11 +223,10 @@ describe('a growing town', () => {
     expect(cars).toBeGreaterThan(20_000);
     expect(near / cars).toBeLessThan(0.003);
   });
-  it('left alone it stops growing: nobody joins the new homes', () => {
+  it('left alone it says so: nobody joins the new homes', () => {
     const t = town(5);
     run(t, 200, 20, null);
     expect(t.report().state).toBe('cut');
-    expect(t.growth()).toBe(0);
   });
   it('never stands still for ever, whatever happens to its roads', () => {
     const t = town(11), m = new Mayor(t, false);

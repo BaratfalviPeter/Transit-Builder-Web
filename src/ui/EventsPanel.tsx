@@ -40,7 +40,7 @@ export function AlertsPanel({ onShow }: { onShow: () => void }) {
     return (
       <div className="ev__empty">
         ✅ Minden rendben: semmi nem áll.
-        <div className="ui-note">Ide kerül, ha egy üzem alapanyag nélkül marad, egy járat nem talál utat, a vonatok egymásra várnak, dugó van, vagy a város nem nő.</div>
+        <div className="ui-note">Ide kerül, ha egy üzem alapanyag nélkül marad, egy járat nem talál utat, a vonatok egymásra várnak, dugó van, vagy kevés az áram a városban.</div>
       </div>
     );
   return (

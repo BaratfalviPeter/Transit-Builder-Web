@@ -31,58 +31,6 @@
   font-weight: 500;
 }
 
-.citycard__row {
-  display: grid;
-  grid-template-columns: 120px 1fr auto;
-  align-items: center;
-  column-gap: 12px;
-  margin: 4px 0;
-}
-.citycard__bar {
-  height: 11px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.14);
-  overflow: hidden;
-}
-.citycard__fill {
-  display: block;
-  height: 100%;
-  background: #6cc36a;
-}
-.citycard__num {
-  font-variant-numeric: tabular-nums;
-}
-.citycard__last {
-  white-space: normal;
-  grid-column: 2 / 4;
-  font-size: 16px;
-  font-weight: 500;
-  color: #9ea3ad;
-}
-
-.citycard__growth {
-  margin-top: 8px;
-  font-size: 18px;
-  font-weight: 500;
-}
-.citycard__growth--free {
-  color: #9ec9ff;
-}
-.citycard__growth--supplied {
-  color: #8fdc8a;
-}
-.citycard__growth--stalled {
-  color: #ffb36b;
-}
-
-.citycard__fill--low {
-  background: #f0a03a;
-}
-.citycard__growth--nopower,
-.citycard__growth--stalled {
-  color: #f8b26a;
-}
-
 /* The place of the guide's task. */
 .citycard.is-target {
   border-color: #ffd25e;

@@ -131,6 +131,11 @@ export const SOUNDS = {
       const last = i === 5;
       for (const k of last ? [1, 1.26, 1.5] : [1]) tone(c, o, t + dt, { f: f * k, type: 'sawtooth', lp: 2200, g: last ? 0.09 : 0.15, a: 0.015, hold: last ? 0.5 : 0.06, d: last ? 0.9 : 0.15 });
     }),
+  /** Fireworks: a thump far away, then the crackle. */
+  firework: (c, o, t) => {
+    burst(c, o, t, { f: 160, to: 60, q: 0.7, g: 0.4, a: 0.004, hold: 0.03, d: 0.35 });
+    for (let i = 0; i < 9; i++) burst(c, o, t + 0.14 + i * 0.07 + (i % 3) * 0.02, { f: 3200 + (i % 4) * 700, to: 2400, q: 2, g: 0.05, a: 0.002, hold: 0.008, d: 0.05 });
+  },
   /** A tram's bell: two quick strokes. */
   tramBell: (c, o, t) => {
     for (const dt of [0, 0.16]) for (const [k, g] of [[1, 0.13], [2.7, 0.05], [5.1, 0.02]]) tone(c, o, t + dt, { f: 1180 * k, g, d: 0.5 / k });

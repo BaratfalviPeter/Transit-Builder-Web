@@ -99,8 +99,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - **Termelés most FIX** (`FIXED_PRODUCTION`, `production.ts`): bánya SZÉN: NEM fix, a belseje adja, lásd BÁNYA BELSEJE (az `ore` azonosító
   maradt, csak a felirat „Szén”), fatelep: szintén a belseje adja (FATELEP BELSEJE; deszka értéke 14 → 17), olajfúró: fix `OIL_RATE` 2/s = 60 / hó, a gyáré a belsejében épített sortól függ (GYÁR BELSEJE),
   az erőmű annyit éget, amennyi áramot a város kér, és amennyit a belseje bír (ERŐMŰ BELSEJE). ÁRAM (automatikus, nincs vezeték): `powerSupply()` / `plantPower()`; a `CityDriver` átadja
-  (`city.setPower`), és visszaadja az igényt (`setNeed`). A város igénye `POWER_PER_POP` 0,5 MW/lakos, télen × max. `WINTER` 1,3; a havi átlagos ellátottság (`powerSat`) < `POWER_MIN` 0,8 → a 40-es
-  méret fölött nem nő ('nopower'). A város havonta fizet az áramért: `POWER_PRICE` 1,2 $ / MW (`powerBill`, `MonthBooks.power`; e nélkül az erőmű csak vitte a pénzt). Térképenként 3 bánya, 3 erőmű. A megálló bejövő készlete
+  (`city.setPower`), és visszaadja az igényt (`setNeed`). A város igénye `POWER_PER_POP` 0,5 MW/lakos, télen × max. `WINTER` 1,3; a szintlépéshez a 80%-a kell.
+  A város havonta fizet az áramért: `POWER_PRICE` 1,2 $ / MW (`powerBill`, `MonthBooks.power`; e nélkül az erőmű csak vitte a pénzt). Térképenként 3 bánya, 3 erőmű. A megálló bejövő készlete
   `INBOUND_CAPACITY` 300. UI: városkártya ⚡ sor (`formatPower`), az erőmű ikonja fölött MW.
   Csak megállóval rendelkező ipar termel, a legüresebb megállóba (kapacitás 100).
   IPARI SZINTEK NINCSENEK (2026-12-27, a felhasználó kérte: „már nincs értelme, hiszen az összesnek van belseje”): az adja a termelést, amit bent építettek. Ami a szinttel ingyen járt,
@@ -140,10 +140,16 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   CSÖVEK: közös modul `src/sim/piping.ts` (az erőmű is ezt használja): egy cső csak arra megy tovább, amerre húzták. EGY cső-eszköz van: amiben a húzás indul (színes nyíl: `openings` / `openingOn`, vagy meglévő cső), az megy benne. Anyagonként más magasságban futnak (`models.ts` `Y`), húzáskor az egér ezt a síkot nézi (`HallScene height`).
   KÖZÖS AZ ERŐMŰVEL (új csöves csarnokhoz is EZEKET használd): `src/sim/layout.ts` (`footprint`, `LaidOut`: elrendezés, visszavonás), `src/factory/hallStage.ts` (`Dots`, `sunlight`, `floorGrid`, `places`, `ghostModel`, `openHall`), `src/factory/useLayout.ts` (`useLayout`, `useLeaving`, `useStroke`: a húzás legfrissebb mezői, egy képkockával sincs lemaradva).
   LÁTVÁNY: `models.ts`, `hall.ts` (csarnok, kint olajtartály, a hátsó fal mögött a fáklya, tartálykamion), `RefineryStage.ts` (a cső fehér modell, példányonként színezve: `Swarm.put(…, color, tall)`), `RefineryView.tsx` (`HallFrame`, `.rf-` osztályok), `useRefinerySound.ts`. Az `InteriorStore.open(st.anchor)` nyitja. Teszt: `tests/refinery-inside.test.ts`, a `smoke` is belép (egy finomítót tesz a mentett állásba).
-- **VÁROS BELSEJE, 1. fele** (2026-12-27; „tényleg ilyen mini motorways hangulatú legyen”). 2000 lakosnál (`TOWN_OPENS`) nyílik, `TownOpened` ablak (GameUI). SZABÁLYOK: `src/sim/town.ts` (`TownSim`, tiszta TS, `CityDevelopment.town`): 48×30 mező (`TW`, `TH`),
+- **A VÁROS SZINTJEI + ÜNNEP** (2026-12-28, látványterv után jóváhagyva; a 80% odaérés MÁR A 2. SZINTHEZ is kell, a felhasználó kérése). A város NEM nő magától. SZABÁLYOK: `src/sim/cityLevels.ts` (`CITY_LEVELS`: 0 üres telek, 1 Falu 1500, 2 Kisváros 3500, 3 Város 5500, 4 Nagyváros 8000, 5 Megyeszékhely 10 000;
+  `need` = ennyi kell havonta, hogy ODÁIG eljusson, az 1. szintnél összesen; `price`), `src/sim/CityDevelopment.ts`: `site` (a 0. szinten hozott deszka / áru, kifizetve) → `ready` → `rise()` (az árat a hívó fizeti: `game.spend`) → `holiday` (`HOLIDAY_DAYS` 60) → `startLife()`. `checks()`: áru / deszka / benzin havi üteme, áram ≥ `POWER_MIN`, odaérnek ≥ `ARRIVE_MIN` és nem
+  'cut' (`town.arriving()`); mind egyszerre `STEADY_DAYS` 30 napig, hiánynál fél nap / nap visszacsúszik, ha megvolt, megmarad. ÜNNEP: a városban minden áll (`TownSim.rest` / `wake`), nem kér áramot, nem fogyaszt; a szállítmányok ára járatonként félreteszi (`MarketSink.hold` → `takeDue`), utána `WAKE_DAYS` 10 nap alatt tér vissza. `needsWith(lakos)` = az ablak előtte → utána táblája. Az első öt szinthez SOHA nem kellhet másik megye.
+  Mentés: `SAVE_VERSION` 2 (`cityFromV1`: a lakók maradnak, a nekik járó szint; aki még a 0–1. fejezetben járt, az alapítja majd meg); minta: `save-v2.json.gz`. Cél: az 5. szint (`game.reachGoal()`); a félút és a 2000 lakosos nyitás megszűnt.
+  UI: `CityCard.tsx` (`CityProgress`: a térkép feletti kártyán, a várospanelen és bent ugyanaz; a térkép fölötti külön React-gyökér, ezért kapja a `dev`-et), `CityWindows.tsx` (`cityWindow`: 'ask' | 'won' | 'beyond' = szürke, lakatos megyetérkép), `CityLabel.tsx`.
+  LÁTVÁNY: `src/town/halls.ts` (5 városháza: `hallAt(level)`, építkezés: `site(step)`, díszek, emberek), `src/town/CityShow.ts` (a `TownStage` része: állványos épülés, füzérek, tömeg, este tűzijáték, sötét város az első áramig; nincs pontfény, a lámpafény a földre rajzolt folt), `src/render/CityPlot.tsx` (a telek a nagy térképen). Teszt: `tests/levels.test.ts`; a `smoke` végigjátszik egy szintlépést.
+- **VÁROS BELSEJE, 1. fele** (2026-12-27; „tényleg ilyen mini motorways hangulatú legyen”). A városalapításkor nyílik (előtte az üres telek / építkezés nézhető meg). SZABÁLYOK: `src/sim/town.ts` (`TownSim`, tiszta TS, `CityDevelopment.town`): 48×30 mező (`TW`, `TH`),
   folyó, városháza (`HALL`) kész utcákkal; `spawn`: házak (`Home`, 4 szint, `carsOf`) és helyek (`Place`, `KINDS`: piac / irodaház / üzem / iskola / mozi) maguktól; minden ház a színének megfelelő helyre jár. Utak: `arms[cella]` = 8 irány bitjei, `link` / `erase` (1 út / cella, minden
   visszajár), `Pen` (`src/town/pen.ts`: húzás, magától híd), `light`, `round` (3×3), `fly` (gyorsút, magas épület nem lehet az útjában: `under`). Készlet: `stock`, negyedévente `QUARTER_ROADS` + választható ajándék (`gifts`, `choose`), bolt (`price`, `buy`). Várakozók: `pins` → `heat` → `shut`; üres piac nem forrósodik.
-  `report()`: `state` 'cut' | 'jam' | 'busy' | 'good', `flow`, `loose`, `hot`; `growth()`: 'cut' 0, 'jam' 0,2, különben 0,5 + 0,75 × flow — ezzel szorzódik a kinti növekedés. `setSides` hívása nélkül (tesztek) nem nyílik meg. Kapuk (`Gate`): ahol kint megálló van; furgonok (`fleet`).
+  `report()`: `state` 'cut' | 'jam' | 'busy' | 'good', `flow`, `loose`, `hot`; `arriving()` = a szintlépés feltétele. `setSides` hívása nélkül (tesztek) nem nyílik meg. Kapuk (`Gate`): ahol kint megálló van; furgonok (`fleet`).
   FORGALOM: `townTraffic.ts` (`Traffic`): célonkénti távolságmező (`field`), kereszteződés-foglalás (`crossings`, `holders`): csak a sáv ELSŐ autója kérhet, és akinek nincs hely / piros, nem tart fel mást (e nélkül beragadt); lámpa: annak ad zöldet, aki vár (`lamp`); körforgalom max. `RING_MAX` 7 autó (különben körbeér a sor);
   `TOO_LONG`: hosszú dugóba nem indulnak el; `GIVE_UP`: végső mentőöv. Mérve: lámpa / körforgalom +15–50% egy forgalmas kereszteződésen, a második út mindig segít; a szorítás 5000–6000 lakosnál jön. Jelzések: `town …`. Mentés: `CitySave.town`.
   LÁTVÁNY: `ground.ts` (talaj, `roadSheet`, `flySheet`), `models.ts`, `TownStage.ts` (minden instancolva), `TownView.tsx` (`.twn` + `.fv` / `.mnv` osztályok), `useTownSound.ts`. Teszt: `tests/town.test.ts`, `tests/helpers/mayor.ts` (`Mayor`: automata polgármester, a bot is ezt használja; `notown` = nélküle), a `smoke` egérrel utat is húz.
@@ -152,8 +158,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   `longer` (ára vagy a hiba szövege), `setCars`, `remove` (fele jön vissza), `stopProblem`, `lock`. Busz = igazi autó a `townTraffic.ts`-ben (`Car.bus`; a megállónál az út mellé áll: `bay`, így nem zárja el az utcát; kereszteződésben elsőbbsége van). Villamos: saját cellák
   (`rails`, `taken`), kettős sín, kereszteződésben csak szabad úton megy át (`passable`). Metró: egyenes a megállók közt, csak a lejárat foglal helyet. UTASOK: `offer`: 5 ház közül akinek a legtöbbet segít; `route` (séta + várakozás + út, max. 3 átszállás) kontra `driveTime` (dugóval);
   egy „látogató” = egy autó = `PARTY` 3 ember (három bábu, három férőhely, három jegy à `TICKET` 3 $). `Place.riding`: akik úton vannak oda; a hely csak a többiek miatt forrósodik. Úthiánynál `Line.broken`. `ROAD_PACKS` 2 / negyedév a boltban (`inShop`).
-  KÜLSŐ OLDAL: cél `GOAL_POPULATION` 10 000, félút `HALF_POPULATION` 5000 (`GameState.halfAt`; régi mentés `goalAt`-ja félútnak számít); 5000 fölött a kereslet és az áramigény laposabb (`BIG`), mert különben kint nem lehetne ellátni; a `grown` osztója 4000 → 7500. Fenntartás:
-  `transit.upkeep()` a `useFinance`-ban. Bejelentés: `opened()` / `openedSeen()`, `RideOpened` ablak (kint és bent). Jelzések: `town line …`.
+  KÜLSŐ OLDAL: 5000 lakos fölött a kereslet és az áramigény laposabb (`BIG`), mert különben kint nem lehetne ellátni. Fenntartás:
+  `transit.upkeep()` a `useFinance`-ban. Bejelentés: `opened()` / `openedSeen()`, `RideOpened` ablak (csak bent, az ünnep után). Jelzések: `town line …`.
   LÁTVÁNY: `TransitStage.ts` (sín, megállók, járművek, emberek a `TownStage` jelenetében; `dim` + `over`: második jelenet a kép FÖLÖTT: vonalak szalagként, vagy a metrónézet — ezért a `TownView` `useFrame`-je maga rajzol, 1-es prioritással), `linePen.ts` (`LinePen`: kattintás vagy húzás megállótól
   megállóig, vonal végéről folytatás), `Lines.tsx` (vonallista, feliratok, bejelentés), modellek: `models.ts` (`bus…`, `tram…`, `metro…`, `…Paint` = a vonal színe). Teszt: `tests/transit.test.ts`; `Mayor.lines()` a `purse`-ből vonalat is épít; a `smoke` egérrel buszvonalat rajzol.
 - **MEGÁLLÓ ELŐBB, VONAL UTÁNA** (2026-12-27, a felhasználó kérte: „random a buszmegálló… ha azt nekem kéne letenni”). `Transit.stops` (`Stop`: `kind`, `at`, `axis`, `used`; mentve, régi mentésnél a vonalakból jön): `place` / `placeProblem` / `unplace` (a sosem használt teljes áron
@@ -164,8 +170,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - **10 000 LAKOS IS ELLÁTHATÓ** (2026-12-27, a felhasználó kérdezte: „lehet-e ekkora forgalmat kezelni”). Kiderült, hogy NEM lehetett: dugó nélkül (egymáson átmenő autókkal) is csak 60–77% ért oda. Két ok, javítva (`town.ts` `live`): az úton lévő autó is „hiába várónak” számított (most csak, ha dugóban áll: `Traffic.late`),
   és az egy főre jutó igény túl gyorsan nőtt (`grown` osztója 7500 → 12 000). `Mayor` 8 városon, 10 000 lakosnál: átlag 82% (63–94%) ér oda, előtte 4 városon 51%; CSAK úttal 29–41%: busz / villamos / metró kell hozzá, ez így jó. `TownSim.waysOver(c)`: egy ház / hely fölött (Út eszköz vagy semmi) kirajzolja, ki hova jár (`src/town/ways.ts` `Ways`: színes szalag az úton, a közös szakaszon vastagabb, futó pöttyökkel; a csempés változat csúnya volt a felhasználónak).
   Ha a forgalmat vagy az igényt hangolod, mérd újra dugó nélkül is (van-e elvi esély), nem csak a `Mayor`-ral.
-- **ÁRAM NAPONTA** (2026-12-27): a `powerSat` napi mozgóátlag (`POWER_FADE` 45 / `POWER_BACK` 15 nap), előtte havonta feleződött, ezért a megjavított erőmű után is hónapokig „kevés az áram” volt. `powerBack`: ennyi nap múlva nő tovább (`growthText`), ilyenkor nincs jelzés. Betöltés után az erőmű a mentett teljesítménnyel folytatja (`PlantSim.resume`), előtte nulláról indult.
-- **NYERESÉGADÓ** (2026-12-27, `GameState.ts` `taxOf` / `profitOf`, `FinCat 'tax'`): havi $4000-ig 0, fölötte 30%, $10 000 fölött 50%; az építés és a vásárlás levonható, a fejezetek alatt nincs. A bot 1300 nap alatt: 5000 lakos a 3 / 5 / 7 / 11-es térképen a 751 / 680 / 750 / 633. napon, csőd nincs.
+- Betöltés után az erőmű a mentett teljesítménnyel folytatja (`PlantSim.resume`). A `powerSat` (30 napos átlag) már csak a statisztikának kell, a szintlépés a mostani ellátást nézi.
+- **NYERESÉGADÓ** (2026-12-27, `GameState.ts` `taxOf` / `profitOf`, `FinCat 'tax'`): havi $4000-ig 0, fölötte 30%, $10 000 fölött 50%; az építés és a vásárlás levonható, a fejezetek alatt nincs. A bot 1300 nap alatt: csőd nincs.
 - **A NAGY TÉRKÉP TÁJA** (2026-12-27, látványterv után jóváhagyva; a régi `TerrainSurface` / `MapGrid` / `GridFloor` / `Plinth` törölve). Csak RAJZ: a szabályok, mentések, utak nem változtak. TANYA, SZÁNTÓFÖLD, SZÉLMALOM, TEHÉN NINCS benne (a felhasználóval egyeztetve: majd az élelmiszer-lánccal, igazi iparként).
   `src/render/land/`: `survey.ts` (`Land`, tiszta számolás: 2 csúcs / cella, `y`, elmozdítás, víz-, erdő-, por-súly; `follow(map)` csak a szerkesztés körüli blokkot számolja újra, `landOf(map)` = az egyetlen példány), `ground.ts` (24×24 cellás blokkok, lyukak falai, a metszett perem), `water.ts` (vízlap + mélységkép),
   `plants.ts` (`growTile`: 12×12-es csempénként mi hol nő, mindig ugyanúgy; `Grove`: instancolt fák), `materials.ts` (`GRID`: építési rács a kurzor körül), `LandSurface.tsx`. SZABÁLY: ami mellett / alatt épült valami, ott a rajzolt talaj PONTOSAN a szimulációé; a hegy másutt magasabb lehet, ezért ami a talajra
@@ -402,12 +408,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   beállás / udvar. (2) A kapunál váró kamion elengedi az előtte lévő kereszteződést. (3) `breakDeadlocks`: sorban kapnak elsőbbséget (`passed`), és a kapura
   váró (`atGate`) nem — előtte mindig ugyanaz kapta, örök dugó lett. (4) `stationProblem`: rakodó csak oda, ahol MINDKÉT végéhez férhet út.
 - EGYENSÚLY-BOT: `npm run bot -- <térképek, pl. 3,4,5> [nap] [tőke, ha kapcsoló is jön utána: 50000] [quiet] [nocontracts] [notown]` (`scripts/bot.ts`; a bányákat is kiépíti). 2026-12, mind a négy kötelező belsővel: 6 térképből (3, 4, 5, 7, 9, 11) 6 eléri az 5000
-  lakost a 610–934. napon (az erőmű előtt 599–684), csőd és tartós dugó nélkül; bányák $17–38 000, erőművek $15–37 000 (a bot félretesz a nagyobbra), gyártósorok ~$3800. A bot visszavesz a deszkás kamionokból, ha a gyárban > 200 deszka áll (enélkül a hiába járó kamionok eldugítják az
+  lakost a 610–934. napon (még a szintek előtt) (az erőmű előtt 599–684), csőd és tartós dugó nélkül; bányák $17–38 000, erőművek $15–37 000 (a bot félretesz a nagyobbra), gyártósorok ~$3800. A bot visszavesz a deszkás kamionokból, ha a gyárban > 200 deszka áll (enélkül a hiába járó kamionok eldugítják az
   udvart, és a 3-as, 4-es térkép csődbe ment: embernél erre a „Nincs hely” jelzés van). Gazdasági / forgalmi változás után futtasd le (térképenként külön folyamatban, párhuzamosan).
-- BOT A VÁROS BELSEJÉVEL (2026-12-27): 5000 lakos a 3 / 4 / 5 / 7 / 11-es térképen a 756 / 661 / 683 / 754 / 578. napon; a 9-es (a legszegényebb, belső nélkül is csak a 934. nap) 1000 nap alatt nem éri el, csőd nincs. A város belsejére $9–17 000 megy el, onnan $13–25 000 jön.
-- BOT TÖMEGKÖZLEKEDÉSSEL (2026-12-27, 1700 nap): 5000 lakos a 3 / 5 / 11-es térképen a 736 / 803 / 584. napon; a végén 6840 / 8440 / 10 440 lakos (a vonalak előtt 5560 / 5520 / 6880), a 10 000-es célt csak a 11-es érte el (1434. nap); csőd nincs, a félretett pénz $108–243 000 helyett $19–38 000. Csak a
-  várost mérve, bőven pénzzel (metróval) 12 000 lakosig is eljut. A dugót az automata polgármester sosem oldja meg teljesen: embernek jobbnak kell lennie.
-- BOT SZINTEK NÉLKÜL (2026-12-27, 1000 nap): 5000 lakos a 3 / 5 / 7 / 11-es térképen a 944 / 709 / 957 / 594. napon, csőd nincs. A fejlesztéseket most a bot is pénzért veszi (~$13 000), ezért két térképen lassabb; a szűk pont az erőmű bővítése ($12 000 egyben), arra félretesz (`saving`).
+- BOT A SZINTEKKEL (2026-12-28, 1700 nap, $50 000): 1. szint a 3 / 5 / 11-es térképen a 240 / 225 / 214., 2. szint az 545 / 510 / 511., 3. szint az 1200. / – / 1375. napon; csőd nincs. A 3. szinttől a BENZIN a szűk pont (a bot az olajat csak egy-két kamionnal hordja; a 4–5. szintet nem éri el: embernek jobbnak kell lennie, a pénz hangolásakor mérd újra). A várost külön mérve, bőven pénzzel 10–12 000 lakosig is eljut a `Mayor`.
 - KAPUNÁL BERAGADT KAMION (2026-12, a bot találta): a rakodó vonala előtt egy hajszállal megálló kamion se nem várt, se nem ment, és örökre lezárta az udvart; most ott állónak számít (`gate - 0.03`, csak ha áll). Külön teszt
   nincs rá (nem sikerült kis pályán előidézni), a bot 4-es térképe mutatta.
 - KERESZTEZŐDÉS SZABADON (2026-12, a felhasználó kérte: mint a KRESZ-ben, a sor ne álljon bele, hogy a kikanyarodó kiférjen): a szabad helyre váró behajtás (`junctionWait`) megvolt, de a teli rakodóra váró kamion a kapu vonalánál
@@ -427,25 +430,16 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   betolatási zónát. Átrakás / forrás: `serveStop`, `ProductionSim.store/originOf`.
   Tesztek: scratchpad `depot.ts` (hub-szimuláció; a teszt utakat a behajtó zárásával
   építi, különben azon vezetne át).
-- VÁROS (`CityDevelopment.ts`, `useCityDevelopment.ts`: `CityProvider` + `CityDriver`): a
-  játékórával lép (egész napok, sebesség/szünet szerint), CSAK új térképnél (más seed) indul újra
-  (`reset`) — előtte minden építésnél elölről nőtt, mert új map-objektum jött. A `CityDriver` és a
-  `FinanceDriver` dátumUGRÁSNÁL (betöltés, új játék; > 5 nap / nem a következő hónap) csak átáll,
-  nem számol (különben visszaugráskor a város megállt, betöltéskor plusz hónapot vont le). Méret = szintek
-  összege, lakos = ×40. Havi kereslet (`DEMAND`): áru 40 + 2/szint, deszka 20 + 1/szint (előtte 5 / 3 volt, a
-  szállított mennyiséghez képest elhanyagolható);
-  a keresletig teljes ár, fölötte ×0,25 (`OVERSUPPLY_PRICE`). HAVI ÜTEM, nem darabszám (2026-12-27, a felhasználó kérte): a szállítás napokra bontva, 60 napos ablakban (`recent`), `rate` = most / hó, `need` = a fejlődéshez
-  kell / hó (a kereslet 25%-a), `missing` = ennyi hiányzik (`rate + missing = need`, hogy a kártyán összeadódjon; az egyikből sok pótolja a másikat). UI: `CityNeeds`, `growthText` (`CityLabel.tsx`, a várospanelen is). Ellátottság = ütem / kereslet. Növekedés: 40-es méretig magától (0,4 lépés/nap), fölötte csak
-  ellátással (0,6 × átlagos ellátottság, ha az áru + deszka átlaga ≥ `SUPPLY_MIN` 0,25), különben
-  megáll ('stalled'). A VÁROS KAPUI (a felhasználónak
+- VÁROS (`CityDevelopment.ts`, `useCityDevelopment.ts`: `CityProvider` + `CityDriver`; a szintek: lásd A VÁROS SZINTJEI): a játékórával lép (egész napok), CSAK új térképnél (más seed) indul újra (`reset`). A `CityDriver` és a
+  `FinanceDriver` dátumUGRÁSNÁL (betöltés, új játék; > 5 nap / nem a következő hónap) csak átáll, nem számol. Havi kereslet (`DEMAND`, `demandOf`): a legtöbb, amit teljes áron vesz, fölötte ×0,25 (`OVERSUPPLY_PRICE`); `rate` = az utolsó 60 nap szállításából / hó.
+  A VÁROS KAPUI (a felhasználónak
   nem tetszett a külön piac-épület, kivettük): megálló a városközpont négyzetének bármely oldalára
   (`stations.ts`: `cityAnchor` — a négyzeten belüli, az oldalt érintő 6×6-os ablak, a kurzorhoz
   csúsztatva; `citySideAt` a `sideAt`-ben; `cityWindowOk` a `stationProblem`-ben; az anchor egy
   CityCenter cella, egy oldalra több megálló is fér). ACCEPTS[CityCenter] = áru + deszka; a
   `serveStop` mindent átvesz és `MarketSink.deliver` szerint fizet (a TransportSim `tick` 5.
   paramétere a város). A generátor a város körüli 4 cellás sávban nem rak erdőt (víz lehet).
-  Kártya a város fölött: `CityLabel.tsx` (`cityBounds`). Teszt: scratchpad `market.ts` (25/30
-  térképen mind a 4 oldal szabad; ellátatlan város 40-nél megáll; fatelep → gyár → város).
+  Kártya a város fölött: `CityLabel.tsx` (`cityBounds`). 
 - GAZDASÁG: `GameState` könyvel (`FinCat`: income / build / vehicles / upkeep / running /
   interest; `month` + `lastMonth` (`MonthBooks`, járatonként `lineIncome` / `lineCost`)). `spend(cost,
   cat)` (alap 'build'; járművek: 'vehicles'), `earn(amount, lineId)` — a TransportSim `Earn`
@@ -534,8 +528,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   a `FinanceDriver` tölti hónapzáráskor (könyvek, egyenleg, járatonként bevétel / költség / egység /
   menetidő / állás, lakosság, áram, ellátottság). Fülek: Pénz (oszlop + vonal + táblázat), Járatok,
   Város; SVG, a dataviz-referencia sötét kategória-színei (#3987e5, #d95926, #199e70), hover-sáv `<title>`
-  tooltippel. CÉL: `GOAL_POPULATION` elérésekor `game.reachGoal()` (`goalAt`, mentve) + `GoalReached`
-  ablak (GameUI), a felső sávban 🎯 lakos / 5000. A 3D `<Html>` feliratok `zIndexRange={[10, 0]}`-t
+  tooltippel. CÉL: az 5. szint (`goalAt`, mentve), lásd A VÁROS SZINTJEI. A 3D `<Html>` feliratok `zIndexRange={[10, 0]}`-t
   kapnak, különben az ablakok fölé kerülnek.
 - EGYENSÚLY (2026-11 ellenőrzés, scratchpad `bot.ts`: automatikus játékos, ami havonta bővít: több
   kamion, ahol a megálló telik, 2. bánya áramhiánynál, új fatelep / 2. gyár, ha a város megáll):
@@ -556,11 +549,10 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - NAPSZAKVÁLTÁS alapból KI (`visualSettings.ts` `dayCycle: false`; a már elmentett beállításoknál
   egyszer kikapcsolja: `tb.visual.dayCycleOff`), a Látvány panelen (Dev → Látvány beállítás) bekapcsolható.
   A Dev fülnek nincs gombja a menüben (bétateszt), a 0 billentyű nyitja.
-- **AZ ELSŐ 30 PERC: FEJEZETEK** (2026-12-27, a felhasználó kérte: láncok egymás után zárolva, jutalom, felugró ablak). SZABÁLYOK: `src/sim/guide.ts` (`Guide`, tiszta TS, egyetlen példány: `guide`): `CHAPTERS` (fatelep → gyár → bánya + erőmű → város belseje; fejezetenként
-  `types` / `tools` / `items` = mi nyílik meg, `city` = meddig nőhet a város, `reward`, `tasks`). Kezdőpénz `START_MONEY` 15 000 + jutalmak 5 / 12 / 8 / 10 ezer = 50 000, ugyanannyi, mint a „Mindent nyiss meg” (`skip()` a hátralévő jutalmat adja). `over` = minden nyitva (régi mentés: `guide` mező nélkül).
+- **AZ ELSŐ 30 PERC: FEJEZETEK** (2026-12-27, a felhasználó kérte: láncok egymás után zárolva, jutalom, felugró ablak). SZABÁLYOK: `src/sim/guide.ts` (`Guide`, tiszta TS, egyetlen példány: `guide`): `CHAPTERS` (fatelep → gyár → városalapítás + a belseje → áram: bánya + erőmű; fejezetenként
+  `types` / `tools` / `items` = mi nyílik meg, `reward`, `tasks`). Kezdőpénz `START_MONEY` 15 000 + jutalmak 5 / 12 / 8 / 10 ezer = 50 000, ugyanannyi, mint a „Mindent nyiss meg” (`skip()` a hátralévő jutalmat adja). `over` = minden nyitva (régi mentés: `guide` mező nélkül).
   Kérdezd: `allows(tool)`, `lockText(type)`, `knows(item)`, `hushes(kulcs)` (jelzés, ami most nem kell). ÚJ ESZKÖZ / IPAR: magától a fejezetek után nyílik; ha előbb kell, vedd fel egy fejezetbe. A feladat a játék állapotából pipálódik (`done`), a `keep` jelű nem jön vissza.
-  A fejezetek alatt: a város a határnál megvár (`CityDevelopment.setLimit`, 'waiting', a kereslet legalább a 40-es méreté), az áram addig nem számít, amíg nem tanulta; nincs csőd (`closeMonth({ learning })`), nincs szerződés. A 3. fejezethez elég a legkisebb erőmű (`FIRST_POWER` 300 MW), a többi áramot
-  a 4. fejezet feladata kéri (a `hint` függvény is lehet: megmondja, épp mi hiányzik). `placeOf`: melyik fatelepet, gyárat… ajánlja (közel, minden oldalán hely).
+  A fejezetek alatt nincs csőd (`closeMonth({ learning })`), nincs szerződés. `placeOf`: melyik fatelepet, gyárat… ajánlja (közel, minden oldalán hely).
   UI: `src/ui/Guide.tsx` (`Welcome`, `GuideCard` bal fent, `GuideWin` a belső nézetek fölött is), `useGuide.ts` (`GuideDriver`), lakat: `BuildingIcons.tsx`. A régi feladatlista és a `resetTutorial` megszűnt; `Tutorial.tsx` = csak az `Intro` leírás a Súgóból (H). Teszt: `tests/guide.test.ts`; a `smoke` új játéka is ezzel indul.
   BOT: `npm run bot -- 3,5 1500 15000 guide` (`PACE` 300 nap fejezetenként, mint egy új játékos): a 2 / 3 / 5 / 6 / 7 / 9 / 11-es térképen kész az 1233–1280. napra (~21 perc), csőd nincs; a 13-ason (fatelep 70 mezőre a várostól) a 4. fejezet 1500 napba sem fér bele.
 - **HIBANAPLÓ (🐞)** (2026-12-28, a felhasználó kérte): gomb a bal szélen minden nézet fölött (vessző billentyű) → kép + hol van (`placeOf`) + adatok (`useFacts`: idő, pénz, eszköz, panel, jelzések, programhibák, verzió) + a játék mentése; a játékos megjegyzést ír, a képre kattintva piros karikát tesz. A lista (IndexedDB, `shelf.ts`)
@@ -668,8 +660,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   (`refinery`, $15 000, fenntartás 300 + 150 / további oszlop). Működés: kamionnal / vonattal hozott OLAJAT vesz át
   (`lotAccepts`, `stopAccepts` a transport.ts-ben, fizet érte), `ProductionSim.tickRefineries` benzinné alakítja
   (`REFINERY_RATE` 1/s oszloponként: 3 oszlop elbírja az 5. szintű fúrót), a BENZIN (`Item 'fuel'`, ⛽, érték 36) a városba megy (`ACCEPTS[CityCenter]`,
-  `DEMAND.fuel` 30 + 1,5/szint). A város NÖVEKEDÉSE csak az áru + deszka ellátottságától függ (`GROWTH_ITEMS`), a
-  benzin gyorsítja (`FUEL_BONUS` 0,5 × ellátottság). Panel (`OilDepotPanel`): beérkezett olaj, benzin, „+1
+  `DEMAND.fuel` 30 + 1,5/szint). Benzin a 3. szinttől kell a városnak. Panel (`OilDepotPanel`): beérkezett olaj, benzin, „+1
   lepárlóoszlop” ($6000, max. 3) + állás / vágány. A vonat a finomítóban csak akkor gurul kocsinként, ha ott tölt
   is (`lotGives`). A megállók rajza a megállólista változására is frissül (`StationsM`). Csak benzin van; a többi
   melléktermék (fűtőolaj, dízel, kerozin, bitumen) az `ötletek.md`-ben. Modellnéző: Refinery, RefineryMax. Teszt:
@@ -818,6 +809,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#130): ipari szintek helyett fejlesztések, a bánya kitartása a tényleges elszállítással, a város havi igénye.
 - Mergelve (#131): A NAGY TÉRKÉP ÚJ TÁJA („10/10 lett nagyon tetszik”; a teljesítmény nagyon fontos neki).
 - Mergelve (#133): hibanapló (🐞) + megállók letétele + városi sor + áram kijelzése + nyereségadó + 10 000 lakos forgalma (a felhasználó 6600 lakosnál jár). A nagyberuházások (kórház, stadion…) az MVP UTÁN, `ötletek.md`.
+- Folyamatban (#134): A VÁROS SZINTJEI (látványterv + megépítve).
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
@@ -842,11 +834,11 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- MOST EZ JÖN (az MVP része, a felhasználó döntése, 2026-12-28): A VÁROS SZINTJEI. Látványterv: `docs/tervek/varos-szintek/README.md` (16 kép), JÓVÁHAGYÁSRA VÁR, addig ne építsd. Lényeg: 0. szint = üres telek, a játékos deszkából és áruból alapítja meg a várost (áram csak utána kell); 1–5. szint gombnyomásra, ünneppel,
-  SOHA nem kell hozzá másik megye; 6–10. a megyékkel, kitáguló térképpel; a végső gratulációnál kis ízelítő a megyékből. A bányamenedzser a megyékkel jön. Utána: mentés fájlba, automatikus grafika, pénz hangolása, városkártya ne takarja a menüt → külső tesztelők.
+- A VÁROS SZINTJEI + ÜNNEP: KÉSZ (a felhasználó kipróbálja). Terv: `docs/tervek/varos-szintek/README.md`. A 6–10. szint és a bányamenedzser a megyékkel jön.
+- MOST EZ JÖN (az MVP vége): mentés fájlba, automatikus grafika, pénz hangolása, a városkártya ne takarja a menüt → külső tesztelők.
 - ❗ BESZÉLNI KELL a felhasználóval a NYERESÉGADÓRÓL (ő kérte, hogy jegyezzük fel): hozd szóba a pénz hangolásánál.
 - A NAGY CÉL (2026-12-27, a felhasználó ötlete, tetszik neki, „eléggé fontos”): MEGYÉK. Részletes terv: `docs/tervek/megyek.md`, látványterv (40 kép, tíz megye témája: mind maradhat, tetszett neki; a sínt a megyék közt a játékos maga húzza): `docs/tervek/megyek/README.md` — olvasd el, mielőtt a városhoz, a bányához, a mentéshez vagy a térképhez nyúlsz, és tartsd naprakészen (✅ eldöntve / 💡 javaslat / ❓ nyitott).
-  Az 1. lépés (gombnyomásos város, ünnep) az MVP-be került, lásd fent; a megyéket NE kezdd el, amíg a felhasználó nem mondja. A határidős fuvar („visszatérünk rá”) az `ötletek.md`-ben.
+  Az 1. lépés (gombnyomásos város, ünnep) KÉSZ; a megyéket NE kezdd el, amíg a felhasználó nem mondja. A határidős fuvar („visszatérünk rá”) az `ötletek.md`-ben.
 - AZ ELSŐ 30 PERC: KÉSZ (a felhasználó kipróbálja). Utána: pénz hangolása, külső tesztelők.
 - MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része: KÉSZ mind a két fele (a 2. kipróbálásra vár); utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős

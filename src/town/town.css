@@ -1,6 +1,15 @@
 /* TownView: the inside of the city (built on factory.css and mine.css). */
 .twn {
+  --eve: 0;
   background: linear-gradient(#f3d9b8, #f6e9cf 45%, #dcd9b4);
+}
+/* The evening sky of a holiday. */
+.twn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#141b3d, #3b3566 45%, #a35d6d 78%, #e09a6c);
+  opacity: var(--eve);
 }
 .twn .fv-vignette {
   background: radial-gradient(ellipse at 50% 46%, transparent 62%, rgba(120, 78, 40, 0.2));
@@ -77,10 +86,7 @@
 
 /* ---- the quarter's gift */
 .twn-gift {
-  position: absolute;
-  top: 74px;
-  left: 14px;
-  width: 270px;
+  pointer-events: auto;
   padding: 12px 14px;
   background: rgba(17, 19, 26, 0.9);
   animation: twn-in 0.35s ease-out;
@@ -171,7 +177,6 @@
 }
 @media (max-height: 640px) {
   .twn-gift {
-    top: 60px;
     padding: 8px 12px;
   }
   .twn-gift button {

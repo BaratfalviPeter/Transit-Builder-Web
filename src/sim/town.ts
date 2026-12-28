@@ -1,5 +1,5 @@
 /**
- * town — the inside of the city (opens at TOWN_OPENS inhabitants): homes and
+ * town — the inside of the city (from the day it is founded, CityDevelopment.ts): homes and
  * the places people go to turn up by themselves, scattered; every road between
  * them is the player's. Pure TypeScript.
  *
@@ -8,7 +8,9 @@
  *     car of a home of its colour drives there, and home again.
  *   - Too many waiting: the place heats up (`heat`) and in the end shuts for a
  *     while. No sudden game over — but a town whose people don't get around
- *     stops growing (`flow`, see CityDevelopment.ts).
+ *     doesn't get to the next level (`flow`, see CityDevelopment.ts).
+ *   - After each level there is a HOLIDAY (`rest` … `wake`): nobody goes
+ *     anywhere, the new homes turn up, and the roads can be laid in peace.
  *   - Roads run from cell to cell in 8 directions, only where they were drawn.
  *     There is a stock of them (`stock`); taking one up gives it back. Every
  *     quarter brings some more, and a choice of two gifts; anything can be bought.
@@ -21,7 +23,8 @@
 import { Traffic, flyHeight, type Fly } from './townTraffic';
 import { RIDE_KINDS, Transit, type Ride, type TransitSave } from './transit';
 
-export const TOWN_OPENS = 2000;
+/** A town of this many people is the measure of the numbers below. */
+const USUAL = 2000;
 /** Cells of the land. */
 export const TW = 48, TH = 30;
 /** The 8 directions, clockwise from east (z grows southwards); `d ^ 4` is the opposite. */
@@ -64,10 +67,12 @@ const MAX_GIFTS = 3;
 const GIFT_ROADS = 12;
 
 /** People per home (level), homes (levels) per place (size). */
-const PEOPLE_PER_HOME = 125, HOMES_PER_PLACE = 6;
+const PEOPLE_PER_HOME = 125, FIRST_HOMES = 4, HOMES_PER_PLACE = 6;
 export const HOME_LEVELS = 4, PLACE_SIZES = 3;
 /** Days between two things turning up, at least. */
-const SPAWN_GAP = 5;
+const SPAWN_GAP = 5, PARTY_GAP = 1.2;
+/** Visits wanted lately before their share means anything; days until life is as it was after a holiday. */
+const ENOUGH = 4, WAKING = 10;
 /** People a place of size 1 draws, per day; more in a bigger town. */
 const PINS_A_DAY = 0.28;
 /** Days a new place waits before its first visitor. */
@@ -81,8 +86,8 @@ export const TRIP_PAY = 25;
 export const carsOf = (level: number) => level + 2;
 /** Goods: a market's shelves, a van's load; vans of a gate at first. */
 export const SHELF = 20, VAN_LOAD = 8, VANS = 2;
-/** The town grows only if the people get around (flow) and most homes have a road. */
-export const FLOW_MIN = 0.5;
+/** Fewer of the people than this get where they want: jammed. */
+const FLOW_MIN = 0.5;
 /** Days over which the flow is averaged. */
 const FLOW_DAYS = 45;
 
@@ -161,6 +166,9 @@ export interface TownSave {
   packs?: number;
   /** Which kinds of lines the player knows have opened. */
   shown?: number;
+  /** There is a holiday; the day life began again. */
+  resting?: boolean;
+  woke?: number;
   transit?: TransitSave;
 }
 
@@ -183,7 +191,7 @@ export interface TownReport {
   jam: { at: number; secs: number } | null;
   /** Homes and places without a way (their cells). */
   loose: number[];
-  /** Buildings still to turn up (the town outside has grown ahead). */
+  /** Buildings still to turn up. */
   behind: number;
 }
 
@@ -200,9 +208,13 @@ const GATE_AT: Record<Side4, readonly [number, number]> = { W: [0, 16], E: [TW -
 export const HALL: readonly [number, number] = [18, 13];
 
 type Listener = () => void;
+const tidy = (seed: number) => Math.abs(Math.round(seed)) || 1;
 
 export class TownSim {
   founded = false;
+  /** There is a holiday: nobody goes anywhere. */
+  resting = false;
+  private woke = -99;
   /** The player has seen that it opened. */
   welcomed = false;
   land = new Uint8Array(TW * TH);
@@ -290,13 +302,12 @@ export class TownSim {
   // ------------------------------------------------------------------ a new town
 
   /** Nothing yet (a new map). */
-  reset(): void {
+  reset(seed = 1): void {
     this.founded = this.welcomed = false;
-    this.clear(1);
+    this.clear(tidy(seed));
     this.publish();
   }
 
-  /** The player has been told that it opened. */
   /** The kind of ride that opened and hasn't been told of yet. */
   opened(): Ride | null {
     const k = RIDE_KINDS[this.shown];
@@ -306,6 +317,7 @@ export class TownSim {
     this.shown++;
     this.touched();
   }
+  /** The player has been told that it opened. */
   welcome(): void {
     if (this.welcomed) return;
     this.welcomed = true;
@@ -332,6 +344,8 @@ export class TownSim {
     this.day = this.lastSpawn = 0;
     this.goods = VAN_LOAD * 2;
     this.trips = this.made = this.served = this.owed = 0;
+    this.resting = false;
+    this.woke = -99;
     this.quarter = null;
     this.byId.clear();
     this.nextId = 1;
@@ -355,8 +369,8 @@ export class TownSim {
   }
 
   /** The old town, its streets ready, and a road from the first gate. */
-  found(seed: number, sides: readonly Side4[]): void {
-    this.clear(Math.abs(Math.round(seed)) || 1);
+  found(seed: number, sides: readonly Side4[], people = USUAL): void {
+    this.clear(tidy(seed));
     this.founded = true;
     const [hx, hz] = HALL;
     const street = (x0: number, z0: number, x1: number, z1: number) => {
@@ -367,23 +381,23 @@ export class TownSim {
     street(hx + 3, hz - 4, hx + 3, hz + 6);
     street(hx - 3, hz - 3, hx - 3, hz + 3);
     street(hx - 3, hz - 3, hx + 3, hz - 3);
-    const home = (x: number, z: number, kind: PlaceKind, tx: number, tz: number, level = 1) => {
-      this.addHome(cell(hx + x, hz + z), kind, level);
+    const home = (x: number, z: number, kind: PlaceKind, tx: number, tz: number) => {
+      this.addHome(cell(hx + x, hz + z), kind);
       this.join(cell(hx + x, hz + z), cell(hx + tx, hz + tz));
     };
     // (Six streets of a small town: the red ones by the market, the blue ones by the offices.)
     home(-6, 4, 'market', -6, 3);
-    home(-5, 2, 'market', -5, 3, 2);
+    home(-5, 2, 'market', -5, 3);
     home(-3, 4, 'office', -3, 3);
-    home(-1, 4, 'office', -1, 3, 2);
+    home(-1, 4, 'office', -1, 3);
     home(1, 4, 'market', 1, 3);
     home(5, 2, 'office', 5, 3);
     home(-4, -2, 'office', -3, -2);
-    home(-4, 0, 'market', -3, 0, 2);
+    home(-4, 0, 'market', -3, 0);
     home(0, -4, 'market', 0, -3);
     home(4, -1, 'office', 3, -1);
     home(4, 1, 'market', 3, 1);
-    home(2, 6, 'office', 3, 6, 2);
+    home(2, 6, 'office', 3, 6);
     const market = this.addPlace('market', hx + 3, hz - 7, 1);
     this.join(market.at, cell(hx + 3, hz - 4));
     const office = this.addPlace('office', hx + 5, hz + 5, 3);
@@ -392,9 +406,9 @@ export class TownSim {
     for (const p of this.places) p.born = -QUIET;
     this.setGates(sides.length ? sides : ['W']);
     if (this.gates[0]) this.approach(this.gates[0].at);
-    this.people = TOWN_OPENS;
+    this.people = people;
     this.pieces = this.laid + START_STOCK.road;
-    this.tell('🏙️', 'Megnyílt a város belseje!');
+    this.tell('🏙️', 'Megalakult a város!');
     this.changed();
   }
 
@@ -870,7 +884,7 @@ export class TownSim {
   private sizes = (kind?: PlaceKind) => this.places.reduce((a, p) => a + (!kind || p.kind === kind ? p.size : 0), 0);
   /** Homes still to come for the people there are. */
   private get missing(): number {
-    return Math.max(0, Math.floor(this.people / PEOPLE_PER_HOME) - this.levels());
+    return Math.max(0, Math.floor(this.people / PEOPLE_PER_HOME) + FIRST_HOMES - this.levels());
   }
 
   /** One thing turns up, or grows. */
@@ -958,6 +972,25 @@ export class TownSim {
     return n;
   }
 
+  /** Everybody goes home for the holiday; who waited somewhere gives up. */
+  rest(): void {
+    if (!this.founded || this.resting) return;
+    this.resting = true;
+    this.traffic.allHome();
+    for (const p of this.places) {
+      p.pins = p.heat = 0;
+      p.shut = null;
+    }
+    this.publish();
+  }
+  /** Life begins again, a little more every day. */
+  wake(): void {
+    if (!this.resting) return;
+    this.resting = false;
+    this.woke = this.day;
+    this.publish();
+  }
+
   /** `dt` game seconds (= days). */
   tick(dt: number): void {
     if (!this.founded || dt <= 0) return;
@@ -966,6 +999,11 @@ export class TownSim {
     for (let left = dt; left > 1e-6; left -= 0.1) {
       const s = Math.min(0.1, left);
       this.day += s;
+      if (this.day - this.lastSpawn >= (this.resting ? PARTY_GAP : SPAWN_GAP)) {
+        this.lastSpawn = this.day;
+        this.spawn();
+      }
+      if (this.resting) continue;
       this.live(s);
       this.traffic.step(s);
       this.transit.tick(s);
@@ -979,15 +1017,15 @@ export class TownSim {
   /** Vans of a gate: more as the town grows. */
   fleet = VANS;
   private live(dt: number): void {
-    const fleet = VANS + Math.max(0, Math.floor((this.people - TOWN_OPENS) / 1500));
+    const fleet = VANS + Math.max(0, Math.floor((this.people - USUAL) / 1500));
     if (fleet > this.fleet) {
       for (const g of this.gates) g.vans += fleet - this.fleet;
       this.fleet = fleet;
     }
-    const grown = 1 + Math.max(0, this.people - TOWN_OPENS) / 12_000;
+    const grown = 1 + Math.max(0, this.people - USUAL) / 12_000;
     let need = 0;
     for (const p of this.places) {
-      const rate = PINS_A_DAY * (0.35 + 0.65 * p.size) * grown;
+      const rate = PINS_A_DAY * (0.35 + 0.65 * p.size) * grown * Math.min(1, (this.day - this.woke) / WAKING);
       if (p.kind === 'market') need += rate;
       if (p.shut !== null) {
         this.made += rate * dt;
@@ -1025,10 +1063,6 @@ export class TownSim {
     this.made *= fade;
     this.served *= fade;
     this.goods = Math.min(VAN_LOAD * 6, this.goods + need * 1.4 * this.supply * dt);
-    if (this.day - this.lastSpawn >= SPAWN_GAP) {
-      this.lastSpawn = this.day;
-      this.spawn();
-    }
   }
 
   /** Somebody who wants to a place may go there by bus, tram or underground. */
@@ -1061,14 +1095,9 @@ export class TownSim {
   get flow(): number {
     return this.made < 1 ? 1 : Math.min(1, (this.served + 1.5) / this.made);
   }
-  /** The town outside grows this much faster / slower; 0: it doesn't. */
-  growth(): number {
-    if (!this.founded) return 1;
-    const r = this.report();
-    if (r.state === 'cut') return 0;
-    // (Jammed it hardly grows, but never stands still: a poor city gets out of it too.)
-    if (r.state === 'jam') return 0.2;
-    return 0.5 + 0.75 * r.flow;
+  /** The same, once enough of them have wanted to go somewhere to tell; null: too early. */
+  arriving(): number | null {
+    return this.made < ENOUGH ? null : this.flow;
   }
 
   report(): TownReport {
@@ -1128,12 +1157,14 @@ export class TownSim {
       welcomed: this.welcomed,
       packs: this.packs,
       shown: this.shown,
+      resting: this.resting,
+      woke: this.woke,
       transit: this.transit.exportState(),
     };
   }
 
   importState(s: TownSave | undefined): void {
-    this.reset();
+    this.reset(this.seed);
     if (!s) return;
     this.clear(s.seed);
     this.founded = true;
@@ -1174,6 +1205,8 @@ export class TownSim {
     this.pieces = this.laid + s.stock.road;
     this.packs = s.packs ?? 0;
     this.shown = s.shown ?? 0;
+    this.resting = s.resting ?? false;
+    this.woke = s.woke ?? -99;
     this.changed();
     this.transit.importState(s.transit);
   }

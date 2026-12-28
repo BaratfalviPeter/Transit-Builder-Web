@@ -2,7 +2,7 @@
 
 A város nem magától nő, hanem **szintenként, a te gombnyomásodra**. Üres telekkel indul a játék, és az első nagy pillanat az, amikor megalapítod a várost.
 
-A képek a játék saját modelljeiből készültek, de ez még terv: a játékban semmi nem változott. A számok (💡) javaslatok, a bottal kell kimérni őket. A háttér: [`megyek.md`](../megyek.md), 3–4. pont.
+A képek a játék saját modelljeiből készültek, ez volt a terv. **Jóváhagyva és MEGÉPÍTVE (2026-12-28)**: a játékban van, a pontos számok a `src/sim/cityLevels.ts`-ben. A háttér: [`megyek.md`](../megyek.md), 3–4. pont.
 
 ## A tíz szint
 
@@ -89,9 +89,10 @@ A 6. szint látszik, de zárva van. A városod nem áll le, és semmi nem romlik
 | 4. | a város belseje | bánya + erőmű: megjön az áram |
 | 5. | szabad játék | a 2. szint felé, szabad játék |
 
-## Eldöntendő
+## Eldöntve
 
-1. 💡 A **város belseje rögtön az alapításnál** nyíljon-e meg (most 2000 lakosnál)? A terv így számol vele.
-2. 💡 **Régi mentés:** a lakosszám marad, a város a neki megfelelő szintre kerül, és a következő szint lesz a célja (6600 lakos → 3. szint, cél a 4.).
-3. ❓ A szintek ára és a havi mennyiségek: építés közben, a bottal kimérve.
-4. ❓ A **nyereségadó**: később, külön beszéljük meg.
+1. ✅ A **város belseje rögtön az alapításnál** megnyílik.
+2. ✅ **Régi mentés:** a lakosszám marad, a város a neki megfelelő szintre kerül, és a következő szint lesz a célja (6600 lakos → 3. szint, cél a 4.).
+3. ✅ A **80% odaér** már a 2. szinthez is kell (a felhasználó kérése), és onnantól végig.
+4. ✅ A szintek ára és a havi mennyiségek: a bottal kimérve, lásd a README táblázatát.
+5. ❓ A **nyereségadó**: később, külön beszéljük meg.

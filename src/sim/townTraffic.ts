@@ -376,6 +376,11 @@ export class Traffic {
     return !this.cars.some((o) => o.slot < 0 && o.way[o.i].n === c && o.way[o.i].p.a === NONE && o.s < GAP);
   }
 
+  /** The holiday begins: the streets are empty (buses stand where they are). */
+  allHome(): void {
+    for (const c of [...this.cars]) if (!c.bus) this.goHome(c);
+  }
+
   private dispatch(): void {
     const t = this.town;
     for (const p of t.places) {

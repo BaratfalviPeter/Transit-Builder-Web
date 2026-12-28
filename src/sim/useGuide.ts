@@ -1,4 +1,4 @@
-/** React bindings of the first chapters (guide.ts), and the driver that tells the guide and the city how things stand. */
+/** React bindings of the first chapters (guide.ts), and the driver that tells the guide how things stand. */
 
 import { useEffect, useSyncExternalStore } from 'react';
 import { guide, type GuideSnapshot } from './guide';
@@ -20,16 +20,10 @@ export function GuideDriver(): null {
   const { production } = useInteriorStore();
   const city = useCity();
   useEffect(() => {
-    const hold = () => city.setLimit(guide.cityLimit());
-    hold();
-    const off = guide.subscribe(hold);
     const id = setInterval(() => {
       if (!guide.over) guide.update({ map: terrain.getMap(), transport, production, city: city.getSnapshot(), town: city.town });
     }, LOOK_MS);
-    return () => {
-      off();
-      clearInterval(id);
-    };
+    return () => clearInterval(id);
   }, [terrain, transport, production, city]);
   return null;
 }

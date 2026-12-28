@@ -32,6 +32,13 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
 
+## A város belseje: mondja el a játék, mi miért történik (a felhasználó: „írd fel, később javítjuk”, 2026-12-28; még nincs elkezdve)
+- **Ház fölött az egérrel:** hány autója van úton, hányan mennek tömegközlekedéssel, és melyik a gyorsabb, mennyivel (pl. „🚗 2 autó úton · 🚌 1 társaság busszal · busszal 8 mp-cel gyorsabb”).
+- **Üres piac valódi oka:** kevés az áru / dugóban áll a furgon / minden furgon úton van / nincs út. Most mindig azt írja, hogy hozz több árut.
+- **Miért van sok autó?** (a felhasználó vetette fel: a játékos nem tudja, hogy azért autóznak, mert az a gyorsabb). 💡 Javaslat: a jobb oldali kártyán megoszlás (autó / tömegközlekedés), és a fő ok: „nincs vonal, ami odavinné őket” / „autóval gyorsabb” / „sokat kell várni a buszra”; a vonal kártyáján: hányan választanák, és mi lassítja (séta, várakozás, dugó).
+- Mérve (`Mayor`, 3 város, 5600–10 000 lakos): a kérések 5–42%-ánál választják a tömegközlekedést. Aki nem, annak többnyire nincs is vonala a céljához; ritkábban azért, mert autóval gyorsabb. Dugóban az autóút 19–20 mp-ről akár 40–50-re nő, ezért a dugó inkább a villamos / metró felé tereli az embereket; a busz viszont ugyanabban a dugóban áll.
+- 💡 **Buszsáv** (ötlet, nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
+
 ## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; terv, még nincs elkezdve)
 
 **A részletes terv külön dokumentumban van: [`docs/tervek/megyek.md`](docs/tervek/megyek.md).** Képekben, tíz megye témájával: [látványterv](docs/tervek/megyek/README.md) (mind a tíz téma maradhat). Röviden:

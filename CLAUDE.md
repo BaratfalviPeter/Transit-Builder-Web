@@ -713,7 +713,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - `npm run smoke` (build után): a kész játék böngészőben: új játék + mentett játék, telik az idő, panelek, konzolhiba. Képek: `renders/smoke/`.
 - SonarCloud is fut minden PR-en, és elbukik, ha az új kódban megbízhatósági hiba van; a helyét a check annotációi adják
   (`gh api …/check-runs/<id>/annotations`). Gyakori: `reduce` kezdőérték nélkül, `| 0`.
-- GitHub: `.github/workflows/checks.yml` (típus, teszt, build, smoke) minden PR-en és a kiadás előtt (`deploy-pages.yml` `needs: checks`).
+- GitHub: `.github/workflows/checks.yml` (típus, teszt, build, smoke) minden PR-en. A kiadás (`deploy-pages.yml`) 2026-12-28 óta nem futtatja újra (a felhasználó kérte, hogy merge után ne kelljen várni), csak buildel: ezért mindig szólj, mikor zöld a PR, és csak akkor mergelhető.
 - MENTÉS FORMÁTUMA: `migrate` + `MIGRATIONS` (`save.ts`): `SAVE_VERSION` emelésekor lépés kell ide + minta a `tests/fixtures`-be (a régi minták
   maradnak). Be nem tölthető mentésről mindig másolat készül (`:broken`).
 - `transport.ts` `starved`: ha a gyár / finomító alapanyag nélkül maradt, amit épp ez a járat hozna, a „csak tele induljon” nem vár tovább (a tesztek
@@ -825,7 +825,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#133): hibanapló (🐞) + megállók letétele + városi sor + áram kijelzése + nyereségadó + 10 000 lakos forgalma (a felhasználó 6600 lakosnál jár). A nagyberuházások (kórház, stadion…) az MVP UTÁN, `ötletek.md`.
 - Mergelve (#134): A VÁROS SZINTJEI + „Közlekedés” fül + fizetős városi utcák.
 - Mergelve (#135): mentés fájlba, városkártya mérete, automatikus grafika, a város új külseje, bérek az adó helyett.
-- Folyamatban: a bánya apró hibái (a szén útja, fejtőgép, hibajelentő képe).
+- Mergelve (#136): a bánya apró hibái (a szén útja, fejtőgép, hibajelentő képe).
+- Folyamatban: gyorsabb kiadás (a merge utáni második ellenőrzés kivéve).
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.

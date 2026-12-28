@@ -181,6 +181,9 @@ function Note({ draft, error, onKeep, onClose }: { draft: Report; error: string;
   const [note, setNote] = useState('');
   const [rings, setRings] = useState<Array<[number, number]>>([]);
   const [saving, setSaving] = useState(false);
+  // The player pressed the button to write: straight into the note.
+  const text = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => text.current?.focus(), []);
   const keep = async () => {
     if (saving) return;
     setSaving(true);
@@ -192,6 +195,7 @@ function Note({ draft, error, onKeep, onClose }: { draft: Report; error: string;
     // (From the keyboard there is no place to mark.)
     if (e.detail === 0) return;
     setRings([...rings, [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]]);
+    text.current?.focus();
   };
   return (
     <div className="bug-over">
@@ -219,7 +223,7 @@ function Note({ draft, error, onKeep, onClose }: { draft: Report; error: string;
           )}
         </div>
         <textarea
-          autoFocus
+          ref={text}
           rows={3}
           value={note}
           placeholder="Pl. a kamion átmegy a kerítésen, amikor kifordul"

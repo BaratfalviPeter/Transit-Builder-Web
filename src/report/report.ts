@@ -105,7 +105,7 @@ export function writeFile(reports: readonly Report[]): string {
   return `<!doctype html>
 <html lang="hu"><head><meta charset="utf-8"><title>Hibák: ${reports.length} db</title><style>${STYLE}</style></head><body>
 <h1>🐞 ${reports.length} feljegyzett hiba</h1>
-${reports.map(one).join('\n')}
+${reports.map((r, i) => one(r, i)).join('\n')}
 ${DATA}${data}</script>
 </body></html>
 `;

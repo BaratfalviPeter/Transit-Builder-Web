@@ -1,8 +1,8 @@
 /**
  * The surface of motorways (sim/highway.ts, hwShape.ts), drawn carriageway by
  * carriageway: each is one RIBBON along its smooth centre line, with the
- * divider between its lanes, edge lines, the barrier in the middle between the
- * two directions, and the mouths of slip roads.
+ * divider between its lanes, its edge line and the mouths of slip roads. The
+ * two directions make ONE wide road: asphalt up to the low wall in the middle.
  *
  * Coordinates: cells (absolute). Travel right of heading (tx, tz): (−tz, tx).
  */
@@ -99,7 +99,7 @@ export function band(S: Sheet, D: Drape, pts: readonly Pt[], w0: number, w1: num
 }
 
 /** How far to the left of each point the middle between the two carriageways is (0: no other one there). */
-function middles(lines: Pt[][]): number[][] {
+export function middles(lines: Pt[][]): number[][] {
   const at = new Map<string, Array<[Pt, Pt]>>();
   for (const l of lines)
     for (let i = 1; i < l.length; i++) {
@@ -194,17 +194,20 @@ export function highways(S: RoadSheets, D: Drape, map: TerrainMap): void {
       if (!keep((a.x + b.x) / 2, (a.z + b.z) / 2)) continue;
       const er = right(a, HW_EDGE), fr = right(b, HW_EDGE);
       if (shut((er[0] + fr[0]) / 2, (er[1] + fr[1]) / 2)) strip(S.marks, D, [er, fr], 0.013, Y_MARK, 'line');
-      strip(S.marks, D, [right(a, -HW_EDGE), right(b, -HW_EDGE)], 0.013, Y_MARK, 'line');
       const ma = mids[li][i - 1], mb = mids[li][i];
-      if (!ma || !mb) continue;
-      if (ma > 0.52 || mb > 0.52) S.ground.quad(D(...right(a, -0.49), Y_GROUND), D(...right(b, -0.49), Y_GROUND), D(...right(b, -mb), Y_GROUND), D(...right(a, -ma), Y_GROUND), 'shoulder');
-      // The barrier (once: by the line that runs towards +x / +z).
+      if (!ma || !mb) {
+        strip(S.marks, D, [right(a, -HW_EDGE), right(b, -HW_EDGE)], 0.013, Y_MARK, 'line');
+        continue;
+      }
+      // The two directions are ONE wide road: asphalt all the way to the middle.
+      if (ma > 0.5 || mb > 0.5) S.top.quad(D(...right(a, -ma), Y_TOP + LIFT), D(...right(b, -mb), Y_TOP + LIFT), D(...right(b, -0.49), Y_TOP + LIFT), D(...right(a, -0.49), Y_TOP + LIFT), 'highway');
+      // The low wall in the middle (once: by the line that runs towards +x / +z).
       if (a.tx + a.tz * 0.99 < 0) continue;
       const p = right(a, -ma), q = right(b, -mb), len = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (len < 1e-3) continue;
-      const ax: P2 = [(q[0] - p[0]) / len, (q[1] - p[1]) / len], c = D((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, ma > 0.52 ? Y_GROUND : Y_TOP);
-      S.props.box(c, ax, (len / 2 + 0.008) * cs, 0.034 * cs, 0.03 * cs, 'steel');
-      S.props.box(c, ax, (len / 2 + 0.008) * cs, 0.016 * cs, 0.085 * cs, 'steel');
+      const ax: P2 = [(q[0] - p[0]) / len, (q[1] - p[1]) / len], c = D((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, Y_TOP);
+      S.props.box(c, ax, (len / 2 + 0.008) * cs, 0.026 * cs, 0.045 * cs, 'curb');
+      strip(S.marks, D, [p, q], 0.024, Y_MARK, 'curb'); // (from afar the road's surface would cover the wall)
     }
     // The divider: two dashes a cell.
     let s = 0, next = 0.12;

@@ -8,7 +8,7 @@
  */
 
 import * as THREE from 'three';
-import { BAY, FLOOR_D, FLOOR_W, INTAKE, MACHINES, PIECES, PORT, beltPoint, isMachine, portOf, sizeOf, tilesOf, type FactoryFloor, type MachineKind, type Piece } from '../sim/factory';
+import { BAY, BELT_SPEED, EXIT, FLOOR_D, FLOOR_W, INTAKE, MACHINES, PIECES, PORT, beltPoint, isMachine, portOf, sizeOf, tilesOf, workAt, type FactoryFloor, type MachineKind, type Piece } from '../sim/factory';
 import { rnd, type Geoms, type Slot, type V3 } from '../render/modelKit';
 import { H, LAMPS, LANE_X, PALLET_Z, ROOFS, SUN, T, X0, Z0, Z1, hallGeoms, kit, sunbeams } from './hall';
 import * as M from './pieces';
@@ -447,9 +447,12 @@ export class FactoryStage {
     this.sync();
     for (const s of this.goods.values()) s.clear();
     this.pn = 0;
+    this.pace = d * BELT_SPEED * 2.2;
     this.moveBelts();
     const since = speed > 0 ? Math.min(0.12, (performance.now() - this.floor.tickAt) / 1000) * speed : 0;
     for (const s of this.shown.values()) this.moveMachine(s, since, dt);
+    this.lay = this.laid;
+    this.laid = new Map();
     this.moveBay(d, w);
     this.stock(w.planks);
     this.motes();
@@ -460,13 +463,25 @@ export class FactoryStage {
     if (this.puffs.instanceColor) this.puffs.instanceColor.needsUpdate = true;
   }
 
+  /** Goods never jump: what has to close up slides there (its place in the last picture → its place now). */
+  private glide(id: number, x: number, z: number): [number, number] {
+    const was = this.lay.get(id), dx = was ? x - was[0] : 0, dz = was ? z - was[1] : 0, far = Math.hypot(dx, dz);
+    const at: [number, number] = was && far > this.pace && far < 3 ? [was[0] + (dx * this.pace) / far, was[1] + (dz * this.pace) / far] : [x, z];
+    this.laid.set(id, at);
+    return at;
+  }
+  private lay = new Map<number, [number, number]>();
+  private laid = new Map<number, [number, number]>();
+  private pace = 0;
+
   private moveBelts(): void {
     const { floor } = this;
     const u = clamp((performance.now() - floor.tickAt) / floor.tickGap);
     for (const { a, b, stage, id } of floor.drawn()) {
       const turn = a[2] + Math.atan2(Math.sin(b[2] - a[2]), Math.cos(b[2] - a[2])) * u;
       const chair = stage === 'chair' || stage === 'painted' || stage === 'box' || stage === 'finebox';
-      this.good(M.goodOf(stage, id), X0 + mix(a[0], b[0], u), BY, Z0 + mix(a[1], b[1], u), turn + (chair ? Math.PI : 0));
+      const [x, z] = this.glide(id, X0 + mix(a[0], b[0], u), Z0 + mix(a[1], b[1], u));
+      this.good(M.goodOf(stage, id), x, BY, z, turn + (chair ? Math.PI : 0));
     }
     let n = 0;
     const q = mod(this.t * 1.5, 1);
@@ -503,8 +518,8 @@ export class FactoryStage {
     s.lamp?.material.color.set(SIGNAL[rt.state]);
     const a = turnOf(piece.rot), cos = Math.cos(a), sin = Math.sin(a), { t } = this;
     const at = (x: number, z: number): [number, number] => [o.position.x + cos * x + sin * z, o.position.z - sin * x + cos * z];
-    const put = (g: string, x: number, y = BY + 0.02, turn = 0, size = 1) => {
-      const [wx, wz] = at(x, 0);
+    const put = (g: string, x: number, y = BY + 0.02, turn = 0, size = 1, id?: number) => {
+      const p = at(x, 0), [wx, wz] = id === undefined ? p : this.glide(id, ...p);
       this.good(g, wx, y, wz, a + turn, size);
     };
     const dust = (x: number, y: number, z: number, r: number, c: string) => {
@@ -512,22 +527,18 @@ export class FactoryStage {
       this.puff(wx, y, wz, r, c);
     };
     const { work, out } = rt;
-    if (rt.buf.length) put(M.goodOf(rt.buf[0].stage, rt.buf[0].id), -0.84, BY + 0.02, rt.buf[0].stage === 'chair' || rt.buf[0].stage === 'painted' ? Math.PI : 0);
-    if (out) put(M.goodOf(out.stage, out.id), 0.4, BY + 0.02, Math.PI);
+    const x = workAt(kind, u, !!out);
+    if (out) put(M.goodOf(out.stage, out.id), EXIT, BY + 0.02, Math.PI, 1, out.id);
     if (kind === 'saw') {
       if (s.part && busy) s.part.rotation.z = -t * 14;
-      if (work && u < 0.72) put('plank', mix(-0.84, -0.2, u / 0.72));
-      else if (work && !out) put('parts', 0.4);
+      if (work) put(u < 0.72 || out ? 'plank' : 'parts', x, BY + 0.02, 0, 1, work.id);
       if (busy && u > 0.15 && u < 0.85)
         for (let i = 0; i < 22; i++) {
           const q = mod(t * 1.3 + rnd(i), 1);
           dust(0.25 + q * (0.4 + rnd(i) * 0.6), BY + 0.35 + q * 0.6 - q * q * 1.25, (rnd(i + 50) * 1.6 - 0.8) * q, 0.028 * (1 - q * 0.6), i % 2 ? '#e9c58b' : '#dcae72');
         }
     } else if (kind === 'assembler') {
-      if (work) {
-        const x = u < 0.12 ? mix(-0.84, 0, ease(u / 0.12)) : out ? 0 : mix(0, 0.4, ease((u - 0.92) / 0.08));
-        put(u < 0.12 ? 'parts' : u < 0.35 ? 'legs' : u < 0.62 ? 'frame' : 'chair', x, BY + 0.02, Math.PI + ease((u - 0.12) / 0.78) * Math.PI * 2);
-      }
+      if (work) put(u < 0.12 ? 'parts' : u < 0.35 ? 'legs' : u < 0.62 ? 'frame' : 'chair', x, BY + 0.02, Math.PI + ease((u - 0.12) / 0.78) * Math.PI * 2, 1, work.id);
       const on = busy && u > 0.14 && u < 0.88;
       if (on) for (let i = 0; i < 7; i++) {
         const q = mod(t * 2.6 + rnd(i + 5), 1);
@@ -540,7 +551,7 @@ export class FactoryStage {
       }
     } else if (kind === 'paint') {
       if (work) {
-        put(u < 0.5 ? 'chair' : M.goodOf('painted', work.id), out ? mix(-0.84, 0, u) : mix(-0.84, 0.4, u), BY + 0.02, Math.PI);
+        put(u < 0.5 ? 'chair' : M.goodOf('painted', work.id), x, BY + 0.02, Math.PI, 1, work.id);
         if (busy && u > 0.2 && u < 0.85)
           for (let i = 0; i < 16; i++) {
             const q = mod(t * 1.8 + rnd(i + 9), 1), e = i % 2 ? 1 : -1;
@@ -549,8 +560,8 @@ export class FactoryStage {
       }
     } else {
       if (work) {
-        if (u < 0.5) put(M.goodOf(work.stage, work.id), mix(-0.84, 0, ease(u / 0.4)), BY + 0.02, Math.PI);
-        else put(work.stage === 'painted' ? 'finebox' : 'box', out ? 0 : mix(0, 0.4, ease((u - 0.75) / 0.25)), BY + 0.01, Math.PI);
+        if (u < 0.5) put(M.goodOf(work.stage, work.id), x, BY + 0.02, Math.PI, 1, work.id);
+        else put(work.stage === 'painted' ? 'finebox' : 'box', x, BY + 0.01, Math.PI, 1, work.id);
       }
       s.part?.position.set(0, BY + 0.9 - (work ? Math.sin(clamp((u - 0.25) / 0.5) * Math.PI) * 0.36 : 0), 0);
     }

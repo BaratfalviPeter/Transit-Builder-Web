@@ -11,7 +11,7 @@ import type { Rot } from '../sim';
 import { BOX, GHOST, MAT, clamp, ease, mod, turnOf } from './FactoryStage';
 import { SUN, T } from './hall';
 
-const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), col = new THREE.Color();
+const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
 
 /** Balls of any size and colour, put anew every frame. */
 export class Dots {
@@ -35,6 +35,12 @@ export class Dots {
   put(x: number, y: number, z: number, r: number, color: string): void {
     if (this.n >= this.max || r <= 0.001) return;
     this.mesh.setMatrixAt(this.n, m4.compose(pos.set(x, y, z), quat.identity(), scl.setScalar(r)));
+    this.mesh.setColorAt(this.n++, col.set(color));
+  }
+  /** A streak lying along heading `a`: `long` × `r`. */
+  dash(x: number, y: number, z: number, a: number, long: number, r: number, color: string): void {
+    if (this.n >= this.max || r <= 0.001) return;
+    this.mesh.setMatrixAt(this.n, m4.compose(pos.set(x, y, z), quat.setFromAxisAngle(UP, a), scl.set(long, r * 0.6, r)));
     this.mesh.setColorAt(this.n++, col.set(color));
   }
   /** Dust in the sun, over a floor from (x0, z0), w × d. */

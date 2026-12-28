@@ -17,7 +17,7 @@
 import { Html } from '@react-three/drei';
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { axisOf, CellType, cornerHeightAt, floorOf, hasRailAt, interiorOf, isUnderpass, RAMP_CELLS, tunnelDark, type Structure, type StructureKind, type TerrainMap } from '../sim';
+import { axisOf, CellType, cornerHeightAt, floorOf, hasRailAt, hwAt, interiorOf, isUnderpass, RAMP_CELLS, tunnelDark, type Structure, type StructureKind, type TerrainMap } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
 import { patchCloudShadows } from './cloudShadows';
 import { Kit, Parts } from './modelKit';
@@ -121,6 +121,27 @@ function deckGeometry(len: number, top: number, bays: number, rise: number, widt
   return g;
 }
 
+/**
+ * The other bridge of a motorway next to `s`: the two are drawn as one wide
+ * bridge. Which side it is on (1: +z of the span's frame, 0: none), and
+ * whether `s` is the one to draw the low wall between them.
+ */
+function twinOf(map: TerrainMap, s: Structure): { side: number; wall: boolean } {
+  const none = { side: 0, wall: false };
+  if (s.carries !== 'road' || hwAt(map, s.a[0], s.a[1]) < 0) return none;
+  const dx = Math.sign(s.b[0] - s.a[0]), dz = Math.sign(s.b[1] - s.a[1]);
+  // Along the span / across it (+: right of a → b), from its first end.
+  const at = ([x, z]: readonly [number, number]) => [(x - s.a[0]) * dx + (z - s.a[1]) * dz, (z - s.a[1]) * dx - (x - s.a[0]) * dz];
+  const long = at(s.b)[0];
+  for (const o of map.structures ?? []) {
+    if (o === s || o.kind !== s.kind || o.carries !== 'road' || o.level !== s.level || hwAt(map, o.a[0], o.a[1]) < 0) continue;
+    const [p, side] = at(o.a), [q, side2] = at(o.b), l = Math.abs(q - p);
+    // (They needn't be equally long: where the bank runs aslant.)
+    if (Math.abs(side) === 1 && side === side2 && Math.min(long, Math.max(p, q)) - Math.max(0, Math.min(p, q)) > 1) return { side, wall: long > l || (long === l && s.id < o.id) };
+  }
+  return none;
+}
+
 function Bridge({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: Structure }) {
   const parts = useMemo(() => {
     const { pos, len, yaw } = frameOf(map, s, cellSize);
@@ -143,9 +164,9 @@ function Bridge({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: St
       // In water down to the bed.
       piers.push({ t, g: bottomAt(x, z) - (map.cells[x][z] === CellType.Water ? 0.7 : 0) });
     }
-    return { pos, len, yaw, top, W, rail, deck, piers, spring: top - DECK_T - rise, ends: [s.a, s.b].map(([x, z]) => bottomAt(x, z)) };
+    return { twin: twinOf(map, s), pos, len, yaw, top, W, rail, deck, piers, spring: top - DECK_T - rise, ends: [s.a, s.b].map(([x, z]) => bottomAt(x, z)) };
   }, [map, s, cellSize]);
-  const { pos, len, yaw, top, W, rail, deck, piers, spring, ends } = parts;
+  const { twin, pos, len, yaw, top, W, rail, deck, piers, spring, ends } = parts;
   return (
     <group position={pos} rotation-y={yaw} scale={cellSize}>
       <mesh geometry={deck} material={M.concrete} castShadow receiveShadow />
@@ -165,11 +186,11 @@ function Bridge({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: St
         const h = top - ends[i];
         return h > 0.02 ? <Box key={sd} p={[(sd * len) / 2, ends[i] + h / 2, 0]} s={[0.14, h, W + 0.12]} m={M.concreteDark} /> : null;
       })}
-      {rail ? <Truss len={len} top={top} W={W} /> : <Parapets len={len} top={top} W={W} />}
+      {rail ? <Truss len={len} top={top} W={W} /> : <Parapets len={len} top={top} W={W} twin={twin} />}
       {/* road surface + centre dashes */}
       {s.carries === 'road' && (
         <>
-          <Box p={[0, top + 0.004, 0]} s={[len, 0.008, 0.84]} m={M.asphalt} />
+          <Box p={[0, top + 0.004, twin.side * 0.04]} s={[len, 0.008, 0.84 + Math.abs(twin.side) * 0.08]} m={M.asphalt} />
           {Array.from({ length: Math.max(1, Math.floor(len / 0.26)) }, (_, k) => (
             <Box key={k} p={[-len / 2 + 0.13 + k * 0.26, top + 0.01, 0]} s={[0.14, 0.004, 0.032]} m={M.line} />
           ))}
@@ -180,10 +201,11 @@ function Bridge({ map, cellSize, s }: { map: TerrainMap; cellSize: number; s: St
 }
 
 /** Road bridge: low concrete parapets with a coping and small lamp posts at the ends. */
-function Parapets({ len, top, W }: { len: number; top: number; W: number }) {
+function Parapets({ len, top, W, twin }: { len: number; top: number; W: number; twin: { side: number; wall: boolean } }) {
   return (
     <group>
-      {[-1, 1].map((sd) => (
+      {twin.wall && <Box p={[0, top + 0.03, (twin.side * W) / 2]} s={[len, 0.06, 0.052]} m={M.concrete} />}
+      {[-1, 1].filter((sd) => sd !== twin.side).map((sd) => (
         <group key={sd}>
           <Box p={[0, top + 0.045, (sd * W) / 2]} s={[len, 0.09, 0.05]} m={M.concrete} />
           <Box p={[0, top + 0.095, (sd * W) / 2]} s={[len, 0.015, 0.07]} m={M.concreteDark} />

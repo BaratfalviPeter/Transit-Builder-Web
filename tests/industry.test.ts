@@ -94,6 +94,24 @@ describe('város', () => {
     expect(fed.population).toBeGreaterThan(live(18, 0).population * 1.5);
     expect(live(18, 1, 0.3).growth).toBe('nopower');
   });
+  it('ha megint van elég áram, megmondja, mikor nő tovább, és akkor nő is', () => {
+    const map = new TerrainStore({ seed: 5 }).getMap(), c = new CityDevelopment(map);
+    c.importState({ ...c.exportState(), buildings: Array.from({ length: 10 }, (_, i) => ({ x: i, z: 0, level: 5 })), powerSat: 0.54 }, map);
+    let d = 0;
+    const day = () => {
+      for (const it of ['goods', 'plank'] as Item[]) c.deliver(it, c.demandOf(it) / 28);
+      c.setPower(c.powerDemand() * 1.4);
+      c.advance(1, Date.UTC(1970, 0, 1) + ++d * DAY, () => 0);
+      return c.getSnapshot();
+    };
+    const first = day(), left = first.powerBack!;
+    expect(first.growth).toBe('nopower');
+    expect(left).toBeGreaterThan(5);
+    expect(left).toBeLessThan(20);
+    for (let i = 1; i < left; i++) day();
+    for (let i = 0; i < 2; i++) day();
+    expect(c.getSnapshot()).toMatchObject({ growth: 'supplied', powerBack: null });
+  });
 });
 
 describe('mennyi kell a városnak havonta', () => {
@@ -182,6 +200,21 @@ describe('pénz', () => {
     expect(g.isBankrupt()).toBe(true);
     g.setSpeed(3);
     expect(g.getSpeed()).toBe(0);
+  });
+
+  it('nagy haszon után adó jár: kicsi után nincs, amit beruház, az után sem', () => {
+    const month = (income: number, build = 0, learning = false) => {
+      const g = new GameState(1e6);
+      g.earn(income, 1);
+      if (build) g.spend(build);
+      g.closeMonth({ ...costs, upkeep: 1000, learning });
+      return g.getSnapshot().lastMonth!.cat.tax;
+    };
+    expect(month(5000)).toBe(0);
+    expect(month(9000)).toBe(1200);
+    expect(month(21_000)).toBe(1800 + 5000);
+    expect(month(21_000, 16_000)).toBe(0);
+    expect(month(21_000, 0, true)).toBe(0);
   });
 
   it('szünetben áll az óra, háromszoros sebességnél háromszor annyit megy', () => {

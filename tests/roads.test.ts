@@ -171,6 +171,32 @@ function crossing(build: (store: TerrainStore, c: P) => P[]) {
   return w;
 }
 
+/** A motorway between a mill and a factory, with a junction half way where a second mill's trucks join. */
+function motorway(through: number, joining: number): World {
+  const store = flatWorld(140, [
+    { at: [12, 40], type: CellType.LumberMill },
+    { at: [120, 40], type: CellType.Factory },
+    { at: [66, 12], type: CellType.LumberMill },
+  ]);
+  const [a, b, c] = ([[12, 40], [120, 40], [66, 12]] as P[]).map((at) => stop(store, at, 'S', 'truck'));
+  const plan = highwayPlan(store.getMap(), Array.from({ length: 71 }, (_, i) => ({ x: 32 + i, z: 60 })));
+  expect(plan.problem).toBeNull();
+  store.buildHighway(plan);
+  const spot = interchangeSpot(store.getMap(), 66, 60, true);
+  expect(spot).not.toBeNull();
+  expect(store.buildInterchange(spot!)).toBe(true);
+  const roads = (x: number, z: number) => store.getMap().cells[x]?.[z] === CellType.Road;
+  // The motorway's ends, and the junction's end towards the second mill.
+  const [west, east] = [31, 103].map((x) => [x, [59, 60, 61].find((z) => roads(x, z))!] as P);
+  let north: P = [66, 60];
+  store.getMap().cells.forEach((r, x) => x > 45 && x < 90 && r.forEach((_, z) => z > 30 && z < north[1] && roads(x, z) && (north = [x, z])));
+  for (const [st, to] of [[a, west], [b, east], [c, north]] as const) for (const at of [row(st)[0], row(st)[5]]) road(store, at, [at[0], at[1] + 4], to);
+  const w = new World(store);
+  line(w.sim, 'truck', [a, b], through);
+  line(w.sim, 'truck', [c, b], joining);
+  return w;
+}
+
 describe('kamionforgalom', () => {
   const middle = (store: TerrainStore, [x, z]: P): P[] => {
     road(store, [x - 6, z], [x + 6, z]);
@@ -212,6 +238,24 @@ describe('kamionforgalom', () => {
         ];
       }),
     ));
+
+  it.each([
+    [20, 10],
+    [24, 14],
+    [30, 30],
+  ])('autópályán, túlterhelve is (%i + %i kamion): besorolás, előzés, vissza a pálya vége előtt', (through, joining) => {
+    const w = motorway(through, joining);
+    let overtaking = 0;
+    w.run(200, () => {
+      for (const t of w.sim.allTrucks()) if ((t.lat ?? 0) < -0.3) overtaking++;
+    });
+    expect(overtaking).toBeGreaterThan(0);
+    expect(w.report.collisions).toEqual([]);
+    expect(w.report.jumps).toEqual([]);
+    expect(w.report.faults).toEqual([]);
+    expect(w.report.worstWait).toBeLessThan(60);
+    expect(Object.keys(w.report.payments)).toHaveLength(2);
+  });
 
   it('menet közben elbontott út: kerülnek vagy megállnak, nem mennek át a füvön', () => {
     const { w, mills, factories, depot, ring } = hubWorld();

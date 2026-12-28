@@ -115,7 +115,8 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 - **Az épületek maguktól jelennek meg.** Minden háznak színe van, és a lakói a hozzá illő helyre járnak: piros tető → piac, kék → irodaház, sárga → üzem, zöld → iskola, lila → mozi. Kösd össze őket!
 - **Az út fogy:** negyedévente kapsz újat, és mellé választhatsz egy ajándékot (híd, lámpa, körforgalom, gyorsút vagy még több út). A boltban pénzért is vehetsz, de útból negyedévente csak két csomagot. Amit elbontasz, az visszakerül a készletbe.
 - **Egyre több az autó.** Ha valahová túl sokan várnak hiába, megtelik a piros kör, és egy időre bezár. Segít a második út, a lámpa, a körforgalom és a házak fölött futó gyorsút.
-- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Válaszd ki lent, és kattints megállóról megállóra; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
+- **Ki hova megy?** Minden ház a tetője színének megfelelő helyre jár, és amelyik helyen várnak, oda mindig a legközelebbi szabad autó indul. Vidd az egeret egy házra vagy helyre: kirajzolja az útjukat. Jó szabály: a színek minél kevesebb közös úton menjenek.
+- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
 
   | | Mikortól | Férőhely | Jellemzője |
   |---|---|---|---|
@@ -162,7 +163,7 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 - **Járatok** (J): táblázat, soronként egy járat: honnan hová megy, hány járműve van, mennyit hozott múlt hónapban, és mi a baja. A leggyengébbek vannak fent. Egy sorra kattintva nyílnak a részletek, és a térkép kiemeli a vonalat. Új járathoz kattints sorban a megállókra, vagy indítsd egy épület paneljéről. Állítható a járművek száma, a vonat hossza, hogy csak tele induljon-e, és hogy mit vigyen.
 - **Kihasználtság és forgalom:** járatonként látszik, mennyire van tele, mennyit vár és áll dugóban, tanáccsal együtt. A „Forgalom” nézet zöldtől pirosig színezett vonallal mutatja a dugókat az utakon.
 - **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
-- **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Hat mínuszos hónap után csőd.
+- **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. Nagy hálózatnál **nyereségadó** is: $4000 havi haszonig nincs, fölötte 30%, $10 000 fölött 50%; amit abban a hónapban építesz vagy veszel, az után nem jár. Hat mínuszos hónap után csőd.
 - **Város:** árut, deszkát és benzint kér. Kb. 1600 lakosig magától nő, fölötte csak akkor, ha kap elég árut és deszkát, és az áramigényének legalább 80%-a megvan. 2000 lakostól a belső közlekedés is számít. 5000 lakos fölött a kereslet és az áramigény már lassabban nő. A benzin gyorsítja. A kártyája **havonta** számol (az utolsó két hónap átlaga): mennyi érkezik most, mennyi kell a fejlődéshez, és mennyi hiányzik még. Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
 - **Hangok és zene**, **grafikai fokozat** (Energiatakarékos / Kiegyensúlyozott / Maximum) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
@@ -219,6 +220,7 @@ src/
   plant/     az erőmű belseje: gépház, kazánok, csövek, gépek
   refinery/  a finomító belseje: torony, kemencék, csövek, keverő, fáklya
   town/      a város belseje: házak, utcák, autók, útrajzolás
+  report/    hibanapló (🐞): kép, hely, megjegyzés, egy fájlba
   dev/       fejlesztői eszközök: modellnéző, modellszerkesztő, teljesítménymérő
 tests/       a szimuláció tesztjei
 scripts/     modellek renderelése, böngészős próba, automata játékos
@@ -264,6 +266,13 @@ akkor kerül ki a játék (`deploy-pages.yml`), ha minden rendben van.
 ## Fejlesztői eszközök
 
 A Dev panel a **0** billentyűvel nyílik.
+
+### Hibanapló
+
+A bal szélen lévő 🐞 gomb (vagy a **vessző** billentyű) minden nézetben feljegyzi, amit látsz: kép, hogy hol vagy, a játék adatai és a mentése. Te csak odaírod, mi a gond, és a képre kattintva bekarikázod. A gomb alatti számmal nyílik a lista, onnan az összes hiba egy fájlban letölthető és elküldhető; a fájl böngészőben megnézhető.
+
+`npm run reports -- <fájl.html>` szétszedi: kiírja a hibákat, a képeket és a mentéseket a `renders/reports/` mappába teszi.
+
 
 - **Modellnéző:** `/?model=MineModel&view=iso` — egy modell közelről, fix nézetekkel.
 - **Modellszerkesztő** (csak `npm run dev` alatt): a kijelölt elem mozgatható, és a változás a `.tsx` forrásba íródik. Az összevont (`modelKit`) modelleknél nem működik.

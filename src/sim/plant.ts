@@ -716,6 +716,10 @@ export class PlantSim extends LaidOut<Placed, Part> {
     this.press += (goal - this.press) * (1 - Math.exp(-dt / 4));
   }
 
+  /** Goes on with this output (a loaded game: the engines were turning). */
+  resume(mw: number): void {
+    this.mw = mw;
+  }
   /** MW it gives now. */
   power(): number {
     return this.mw;

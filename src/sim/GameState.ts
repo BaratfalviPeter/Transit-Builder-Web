@@ -15,9 +15,9 @@ type Listener = () => void;
 /**
  * Money categories of the books. `income`: deliveries; the rest are costs:
  * building (incl. terraforming), vehicles bought, monthly upkeep of the
- * infrastructure, vehicles' running costs, the wages in the industries (mine.ts, mill.ts, plant.ts), loan interest.
+ * infrastructure, vehicles' running costs, the wages in the industries (mine.ts, mill.ts, plant.ts), loan interest, tax on the profit.
  */
-export type FinCat = 'income' | 'build' | 'vehicles' | 'upkeep' | 'running' | 'wages' | 'interest';
+export type FinCat = 'income' | 'build' | 'vehicles' | 'upkeep' | 'running' | 'wages' | 'interest' | 'tax';
 
 /** One month's books: total per category (costs positive) + per line. */
 export interface MonthBooks {
@@ -34,10 +34,24 @@ export interface MonthBooks {
 }
 
 const emptyBooks = (): MonthBooks => ({
-  cat: { income: 0, build: 0, vehicles: 0, upkeep: 0, running: 0, wages: 0, interest: 0 },
+  cat: { income: 0, build: 0, vehicles: 0, upkeep: 0, running: 0, wages: 0, interest: 0, tax: 0 },
   lineIncome: {},
   lineCost: {},
 });
+
+/**
+ * TAX on a month's profit, so that a big network's money doesn't pile up: nothing on the first TAX_FREE,
+ * then by steps [from, share]. What was built and bought that month counts as a cost: who invests pays less.
+ */
+export const TAX_FREE = 4000;
+export const TAX: ReadonlyArray<readonly [number, number]> = [[TAX_FREE, 0.3], [10_000, 0.5]];
+export const taxOf = (profit: number): number =>
+  Math.round(TAX.reduce((a, [from, share], i) => a + share * Math.max(0, Math.min(profit, TAX[i + 1]?.[0] ?? Infinity) - from), 0));
+/** What the tax is on: all but the rewards of the first chapters. */
+export const profitOf = (b: MonthBooks): number => {
+  const c = b.cat;
+  return c.income - (b.rewards ?? 0) - c.build - c.vehicles - c.upkeep - c.running - c.wages - c.interest;
+};
 
 /** The saved part of the game state. */
 export interface GameSave {
@@ -246,6 +260,7 @@ export class GameState {
     charge(costs.running, 'running');
     charge(costs.wages ?? 0, 'wages');
     charge(interest, 'interest');
+    if (!costs.learning) charge(taxOf(profitOf(this.month)), 'tax');
     for (const [id, c] of Object.entries(costs.lineCost)) this.month.lineCost[Number(id)] = (this.month.lineCost[Number(id)] ?? 0) + c;
     // Below zero at the month's end: one step closer to bankruptcy (it stops the clock).
     // (Not for who is still learning: guide.ts.)

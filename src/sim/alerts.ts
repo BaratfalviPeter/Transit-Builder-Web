@@ -219,7 +219,7 @@ export function findProblems({ map, transport, production, city, town, history }
     }
   }
 
-  if (city.growth === 'stalled' || city.growth === 'nopower') {
+  if (city.growth === 'stalled' || (city.growth === 'nopower' && city.powerBack === null)) {
     const b = cityBounds(map);
     out.push({
       key: `city ${city.growth}`,

@@ -5,6 +5,8 @@
  *     (townTraffic.ts): they stand in the same jams. A tram has a track of its
  *     own on free cells and only meets the cars where it crosses a street. The
  *     underground goes straight from station to station, under anything.
+ *   - A stop is put down first (`place`), on its own; lines are then laid from
+ *     stop to stop. A tram's stop says which way its track goes through it.
  *   - Everybody takes what is quickest for them: the car's way with its jams and
  *     the parking, against walking to a stop, waiting, riding, walking on.
  *     Whoever rides leaves the car at home.
@@ -183,7 +185,18 @@ export interface Line {
   month: number;
   last: number;
 }
+/** A stop that was put down, whether a line goes there or not. */
+export interface Stop {
+  kind: Ride;
+  at: number;
+  /** Tram: the way its track goes through (a direction: 0 along x, 2 along z); −1: any. */
+  axis: number;
+  /** A line has gone there: it brings back less. */
+  used: boolean;
+}
 export interface TransitSave {
+  /** (Missing in older saves: then the lines' own.) */
+  stops?: Stop[];
   lines: Array<Pick<Line, 'id' | 'kind' | 'no' | 'color' | 'stops' | 'way' | 'cars' | 'last'>>;
 }
 /** What laying a line, or making one longer, would be. */
@@ -215,6 +228,8 @@ export class Transit {
   readonly rails = new Map<number, Rail>();
   readonly entrances = new Set<number>();
   readonly busStops = new Set<number>();
+  private readonly tramStops = new Set<number>();
+  stops: Stop[] = [];
   /** Bumped when a line changes. */
   version = 0;
   /** People who gave up waiting lately (fades). */
@@ -229,6 +244,8 @@ export class Transit {
 
   clear(): void {
     this.lines = [];
+    this.stops = [];
+    this.tramStops.clear();
     this.runners = [];
     this.riders = [];
     this.rails.clear();
@@ -246,7 +263,7 @@ export class Transit {
 
   /** Nothing can be built on the cell because of a line. */
   taken(c: number): boolean {
-    return this.rails.has(c) || this.entrances.has(c);
+    return this.rails.has(c) || this.entrances.has(c) || this.tramStops.has(c);
   }
   /** A tram crosses a street here. */
   crossing(c: number): boolean {
@@ -257,7 +274,7 @@ export class Transit {
     if (this.entrances.has(c)) return 'Itt egy metrólejárat van';
     if (this.busStops.has(c) && !this.town.homeAt(this.town.to(c, d)) && this.town.ways(c) > 1) return 'Itt buszmegálló van: egy mezővel arrébb csatlakozz';
     const r = this.rails.get(c);
-    if (!r) return null;
+    if (!r) return this.tramStops.has(c) ? 'Itt villamosmegálló van' : null;
     if (r.stop) return 'Itt villamosmegálló van';
     let bits = 0;
     for (let m = r.mask; m; m >>= 1) bits += m & 1;
@@ -277,7 +294,63 @@ export class Transit {
   // ------------------------------------------------------------------ planning lines
 
   stopsOf(kind: Ride): Set<number> {
-    return new Set(this.lines.filter((l) => l.kind === kind).flatMap((l) => l.stops));
+    return new Set(this.stops.filter((s) => s.kind === kind).map((s) => s.at));
+  }
+  stopAt(kind: Ride, c: number): Stop | null {
+    return this.stops.find((s) => s.kind === kind && s.at === c) ?? null;
+  }
+  /** Does a line of its kind stop there? */
+  served(s: Stop): boolean {
+    return this.lines.some((l) => l.kind === s.kind && l.stops.includes(s.at));
+  }
+  /** Can a track go on from a stop in direction `d`? */
+  private onwards(c: number, d: number): boolean {
+    const n = this.town.to(c, d);
+    return n >= 0 && !this.taken(n) && this.passes(n, d);
+  }
+  /** Which way a tram's track had best go through a cell: where there is more room, along the street if there is one. */
+  bestAxis(c: number): number {
+    const t = this.town, room = (axis: number) => {
+      let n = 0;
+      for (const d of [axis, axis + 4]) for (let k = 0, at = c; k < 4 && this.onwards(at, d); k++) {
+        at = t.to(at, d);
+        n++;
+      }
+      for (const d of [axis ^ 2, (axis ^ 2) + 4]) {
+        const by = t.to(c, d);
+        if (by >= 0 && t.arms[by] & ((1 << axis) | (1 << (axis + 4)))) n += 1.5;
+      }
+      return n;
+    };
+    return room(2) > room(0) ? 2 : 0;
+  }
+  /** Why a stop can't be put down there; null: it can. */
+  placeProblem(kind: Ride, c: number, axis = -1): string | null {
+    const why = this.lock(kind) ?? (this.stopAt(kind, c) ? 'Itt már van megálló' : this.stopProblem(kind, c));
+    if (why) return why;
+    if (kind !== 'tram' && this.stops.some((s) => s.kind === kind && Math.hypot(cellX(s.at) - cellX(c), cellZ(s.at) - cellZ(c)) < 2)) return 'Túl közel van egy másik megállóhoz';
+    if (kind === 'tram' && axis >= 0 && !this.onwards(c, axis) && !this.onwards(c, axis + 4)) return 'Itt nem férne el a sín: fordítsd el (Q), vagy tedd arrébb';
+    return null;
+  }
+  place(kind: Ride, c: number, axis = -1): boolean {
+    if (this.placeProblem(kind, c, axis)) return false;
+    this.stops = [...this.stops, { kind, at: c, axis: kind === 'tram' ? axis : -1, used: false }];
+    this.changed();
+    return true;
+  }
+  /** Take a stop away: what it brings back, or why it can't be done. */
+  unplace(kind: Ride, c: number): number | string {
+    const s = this.stopAt(kind, c);
+    if (!s) return 'Itt nincs megálló';
+    if (this.served(s)) return 'Ezen a megállón jár egy vonal: előbb a vonalat szüntesd meg';
+    this.stops = this.stops.filter((o) => o !== s);
+    this.changed();
+    return Math.round(RIDES[kind].stop * (s.used ? BACK : 1));
+  }
+  /** Who lives, and what there is, within a walk of a cell. */
+  around(c: number): { homes: number; places: number } {
+    const near = (o: number) => Math.hypot(cellX(o) - cellX(c), cellZ(o) - cellZ(c)) <= WALK_FAR;
+    return { homes: this.town.homes.filter((h) => near(h.at)).length, places: this.town.places.filter((p) => near(p.at)).length };
   }
   /** The line of this kind that ends at a stop, and which end. */
   endAt(kind: Ride, c: number): { line: Line; front: boolean } | null {
@@ -300,6 +373,7 @@ export class Transit {
       return null;
     }
     if (kind === 'metro' && this.entrances.has(c)) return null;
+    if (kind === 'tram' && this.tramStops.has(c)) return this.rails.has(c) ? 'Itt már egy másik villamos áll meg' : null;
     if (t.land[c] !== Land.Grass || t.arms[c] || t.isEnd(c) || this.taken(c)) return kind === 'tram' ? 'Villamosmegálló csak üres mezőre kerülhet' : 'A metrólejárathoz egy üres mező kell';
     return null;
   }
@@ -350,7 +424,7 @@ export class Transit {
   /** The cheapest track from a stop to the next: over free cells, straight across streets and the river. */
   private find(from: number, to: number, start: number, shut: ReadonlySet<number>): number[] | null {
     const t = this.town, cost = new Map<number, number>(), back = new Map<number, number>(), first = from * 9 + (start < 0 ? 8 : start);
-    const buckets: number[][] = [[first]];
+    const buckets: number[][] = [[first]], leave = this.stopAt('tram', from)?.axis ?? -1, come = this.stopAt('tram', to)?.axis ?? -1;
     cost.set(first, 0);
     // (Costs in tenths: a bucket each.)
     for (let v = 0; v < buckets.length && v < 1200; v++) {
@@ -366,10 +440,10 @@ export class Transit {
         const straight = t.arms[c] !== 0 || t.land[c] === Land.Water;
         for (let e = 0; e < 8; e++) {
           const off = d === 8 ? 0 : Math.min((e - d + 8) % 8, (d - e + 8) % 8);
-          if (off > (c === from ? 1 : 2) || (straight && off)) continue;
+          if (off > (c === from ? 1 : 2) || (straight && off) || (c === from && leave >= 0 && e % 4 !== leave)) continue;
           const n = t.to(c, e);
-          if (n < 0 || shut.has(n) || this.taken(n) || !this.passes(n, e) || (e % 2 && !this.slants(c, e))) continue;
-          const x = v + (e % 2 ? 14 : 10) + [0, 6, 22][off] + (t.arms[n] ? 15 : 0) + (t.land[n] === Land.Water ? 25 : 0), q = n * 9 + e;
+          if (n < 0 || shut.has(n) || (n === to ? this.rails.has(n) || (come >= 0 && e % 4 !== come) : this.taken(n)) || !this.passes(n, e) || (e % 2 && !this.slants(c, e))) continue;
+          const x = v + (e % 2 ? 17 + this.squeezed(c, e) : 10) + [0, 6, 22][off] + (t.arms[n] ? 15 : 0) + (t.land[n] === Land.Water ? 25 : 0), q = n * 9 + e;
           if (x >= (cost.get(q) ?? Infinity)) continue;
           cost.set(q, x);
           back.set(q, k);
@@ -390,6 +464,11 @@ export class Transit {
     let n = 0;
     for (let a = m; a; a >>= 1) n += a & 1;
     return !(m & ((1 << d) | (1 << (d ^ 4)))) && n === 2 && !t.ringOf(c) && !t.flies.some((f) => f.a === c || f.b === c);
+  }
+  /** Slanting past a street or a home looks and is awkward: rather a longer way. */
+  private squeezed(c: number, e: number): number {
+    const t = this.town;
+    return [t.to(c, (e + 7) % 8), t.to(c, (e + 1) % 8)].reduce((a, n) => a + (n >= 0 && (t.arms[n] || t.isEnd(n)) ? 9 : 0), 0);
   }
   /** Is there room for a slanting piece from `c` in direction `e` (past two corners)? */
   private slants(c: number, e: number): boolean {
@@ -432,10 +511,10 @@ export class Transit {
     line.cars = Math.max(1, Math.min(this.maxCars(line), n));
     this.changed();
   }
-  /** What giving it up brings back. */
+  /** What giving it up brings back (its stops stay). */
   worth(line: Line): number {
-    const R = RIDES[line.kind], others = new Set(this.lines.filter((l) => l !== line && l.kind === line.kind).flatMap((l) => l.stops));
-    let n = line.cars * R.car + line.stops.filter((c) => !others.has(c)).length * R.stop + line.way.length * R.cell;
+    const R = RIDES[line.kind];
+    let n = line.cars * R.car + line.way.length * R.cell;
     if (line.kind === 'metro') for (let i = 1; i < line.stops.length; i++) n += Math.hypot(cellX(line.stops[i]) - cellX(line.stops[i - 1]), cellZ(line.stops[i]) - cellZ(line.stops[i - 1])) * R.cell;
     return Math.round((n * BACK) / 100) * 100;
   }
@@ -451,10 +530,11 @@ export class Transit {
     for (const r of [...this.riders]) if (r.legs.some((l, i) => i >= r.leg && l.line === line.id)) this.leave(r);
     this.tracks.delete(line.id);
   }
-  /** Every month (vehicles, stops). */
+  /** Every month (vehicles, stops); all of them: with the stops no line goes to. */
   upkeep(line?: Line): number {
     let n = 0;
     for (const l of line ? [line] : this.lines) n += l.cars * RIDES[l.kind].upkeep + l.stops.length * RIDES[l.kind].stopUpkeep;
+    if (!line) for (const s of this.stops) if (!this.served(s)) n += RIDES[s.kind].stopUpkeep;
     return n;
   }
   month(): void {
@@ -468,9 +548,14 @@ export class Transit {
     this.rails.clear();
     this.entrances.clear();
     this.busStops.clear();
+    this.tramStops.clear();
+    for (const l of this.lines) for (const c of l.stops) {
+      const s = this.stopAt(l.kind, c), i = l.way.indexOf(c), d = i < 0 ? -1 : this.town.dirOf(l.way[Math.max(0, i - 1)], l.way[Math.max(1, i)]);
+      if (s) s.used = true;
+      else this.stops.push({ kind: l.kind, at: c, axis: d >= 0 && d % 2 === 0 ? d % 4 : -1, used: true });
+    }
+    for (const s of this.stops) (s.kind === 'metro' ? this.entrances : s.kind === 'bus' ? this.busStops : this.tramStops).add(s.at);
     for (const l of this.lines) {
-      if (l.kind === 'metro') for (const c of l.stops) this.entrances.add(c);
-      if (l.kind === 'bus') for (const c of l.stops) this.busStops.add(c);
       l.way.forEach((c, i) => {
         let mask = 0;
         for (const n of [l.way[i - 1], l.way[i + 1]]) if (n !== undefined) mask |= 1 << this.town.dirOf(c, n);
@@ -939,12 +1024,13 @@ export class Transit {
   // ------------------------------------------------------------------ saving
 
   exportState(): TransitSave | undefined {
-    return this.lines.length ? { lines: this.lines.map(({ id, kind, no, color, stops, way, cars, last }) => ({ id, kind, no, color, stops: [...stops], way: [...way], cars, last })) } : undefined;
+    return this.stops.length ? { stops: this.stops.map((s) => ({ ...s })), lines: this.lines.map(({ id, kind, no, color, stops, way, cars, last }) => ({ id, kind, no, color, stops: [...stops], way: [...way], cars, last })) } : undefined;
   }
   importState(s: TransitSave | undefined): void {
     this.clear();
     if (!s) return;
     this.lines = s.lines.map((l) => ({ ...l, stops: [...l.stops], way: [...l.way], times: [], broken: false, use: 0, month: 0 }));
+    this.stops = (s.stops ?? []).map((o) => ({ ...o }));
     this.nextId = Math.max(0, ...this.lines.map((l) => l.id)) + 1;
     this.changed();
   }

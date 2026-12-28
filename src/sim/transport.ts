@@ -56,6 +56,7 @@ import {
   type SlopeKind,
   type TerrainMap,
 } from './terrain';
+import { PoseGrid, TRUCK_REACH } from './poseGrid';
 import { hasRailAt, roadCrossingAxis } from './railNet';
 import { geomOf, stopGivesOut, stopKind, stopTakesIn, type Station } from './stations';
 import { ACCEPTS, INDUSTRY_ICON, INDUSTRY_NAME, ITEMS, type Item } from './interior';
@@ -173,6 +174,8 @@ const LEFT_LANE = -0.4;
 const LANE_CHANGE = 0.5;
 /** Overtake only with this much motorway ahead (cells); back in before it ends / the exit. */
 const OVERTAKE_AHEAD = 3;
+/** It is back in the right lane, or halted in the left one, this far before the motorway ends for it; from MERGE_BACK on it is let in. */
+const MERGE_STOP = 1.2, MERGE_BACK = 4.5;
 /** Acceleration and (comfortable) braking (cells/s²). */
 const ACCEL = 2.4;
 const DECEL = 4.5;
@@ -206,7 +209,7 @@ const STOP_HOLD = 1;
 /** How far ahead (cells) a truck at a sign looks for traffic it must let by. */
 const YIELD_LOOK = 1.8;
 /** Radius (cells) trucks drive round a roundabout's island. */
-export const ROUNDABOUT_R = 0.3;
+export const ROUNDABOUT_R = 0.34;
 /**
  * Large roundabouts: a truck about to join waits (this far before the lot's
  * edge) while one on the ring is due at its place within RING_GAP cells, or
@@ -300,6 +303,8 @@ export interface Truck {
    */
   lat?: number;
   latTo?: number;
+  /** In a motorway's left lane: this far on it ends for this truck (unset: not soon). */
+  mergeIn?: number;
   prevLat?: number;
   /** Current speed (cells/s; backwards while backing into a bay). */
   v: number;
@@ -445,6 +450,24 @@ export interface Train {
    * forward one car at a time to fill them all; unset elsewhere.
    */
   fill?: number;
+  /** Waiting for taken track: nothing to try again until one of these is let go. */
+  sleep?: Sleep;
+}
+
+/**
+ * A train that couldn't get the next block: asking again gives the same
+ * answer until the track that was in its way changes hands (`railHeld`), or
+ * the map or its line does. So it sleeps; `holdTrack` / `freeTrack` wake it.
+ */
+interface Sleep {
+  map: TerrainMap;
+  lines: readonly Line[];
+  path: RailPath;
+  limit: number;
+  /** The track ('e…' / 'c…') whose holder decides. */
+  keys: Set<string>;
+  /** It stands at the signal, and has looked for a way round. */
+  stood: boolean;
 }
 
 /** A stop with no room for what a vehicle would bring it. */
@@ -1226,7 +1249,7 @@ export class TransportSim {
     const byId = new Map((map.stations ?? []).map((s) => [s.id, s]));
     const noRoute = new Set<number>();
     // Everyone's position at the start of the tick (for the traffic rules).
-    const poses = new Map<number, TruckPose>();
+    const poses = new PoseGrid(this.trucks);
     for (const t of this.trucks) {
       const p = this.pose(t);
       if (p) poses.set(t.id, p);
@@ -1394,6 +1417,7 @@ export class TransportSim {
         this.steerLane(t, map, poses, dt);
         let cap = Math.min(brakeCap(t.lane, t.s, TRUCK_SPEED, stopAt), this.trafficCap(t, map, poses));
         if (stopAt - t.s > 0.02) cap = Math.max(cap, CREEP);
+        cap = Math.min(cap, this.mergeCap(t, poses, dt));
         t.v = Math.min(t.v + ACCEL * dt, cap);
         t.s = Math.min(t.s + t.v * dt, t.lane.length);
         this.updatePose(t, poses);
@@ -1514,7 +1538,7 @@ export class TransportSim {
    * the road past it has room for the whole truck; then reserve it until
    * the trailer is out. True = wait.
    */
-  private junctionWait(t: Truck, map: TerrainMap, poses: Map<number, TruckPose>): boolean {
+  private junctionWait(t: Truck, map: TerrainMap, poses: PoseGrid<Truck>): boolean {
     const lane = t.lane;
     if (!lane) return false;
     if (t.holds.length) {
@@ -1568,7 +1592,8 @@ export class TransportSim {
     const end = Math.min(lane.length, sOut + TRUCK_HITCH + TRAILER_AXLE + 0.4);
     // Behind one standing (or crawling in a queue) there it has to stop with its trailer out of the junction too.
     const endStill = Math.min(lane.length, sOut + TRUCK_HITCH + TRAILER_AXLE + 0.25 + LOOK_AHEAD);
-    for (const o of this.trucks) {
+    const [mx, mz] = laneAt(lane, (sIn + endStill) / 2);
+    for (const o of poses.near(mx, mz, (endStill - sIn) / 2 + BODY_GAP + TRUCK_REACH)) {
       const op = o !== t && poses.get(o.id);
       if (!op) continue;
       const body: Array<[number, number]> = [op.front, [op.x, op.z], op.rear, [(op.x + op.rear[0]) / 2, (op.z + op.rear[1]) / 2]];
@@ -1621,7 +1646,7 @@ export class TransportSim {
    * a truck pulls out into the left lane if it's clear, and back in when the
    * right lane is clear again — or before the motorway ends / its exit.
    */
-  private steerLane(t: Truck, map: TerrainMap, poses: Map<number, TruckPose>, dt: number): void {
+  private steerLane(t: Truck, map: TerrainMap, poses: PoseGrid<Truck>, dt: number): void {
     const lane = t.lane!;
     const lat = t.lat ?? 0;
     const onHw = (d: number) => {
@@ -1642,6 +1667,14 @@ export class TransportSim {
     // The motorway (on its straight lanes) for the next stretch?
     let ahead = true;
     for (let d = 0; d <= OVERTAKE_AHEAD; d += 0.25) if (!onHw(d)) ahead = false;
+    // Out in the left lane: how far to where it ends.
+    t.mergeIn = undefined;
+    if (lat < -0.1)
+      for (let d = 0; d <= MERGE_BACK; d += 0.1)
+        if (!onHw(d)) {
+          t.mergeIn = d;
+          break;
+        }
     const me = poses.get(t.id) ?? this.pose(t);
     if (!me) return;
     const hx = Math.cos(me.yaw), hz = -Math.sin(me.yaw);
@@ -1650,8 +1683,9 @@ export class TransportSim {
       const dx = p[0] - me.front[0], dz = p[1] - me.front[1];
       return [dx * hx + dz * hz, -dx * hz + dz * hx + lat] as const;
     };
+    const round = poses.near(me.front[0], me.front[1], 4.5);
     const laneFree = (want: number, back: number, front: number) => {
-      for (const o of this.trucks) {
+      for (const o of round) {
         const op = o !== t && poses.get(o.id);
         if (!op || !!op.deck !== !!me.deck) continue;
         for (const p of [op.front, [op.x, op.z] as [number, number], op.rear]) {
@@ -1661,12 +1695,15 @@ export class TransportSim {
       }
       return true;
     };
-    if (!ahead || !onHw(0)) to = 0;
+    if (!ahead || !onHw(0)) {
+      // Back in, now — but not into one beside it: it waits for a gap (see mergeCap).
+      if (to === 0 || !onHw(0) || laneFree(0, 1, 0.5)) to = 0;
+    }
     // Which lane it is (heading for): left of the middle between the two = the overtaking lane.
     else if (to > LEFT_LANE / 2 && lat > LEFT_LANE / 2 && straight(-0.5, OVERTAKE_AHEAD)) {
       // A slower truck close ahead in my lane?
       let slow = false;
-      for (const o of this.trucks) {
+      for (const o of round) {
         const op = o !== t && poses.get(o.id);
         if (!op || !!op.deck !== !!me.deck) continue;
         const [along, side] = rel(op.rear);
@@ -1675,8 +1712,30 @@ export class TransportSim {
       if (slow && laneFree(LEFT_LANE, 3, 2.5)) to = LEFT_LANE;
     } else if (to < LEFT_LANE / 2 && straight(-1, 2) && laneFree(0, 1.6, 2.2)) to = 0;
     t.latTo = to;
-    const step = LANE_CHANGE * dt;
+    const step = LANE_CHANGE * dt * Math.min(1, t.v / 0.8); // (not sideways on the spot)
     t.lat = Math.abs(to - lat) <= step ? to : lat + Math.sign(to - lat) * step;
+  }
+
+  /**
+   * Where the left lane ends for somebody (`mergeIn`): it slows to a halt
+   * there until there is a gap, and those behind it in the right lane let it in.
+   */
+  private mergeCap(t: Truck, poses: PoseGrid<Truck>, dt: number): number {
+    if (t.mergeIn !== undefined) return t.latTo === 0 ? Infinity : Math.sqrt(2 * DECEL * Math.max(0, t.mergeIn - MERGE_STOP));
+    const me = poses.get(t.id);
+    if (!me || !t.lane?.fast || (t.lat ?? 0) < -0.1) return Infinity;
+    const hx = Math.cos(me.yaw), hz = -Math.sin(me.yaw);
+    let cap = Infinity;
+    for (const o of poses.near(me.front[0], me.front[1], MERGE_BACK)) {
+      const op = o !== t && o.mergeIn !== undefined && poses.get(o.id);
+      if (!op || !!op.deck !== !!me.deck || Math.cos(op.yaw - me.yaw) < 0.9) continue;
+      const rel = (p: readonly [number, number]) => [(p[0] - me.front[0]) * hx + (p[1] - me.front[1]) * hz, (p[1] - me.front[1]) * hx - (p[0] - me.front[0]) * hz];
+      const side = rel(op.front)[1], tail = rel(op.rear)[0];
+      // (Only one I can still stop behind: beside it I drive on, and it comes in after me.)
+      if (tail < 0.25 || side > 0.05 || side < LEFT_LANE - 0.15) continue;
+      cap = Math.min(cap, Math.sqrt(2 * DECEL * Math.max(0, tail - LOOK_AHEAD)));
+    }
+    return Math.max(cap, t.v - DECEL * 1.6 * dt);
   }
 
   /**
@@ -1684,7 +1743,7 @@ export class TransportSim {
    * it (a truck on the carriageway close behind the merge point / in it).
    * True = wait.
    */
-  private mergeWait(t: Truck, map: TerrainMap, poses: Map<number, TruckPose>): boolean {
+  private mergeWait(t: Truck, map: TerrainMap, poses: PoseGrid<Truck>): boolean {
     const lane = t.lane;
     if (!lane || !map.highway?.size) return false;
     const cell = (s: number) => {
@@ -1705,7 +1764,7 @@ export class TransportSim {
     const h = hwAt(map, next[0], next[1]);
     if (h < 0 || h > 3 || (!isRamp(map, cx, cz) && !diagLinked(map, cx, cz, next[0], next[1]))) return false;
     const [vx, vz] = HW_VEC[h];
-    for (const o of this.trucks) {
+    for (const o of poses.near(next[0], next[1], MERGE_GAP + 0.6 + TRUCK_REACH)) {
       const op = o !== t && poses.get(o.id);
       if (!op) continue;
       for (const [px, pz] of [[op.x, op.z], op.front, op.rear] as Array<[number, number]>) {
@@ -1782,7 +1841,7 @@ export class TransportSim {
    * a truck ahead, and for a junction — to a stop at its line when it looks
    * like a wait there (taken, red light, a sign), else to JUNCTION_SPEED.
    */
-  private trafficCap(t: Truck, map: TerrainMap, poses: Map<number, TruckPose>): number {
+  private trafficCap(t: Truck, map: TerrainMap, poses: PoseGrid<Truck>): number {
     const lane = t.lane;
     const me = poses.get(t.id);
     const top = TRUCK_SPEED * (lane?.fast ?? 1);
@@ -1791,7 +1850,7 @@ export class TransportSim {
     let cap = top;
     // The nearest truck body on the lane ahead.
     const near: Array<[number, number, Lane['deck']]> = [];
-    for (const o of this.trucks) {
+    for (const o of poses.near(me.x, me.z, range + 1.5)) {
       const op = o !== t && poses.get(o.id);
       if (!op || Math.hypot(op.x - me.x, op.z - me.z) > range + 1.5) continue;
       if (Math.hypot(op.x - me.x, op.z - me.z) < 0.1) continue; // same spot (see heldUp)
@@ -1865,7 +1924,7 @@ export class TransportSim {
   }
 
   /** Later trucks in the same tick see where this one went. */
-  private updatePose(t: Truck, poses: Map<number, TruckPose>): void {
+  private updatePose(t: Truck, poses: PoseGrid<Truck>): void {
     const p = this.pose(t);
     if (p) poses.set(t.id, p);
     else poses.delete(t.id);
@@ -1950,6 +2009,7 @@ export class TransportSim {
     t.path = path;
     t.lane = path && path.length ? this.laneOf(path, map) : null;
     t.lat = t.latTo = t.prevLat = 0;
+    t.mergeIn = undefined;
     t.cut = t.lost = undefined;
     t.stopDone = -1;
     t.s = 0;
@@ -1962,7 +2022,7 @@ export class TransportSim {
    * the other on its right gives way (jobbkéz-szabály); ties by id. After
    * GRIDLOCK seconds a truck drives through anyway.
    */
-  private heldUp(t: Truck, poses: Map<number, TruckPose>): boolean {
+  private heldUp(t: Truck, poses: PoseGrid<Truck>): boolean {
     if (!t.lane || t.pass > 0) return false;
     const me = poses.get(t.id);
     if (!me) return false;
@@ -1983,7 +2043,7 @@ export class TransportSim {
         }
       }
     }
-    for (const o of this.trucks) {
+    for (const o of poses.near(me.x, me.z, LOOK_AHEAD + BODY_GAP + 2 * TRUCK_REACH)) {
       if (o === t) continue;
       const op = poses.get(o.id);
       if (!op) continue;
@@ -2013,17 +2073,19 @@ export class TransportSim {
    * coming up) — but not trucks waiting for it (the queue behind it: that
    * would lock both).
    */
-  private startBlocked(t: Truck, lane: Lane, s0: number, poses: Map<number, TruckPose>): boolean {
+  private startBlocked(t: Truck, lane: Lane, s0: number, poses: PoseGrid<Truck>): boolean {
     if (t.pass > 0) return false;
     const fresh = !t.path;
     const me = poses.get(t.id);
-    for (const o of this.trucks) {
+    const behind = TRUCK_HITCH + TRAILER_AXLE + (fresh ? 0.2 : 0.6);
+    const [x0, z0] = laneAt(lane, s0);
+    for (const o of poses.near(x0, z0, behind + BODY_GAP + 0.05 + TRUCK_REACH)) {
       const op = o !== t && poses.get(o.id);
       if (!op) continue;
       // Someone waiting for US to leave: leaving is what frees them.
       if (me && o.state === 'drive' && this.inWay(o, me)) continue;
       const body: Array<[number, number]> = [op.front, [op.x, op.z], op.rear];
-      for (let d = -TRUCK_HITCH - TRAILER_AXLE - (fresh ? 0.2 : 0.6); d <= LOOK_AHEAD; d += 0.11) {
+      for (let d = -behind; d <= LOOK_AHEAD; d += 0.11) {
         const [px, pz] = laneAt(lane, s0 + d);
         for (const [bx, bz] of body) if (Math.hypot(bx - px, bz - pz) < BODY_GAP + 0.05 && !otherLevel(lane.deck, px, pz, op.boxes, bx, bz)) return this.waitOn(t, o);
       }
@@ -2184,7 +2246,7 @@ export class TransportSim {
     map: TerrainMap,
     prod: ProductionSim,
     earn: Earn,
-    poses: Map<number, TruckPose>,
+    poses: PoseGrid<Truck>,
   ): void {
     const v = t.depot;
     if (!v) {
@@ -2285,7 +2347,7 @@ export class TransportSim {
    * One step along a yard path (a depot's / an oil depot's): held up by a truck
    * ahead → stands (false); else speeds up toward YARD_SPEED (true).
    */
-  private yardDrive(t: Truck, dt: number, map: TerrainMap, poses: Map<number, TruckPose>): boolean {
+  private yardDrive(t: Truck, dt: number, map: TerrainMap, poses: PoseGrid<Truck>): boolean {
     if (!t.lane || this.heldUp(t, poses)) {
       t.blocked += dt;
       t.v = 0;
@@ -2309,7 +2371,7 @@ export class TransportSim {
     here: Station,
     byId: Map<number, Station>,
     map: TerrainMap,
-    poses: Map<number, TruckPose>,
+    poses: PoseGrid<Truck>,
   ): boolean {
     if (!t.lane) return false;
     const front = laneAt(t.lane, t.lane.length);
@@ -2377,7 +2439,7 @@ export class TransportSim {
     map: TerrainMap,
     prod: ProductionSim,
     earn: Earn,
-    poses: Map<number, TruckPose>,
+    poses: PoseGrid<Truck>,
   ): void {
     if (v.phase === 'wait') {
       if (v.bay < 0) {
@@ -2702,7 +2764,7 @@ export class TransportSim {
     earn: Earn,
     noRoute: Set<number>,
     stalled: Set<number>,
-    poses: Map<number, TruckPose>,
+    poses: PoseGrid<Truck>,
   ): void {
     this.settleTrains(byId, map);
     for (const t of this.trains) {
@@ -2747,18 +2809,26 @@ export class TransportSim {
       // Nearing a signal (or a spot it waits at): ask for the next block in
       // time to run on; at a red one, try a free way round, else wait.
       if (t.fill === undefined && t.limit < path.length && t.limit - t.s < (t.v * t.v) / (2 * TRAIN_DECEL) + 1.5) {
-        const nb = this.nextBlock(map, path, t.limit + SIGNAL_STOP, t.len);
-        if (this.canReserve(t, nb.need)) {
-          this.reserve(t, nb.need);
-          t.limit = nb.limit;
-          t.blocked = 0;
-        } else if (t.s >= t.limit - 0.02) {
-          if (!this.rerouteAtSignal(t, line, byId, map, nb.need)) {
-            t.v = 0;
-            t.blocked += dt;
-            if (t.blocked > STALL_WARN) stalled.add(line.id);
-            continue;
+        const at = t.s >= t.limit - 0.02;
+        if (!this.asleep(t, map, at)) {
+          t.sleep = undefined;
+          const nb = this.nextBlock(map, path, t.limit + SIGNAL_STOP, t.len);
+          const taken = this.takenIn(t, nb.need);
+          if (taken === null) {
+            this.reserve(t, nb.need);
+            t.limit = nb.limit;
+            t.blocked = 0;
+          } else {
+            const keys = new Set([taken]);
+            if (!at || !this.rerouteAtSignal(t, line, byId, map, nb.need, keys))
+              t.sleep = { map, lines: this.snap.lines, path, limit: t.limit, keys, stood: at };
           }
+        }
+        if (at && t.sleep) {
+          t.v = 0;
+          t.blocked += dt;
+          if (t.blocked > STALL_WARN) stalled.add(line.id);
+          continue;
         }
       }
       const path2 = t.path!;
@@ -3116,9 +3186,9 @@ export class TransportSim {
   /**
    * A train halted at a red signal: is there another way on to its stop
    * round the taken track (a passing loop's other track)? Takes it if its
-   * first block is free.
+   * first block is free; else notes in `keys` whose track it depends on.
    */
-  private rerouteAtSignal(t: Train, line: Line, byId: Map<number, Station>, map: TerrainMap, blocked: Map<string, number>): boolean {
+  private rerouteAtSignal(t: Train, line: Line, byId: Map<number, Station>, map: TerrainMap, blocked: Map<string, number>, keys: Set<string>): boolean {
     const net = netOf(map);
     const path = t.path!;
     const to = byId.get(line.stops[t.target]);
@@ -3127,6 +3197,7 @@ export class TransportSim {
     const avoid = new Set<number>();
     for (const k of blocked.keys()) {
       const h = this.railHeld.get(k);
+      if (k[0] === 'e') keys.add(k);
       if (k[0] === 'e' && h !== undefined && h !== t.id) avoid.add(Number(k.slice(1)));
     }
     if (!avoid.size) return false;
@@ -3144,7 +3215,11 @@ export class TransportSim {
       if (!r || r.wrong > least) continue;
       const np = makePath(net, [...keep, ...r.segs]);
       const block = this.nextBlock(map, np, s0, t.len);
-      if (!this.canReserve(t, block.need)) continue;
+      const taken = this.takenIn(t, block.need);
+      if (taken !== null) {
+        keys.add(taken);
+        continue;
+      }
       for (const [k, u] of t.holds) t.holds.set(k, u - cut);
       t.path = np;
       t.s = s0;
@@ -3184,17 +3259,45 @@ export class TransportSim {
   }
 
   private canReserve(t: Train, need: Map<string, number>): boolean {
+    return this.takenIn(t, need) === null;
+  }
+
+  /** The first of the track in `need` another train holds (null: it can have it all). */
+  private takenIn(t: Train, need: Map<string, number>): string | null {
     for (const k of need.keys()) {
       const h = this.railHeld.get(k);
-      if (h !== undefined && h !== t.id && this.trains.some((q) => q.id === h && q.path)) return false;
+      if (h !== undefined && h !== t.id && this.trains.some((q) => q.id === h && q.path)) return k;
     }
-    return true;
+    return null;
+  }
+
+  /** Is `t` still waiting for the same thing (see Sleep)? `at`: it is at the signal now. */
+  private asleep(t: Train, map: TerrainMap, at: boolean): boolean {
+    const w = t.sleep;
+    return !!w && w.map === map && w.lines === this.snap.lines && w.path === t.path && w.limit === t.limit && (w.stood || !at);
+  }
+
+  private holdTrack(k: string, id: number): void {
+    if (this.railHeld.get(k) === id) return;
+    this.railHeld.set(k, id);
+    this.wake(k);
+  }
+
+  private freeTrack(k: string, id: number): void {
+    if (this.railHeld.get(k) !== id) return;
+    this.railHeld.delete(k);
+    this.wake(k);
+  }
+
+  /** Track `k` changed hands: whoever waits for it asks again. */
+  private wake(k: string): void {
+    for (const q of this.trains) if (q.sleep?.keys.has(k)) q.sleep = undefined;
   }
 
   private reserve(t: Train, need: Map<string, number>): void {
     for (const [k, u] of need) {
       t.holds.set(k, Math.max(t.holds.get(k) ?? -Infinity, u));
-      this.railHeld.set(k, t.id);
+      this.holdTrack(k, t.id);
     }
   }
 
@@ -3204,12 +3307,12 @@ export class TransportSim {
     for (const [k, u] of t.holds)
       if (u < tail) {
         t.holds.delete(k);
-        if (this.railHeld.get(k) === t.id) this.railHeld.delete(k);
+        this.freeTrack(k, t.id);
       }
   }
 
   private releaseTrack(t: Train): void {
-    for (const k of t.holds.keys()) if (this.railHeld.get(k) === t.id) this.railHeld.delete(k);
+    for (const k of t.holds.keys()) this.freeTrack(k, t.id);
     t.holds.clear();
     t.crossings.clear();
   }
@@ -3277,7 +3380,7 @@ export class TransportSim {
   }
 
   /** Speed cap for a train: stop before a level crossing a truck is still on. */
-  private crossingCapTrain(t: Train, map: TerrainMap, poses: Map<number, TruckPose>): number {
+  private crossingCapTrain(t: Train, map: TerrainMap, poses: PoseGrid<Truck>): number {
     if (!t.crossings.size || !this.trucks.length) return Infinity;
     const range = (TRAIN_SPEED * TRAIN_SPEED) / (2 * TRAIN_DECEL) + 1;
     let cap = Infinity;

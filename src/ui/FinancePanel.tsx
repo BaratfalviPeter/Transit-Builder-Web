@@ -17,6 +17,8 @@ import {
   useTransport,
   useTransportSnapshot,
   useInteriorStore,
+  TAX,
+  TAX_FREE,
   type FinCat,
   type MonthBooks,
 } from '../sim';
@@ -31,6 +33,7 @@ const COSTS: Array<[Exclude<FinCat, 'income'>, string]> = [
   ['running', 'Járművek üzemeltetése'],
   ['wages', 'Bérek (ipari épületek)'],
   ['interest', 'Hitelkamat'],
+  ['tax', 'Nyereségadó'],
 ];
 
 const result = (b: MonthBooks) => b.cat.income - COSTS.reduce((a, [c]) => a + b.cat[c], 0);
@@ -132,7 +135,7 @@ export function FinancePanel() {
           </tr>
         </tbody>
       </table>
-      <div className="ui-note">A fenntartás, az üzemeltetés és a bérek és a kamat a hónap végén vonódik le.</div>
+      <div className="ui-note">A fenntartás, az üzemeltetés, a bérek, a kamat és az adó a hónap végén vonódik le. Adó: {money(TAX_FREE)} havi haszonig nincs, fölötte {TAX.map(([from, share]) => `${money(from)}-tól ${Math.round(share * 100)}%`).join(', ')}. Amit abban a hónapban építesz vagy veszel, az után nem kell fizetni.</div>
 
       <div className="fin__head">Havi fix költség (várható)</div>
       <table className="fin__table fin__table--costs">

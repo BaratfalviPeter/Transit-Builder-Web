@@ -6,7 +6,7 @@
  */
 
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { clearSave, keepBrokenSave, mapOf, readSave, writeSave } from './save';
+import { clearSave, keepBrokenSave, mapOf, readSave, writeSave, toSave, type SaveData, type SaveParts } from './save';
 import { alertCenter } from './alerts';
 import { guide } from './guide';
 import { useContracts } from './useContracts';
@@ -23,6 +23,8 @@ const AUTOSAVE_MS = 60_000;
 export interface SaveApi {
   /** Save right now; false if the browser refused. */
   saveNow(): boolean;
+  /** The game as it would be saved now (for the bug reports). */
+  current(): SaveData;
   /** Throw the current game away: a new map, empty network, starting money. */
   newGame(): void;
   /** Real time of the last save / load (ms), or null. */
@@ -40,8 +42,8 @@ export function SaveProvider({ children }: { children: ReactNode }) {
   const contracts = useContracts();
   const [lastSaved, setLastSaved] = useState<number | null>(null);
 
-  const saveNow = useCallback(() => {
-    const ok = writeSave({
+  const parts = useCallback(
+    (): SaveParts => ({
       map: terrain.getMap(),
       lines: transport.getSnapshot().lines,
       game: game.exportState(),
@@ -49,10 +51,16 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       production: interiors.production.exportState(),
       contracts: contracts.exportState(),
       guide: guide.exportState(),
-    });
+    }),
+    [terrain, transport, game, city, interiors, contracts],
+  );
+  const current = useCallback(() => toSave(parts()), [parts]);
+
+  const saveNow = useCallback(() => {
+    const ok = writeSave(parts());
     if (ok) setLastSaved(Date.now());
     return ok;
-  }, [terrain, transport, game, city, interiors, contracts]);
+  }, [parts]);
 
   const newGame = useCallback(() => {
     clearSave();
@@ -105,7 +113,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     };
   }, [saveNow]);
 
-  const api = useMemo(() => ({ saveNow, newGame, lastSaved }), [saveNow, newGame, lastSaved]);
+  const api = useMemo(() => ({ saveNow, current, newGame, lastSaved }), [saveNow, current, newGame, lastSaved]);
   return createElement(Ctx.Provider, { value: api }, children);
 }
 

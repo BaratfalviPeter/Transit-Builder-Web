@@ -407,8 +407,8 @@ function node(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName): void {
   }
   if (c.roundabout) {
     const at = (i: number, r: number): P2 => [Math.cos((i / 28) * Math.PI * 2) * r, Math.sin((i / 28) * Math.PI * 2) * r];
-    for (let i = 0; i < 28; i++) S.top.quad(o, d3(at(i, 0.48), Y_TOP), d3(at(i + 1, 0.48), Y_TOP), o, color);
-    strip(S.marks, D, Array.from({ length: 29 }, (_, i) => at(i, 0.2)), 0.008, Y_MARK, 'line');
+    for (let i = 0; i < 28; i++) S.top.quad(o, d3(at(i, 0.499), Y_TOP), d3(at(i + 1, 0.499), Y_TOP), o, color);
+    strip(S.marks, D, Array.from({ length: 29 }, (_, i) => at(i, 0.16)), 0.008, Y_MARK, 'line');
   }
 }
 

@@ -14,6 +14,8 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 | a nagy térkép új tája: hegyek, vizek, ligetek, virágos rétek | | |
 | új felület: csoportos eszköztár, járattáblázat, ☰ menü | | |
 | az első 30 perc: négy fejezet, jutalmakkal | | |
+| busz, villamos, metró: előbb a megállók, aztán a vonalak; nyereségadó | | |
+| hibanapló (🐞): kép, hely, megjegyzés egy fájlban | | |
 
 ## MVP (2026-12-27, a felhasználóval megbeszélve)
 
@@ -22,7 +24,36 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   KÉSZ (kipróbálásra vár): 4 fejezet lakatokkal, egyszerre egy feladat, jutalom és „Gratulálunk!” ablak, „Mindent nyiss meg”. A részletek a README-ben és a `CLAUDE.md`-ben.
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.
 - **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
-- Javaslat, még nem döntött: mentés letöltése fájlba.
+  A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
+- **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
+- Javaslat, még nem döntött: mentés letöltése fájlba, automatikus grafikai fokozat.
+
+## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; terv, még nincs elkezdve)
+
+**A részletes terv külön dokumentumban van: [`docs/tervek/megyek.md`](docs/tervek/megyek.md).** Képekben, tíz megye témájával: [látványterv](docs/tervek/megyek/README.md) (mind a tíz téma maradhat). Röviden:
+
+- A mostani térkép egy nagy ország egyik **megyéje**. Minden megye teljesen új épületeket, belsőket, árukat hoz; egyenként, bármikor bővíthető.
+- A fejlett városoknak már más megyék áruja is kell, ezt **vonat** hozza (később hajó, repülő).
+- **A város csak gombnyomásra nő**, ha egy hónapja megvannak a feltételek (80% odaér, van elég áru, deszka, áram). Utána **ünnep**: üresek az utcák, nyugodtan át lehet építeni.
+- A fejlesztés pénzbe kerül, és utána **a városháza is nagyobb és szebb** lesz.
+- **Bányamenedzser**: $20 000 + havi $2000, magától nyitja az új járatokat.
+- **Beállt értékek**: csak a közeli megye fut részletesen, a többi havi számokkal (termel / fogyaszt / szállít) megy tovább, és úgy marad, ahogy a játékos beállította.
+- **Egy nagy térkép**: kizoomolva vázlat ikonokkal, bezoomolva a mostani nézet köddel.
+- Sorrend: 1) gombnyomásos város, ünnep, bányamenedzser a mostani térképen, 2) külső tesztelők, 3) második megye és a vasút köztük, 4) a többi.
+
+## Fuvar határidővel (a felhasználó: „nagyon jó ötlet, visszatérünk rá, ez még kelleni fog”; még nincs elkezdve)
+
+- Ha egy helyre menne valaki, a legközelebbi ház szabad autója indul (ez már így van). ÚJ: a játék tudja, mennyi idő alatt kéne odaérnie üres úton, erre jön egy kis ráhagyás; aki ezen túl ér oda, késik.
+- Mérve (6600 lakos): jó úthálózaton az utak 3%-a tart 2× annyi ideig, mint üres úton, rosszon 27–43%: tehát jól megmutatja, hol rossz a város.
+- Vele járna egy kis nyomás: pontos út = teljes jegyár / jókedv, sok késés = a hely forrósodik és bezár.
+
+## Városi nagyberuházások (az MVP után; a felhasználó kérte, hogy írjuk fel)
+
+Hogy a nagy hálózat pénzének legyen célja: kórház, park, stadion, egyetem.
+
+- Egyenként nagyon drága (több százezer $), a játékos teszi le a város belsejében, és helyet foglal.
+- Mindegyik ad valamit: gyorsabb növekedés a 10 000 lakos felé, és új úti cél (több forgalom!).
+- Lehetne lépésekben épülő: a térképről deszkát, árut is kér hozzá, így a szállításnak is van dolga.
 
 ## Makro és mikro nézet
 
@@ -97,6 +128,8 @@ A belső nézet később átalakulhat úgy, hogy **a kinti, makro modell sem ké
 - **Később:** a kinti modell pontosan azt mutassa, ami bent áll (most három mérete van); melléktermékek (lásd lent); daru, ami az emeletet beemeli.
 
 ## Munkások a városból (ötlet, a felhasználó kérte, 2026-12)
+
+**Még nincs eldöntve, legyen-e** (a felhasználó, 2026-12-27: „nem tudom, legyen-e olyan”). Ha lesz, inkább egy külön, pl. kutatós megyében, ahol ez a lényeg. Összefügg a megyék tervével: [`docs/tervek/megyek.md`](docs/tervek/megyek.md), 12. pont.
 
 - Az üzemekbe (először a bányába) **a városból kell embert szállítani**: busz, később vonat. A lakosság adja a munkaerőt, így a város
   növekedése és az ipar egymásra épül.

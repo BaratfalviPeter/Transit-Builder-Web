@@ -60,10 +60,12 @@ export const OVERSUPPLY_PRICE = 0.25;
 /**
  * POWER: the city needs POWER_PER_POP MW per inhabitant (fewer for those beyond HALF_POPULATION), from the power
  * plants (automatic, see production.ts), more in winter (plant.ts `winterOf`). Beyond the small town, below
- * POWER_MIN of it (the month's mean) it stops growing.
+ * POWER_MIN of it it stops growing. Counted day by day: it takes a while without
+ * power to feel it (POWER_FADE days), and it is soon over once there is enough.
  */
 export const POWER_PER_POP = 0.5;
 export const POWER_MIN = 0.8;
+const POWER_FADE = 45, POWER_BACK = 15;
 /** Mean supply of goods + planks below which a city past the small town doesn't grow. */
 export const SUPPLY_MIN = 0.25;
 /** Days the deliveries are counted over (its rate a month is their mean). */
@@ -103,6 +105,8 @@ export interface CitySnapshot {
   power: { supply: number; demand: number };
   /** Power supply (0…1) of the last months, smoothed; null before the first month ends. */
   powerSat: number | null;
+  /** There is enough power again: so many days until it counts; null: there isn't, or nothing was wrong. */
+  powerBack: number | null;
 }
 
 /** The saved part of the city. */
@@ -116,8 +120,6 @@ export interface CitySave {
   month: number | null;
   growthCarry: number;
   powerSat?: number | null;
-  powerSum?: number;
-  powerDays?: number;
   /** Its inside, once it has opened. */
   town?: TownSave;
 }
@@ -154,8 +156,6 @@ export class CityDevelopment {
   /** Power now (MW) / Σ supply × days this month / days counted / smoothed supply share. */
   private powerNow = 0;
   private winter = 1;
-  private powerSum = 0;
-  private powerDays = 0;
   private powerSat: number | null = null;
   /** It grows no bigger than this (levels), and does without power; null: free. */
   private limit: number | null = null;
@@ -185,8 +185,6 @@ export class CityDevelopment {
     this.recent = {};
     this.month = null;
     this.growthCarry = 0;
-    this.powerSum = 0;
-    this.powerDays = 0;
     this.powerSat = null;
     this.town.reset();
     this.emit();
@@ -201,8 +199,6 @@ export class CityDevelopment {
       month: this.month,
       growthCarry: this.growthCarry,
       powerSat: this.powerSat,
-      powerSum: this.powerSum,
-      powerDays: this.powerDays,
       town: this.town.exportState(),
     };
   }
@@ -222,8 +218,6 @@ export class CityDevelopment {
     this.month = s.month;
     this.growthCarry = s.growthCarry;
     this.powerSat = s.powerSat ?? null;
-    this.powerSum = s.powerSum ?? 0;
-    this.powerDays = s.powerDays ?? 0;
     this.town.importState(s.town);
     this.emit();
   }
@@ -271,7 +265,7 @@ export class CityDevelopment {
     return full + (n - full) * OVERSUPPLY_PRICE;
   }
 
-  /** The power plants' output now (MW); counted into the month by `advance`. */
+  /** The power plants' output now (MW); counted day by day in `advance`. */
   setPower(mw: number): void {
     if (Math.abs(mw - this.powerNow) < 1) return;
     this.powerNow = mw;
@@ -295,6 +289,17 @@ export class CityDevelopment {
   powerDemand(): number {
     return this.asking(BIG.power) * POP_PER_LEVEL * POWER_PER_POP * this.winter;
   }
+  /** How much of the power it needs it gets now (0–1). */
+  private powerShare(): number {
+    const need = this.powerDemand();
+    return need > 0 ? Math.min(1, this.powerNow / need) : 1;
+  }
+  /** Short of power until now, but there is enough again: days until it grows on; null: not so. */
+  private powerBack(): number | null {
+    const now = this.powerShare();
+    if (this.powerSat === null || this.powerSat >= POWER_MIN || now <= POWER_MIN + 0.01) return null;
+    return Math.max(1, Math.ceil(POWER_BACK * Math.log((now - this.powerSat) / (now - POWER_MIN))));
+  }
   /** The winter's share of it now: 1 in summer … WINTER in January (plant.ts). */
   winterShare(): number {
     return this.winter;
@@ -311,19 +316,13 @@ export class CityDevelopment {
       r.age += days;
       if (!r.days.some((n) => n > 0)) delete this.recent[it];
     }
-    // This month's power: the supply share of each day.
-    const need = this.powerDemand();
+    const m = monthOf(dateMs), sat = this.powerSat;
     if (this.limit === null) {
-      this.powerSum += (need > 0 ? Math.min(1, this.powerNow / need) : 1) * days;
-      this.powerDays += days;
+      const was = sat ?? 1, now = this.powerShare();
+      this.powerSat = now + (was - now) * Math.exp(-days / (now > was ? POWER_BACK : POWER_FADE));
     }
-    const m = monthOf(dateMs);
-    if (this.month === null) this.month = m;
-    else if (m !== this.month) {
-      this.endMonth();
-      this.month = m;
-    }
-    let changed = this.tendTown(m);
+    let changed = this.tendTown(m) || m !== this.month || Math.round((sat ?? -1) * 100) !== Math.round((this.powerSat ?? -1) * 100);
+    this.month = m;
     this.growthCarry += days * this.growthPerDay();
     while (this.growthCarry >= 1) {
       this.growthCarry -= 1;
@@ -391,16 +390,6 @@ export class CityDevelopment {
     return this.meanSatisfaction() * (1 + FUEL_BONUS * this.share('fuel'));
   }
 
-  /** Month over: how much of the power it needed it got. */
-  private endMonth(): void {
-    if (this.limit !== null) return;
-    const p = this.powerDays > 0 ? this.powerSum / this.powerDays : 1;
-    this.powerSat = this.powerSat === null ? p : (this.powerSat + p) / 2;
-    this.powerSum = 0;
-    this.powerDays = 0;
-    this.emit();
-  }
-
   /** One growth step: a new building or a level up. False if it hit a maxed one. */
   private grow(rng: () => number): boolean {
     if (this.cityCells.length === 0) return false;
@@ -436,6 +425,7 @@ export class CityDevelopment {
       growth: this.growthMode(),
       power: { supply: this.powerNow, demand: this.powerDemand() },
       powerSat: this.powerSat,
+      powerBack: this.powerBack(),
     };
   }
 

@@ -625,15 +625,17 @@ export class Traffic {
     this.kinds.clear();
     const asking = new Map<number, Array<{ c: Car; k: number; s: Step; first: number; line: number }>>();
     for (const [n, list] of this.holders) {
-      const still = list.filter((c) => c.slot < 0 && c.has >= 0 && c.way[c.has]?.n === n && (c.i < c.has || (c.i === c.has && c.s < c.way[c.has].len / 2 + CORE)) && this.cars.includes(c));
+      const still = list.filter((c) => c.slot < 0 && c.has >= 0 && !this.stuck(c, n) && (this.leaving(c, n) || (c.way[c.has]?.n === n && (c.i < c.has || (c.i === c.has && c.s < c.way[c.has].len / 2 + CORE)))) && this.cars.includes(c));
       for (const c of list) if (!still.includes(c) && c.way[c.has]?.n === n) c.has = -1;
       if (still.length) this.holders.set(n, still);
       else this.holders.delete(n);
     }
     for (const c of this.cars) {
-      if (c.slot >= 0 || c.bay >= 0 || c.has >= c.i) continue;
-      let way = -c.s;
-      for (let k = c.i; k < c.way.length && way < 1.3; k++) {
+      // (On its way out of one it already asks for the next: that may be right behind it.)
+      const out = c.has === c.i && c.s >= c.way[c.i].len / 2;
+      if (c.slot >= 0 || c.bay >= 0 || (c.has >= c.i && !out)) continue;
+      let way = out ? c.way[c.i].len - c.s : -c.s;
+      for (let k = out ? c.i + 1 : c.i; k < c.way.length && way < 1.3; k++) {
         const s = c.way[k], kind = this.kind(s), line = s.len / 2 - CORE - LINE;
         if (kind && (k > c.i || c.s < s.len / 2 - CORE + 0.02)) {
           if (way + line < 1.1) {
@@ -668,7 +670,11 @@ export class Traffic {
       const held = this.holders.get(n) ?? [];
       const light = this.town.lights.has(n);
       if (!this.town.transit.passable(n)) continue;
-      if (light) this.lamp(n, list);
+      // (No green for those who can't go anyway, as long as somebody else can.)
+      if (light) {
+        const able = list.filter((e) => this.room(e.c, e.k, held));
+        this.lamp(n, able.length ? able : list);
+      }
       const waiting: typeof list = [];
       for (const e of list) {
         const tired = this.time - e.c.since > PATIENCE;
@@ -679,27 +685,44 @@ export class Traffic {
         const ring = onRing.size && !DIAGONAL[e.s.p.a] ? ringAt(n) : -1;
         if (ring >= 0 && e.k > 0 && ringAt(e.c.way[e.k - 1].n) < 0 && (onRing.get(ring) ?? 0) >= RING_MAX) continue;
         const ok =
-          !held.some((h) => cross(h.way[h.has].p, e.s.p)) &&
+          !held.some((h) => h !== e.c && cross(this.across(h, n), e.s.p)) &&
           // (Nobody cuts in before one that has been waiting for long, or that has the right of way.)
           !waiting.some((w) => (w.first < -1e5 || this.time - w.c.since > 4) && cross(w.s.p, e.s.p));
         if (ok) {
           e.c.has = e.k;
-          held.push(e.c);
+          if (!held.includes(e.c)) held.push(e.c);
           if (ring >= 0) onRing.set(ring, (onRing.get(ring) ?? 0) + 1);
         } else waiting.push(e);
       }
       if (held.length) this.holders.set(n, held);
     }
   }
+  /** It was let onto a crossing but stands in a queue before it: it lets the others go. */
+  private stuck(c: Car, n: number): boolean {
+    const s = c.way[c.has];
+    return c.v < 0.05 && s?.n === n && (c.i < c.has || c.s < s.len / 2 - CORE) && this.ahead(c) < GAP + 0.06;
+  }
+  /** It has the next crossing already, but its tail is still on this one. */
+  private leaving(c: Car, n: number): boolean {
+    const s = c.way[c.i];
+    return c.has > c.i && s.n === n && c.s < s.len / 2 + CORE;
+  }
+  /** Its bend over a crossing it holds. */
+  private across(c: Car, n: number): Piece {
+    return c.way[c.way[c.has]?.n === n ? c.has : c.i].p;
+  }
   /** Is there room behind the crossing for one more? */
   private room(c: Car, k: number, held: readonly Car[]): boolean {
     const s = c.way[k];
-    const same = held.filter((h) => h !== c && h.way[h.has].p.b === s.p.b).length;
+    // (Round a ring they close up: with everybody keeping a crossing free it would stand still.)
+    if (DIAGONAL[s.p.a] && DIAGONAL[s.p.b] && this.kind(s) === 3) return true;
+    const same = held.filter((h) => h !== c && this.across(h, s.n).b === s.p.b).length;
     let way = s.len / 2 - CORE, near = Infinity, moving = true;
     const seen = (o: Car, at: number) => {
       if (at < near) {
         near = at;
-        moving = o.v > 0.9;
+        // (One that is about to stop at the next crossing is no reason to follow it onto this one.)
+        moving = o.v > 0.9 && o.asks <= o.has;
       }
     };
     for (const o of this.out.get(s.n * 9 + s.p.b) ?? []) {
@@ -840,6 +863,10 @@ export class Traffic {
     for (const [at, secs] of this.jams) if (secs > (best?.secs ?? 18)) best = { at, secs };
     return best;
   }
+  /** Cars on their way to a place that stand in a jam. */
+  late(p: Place): number {
+    return this.cars.reduce((n, c) => n + (c.to === p && c.home && c.slot < 0 && c.stood > LATE ? 1 : 0), 0);
+  }
   /** Seconds stood on a cell lately. */
   jamAt(c: number): number {
     return this.jams.get(c) ?? 0;
@@ -847,6 +874,8 @@ export class Traffic {
 }
 
 const DIAGONAL = [false, true, false, true, false, true, false, true, false];
+/** Days a car stands before those waiting for it lose patience. */
+const LATE = 5;
 /** Cars a car park holds. */
 export const SLOTS = 6;
 /** Where a slot of a place's car park is: x, z, angle. */

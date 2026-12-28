@@ -11,7 +11,6 @@ import { Html, Line as DreiLine } from '@react-three/drei';
 import * as THREE from 'three';
 import type { MapControls as MapControlsImpl } from 'three-stdlib';
 import {
-  type TruckPose,
   INDUSTRY_MODEL_SCALE,
   CellType,
   isDepot,
@@ -41,6 +40,7 @@ import { groundAtGrid } from './railGeometry';
 import { DECK_LIFT, GHOST } from './Structures';
 import { CELL_STYLE } from './terrainStyle';
 import { TANK_COLORS, Tractor, Trailer, truckColors, type TrailerKind, type TruckColors } from './TruckModel';
+import { trailerYaw, type Drag } from './trailerDrag';
 import { lineCargo } from './lineCargo';
 import { OIL_DRIVE_TOP } from './OilDepotModel';
 import { JamGlow, TrafficLines } from './TrafficLines';
@@ -67,44 +67,6 @@ const GHOST_BOX = new THREE.BoxGeometry(1, 1, 1);
 
 // ---------------------------------------------------------------- trucks
 
-/** The trailer may swing at most this far off the tractor's heading (no jackknife). */
-const MAX_SWING = 1.25;
-
-/**
- * The trailer's heading, dragged like a real one: its axle is pulled straight
- * toward the fifth wheel (a tractrix), so in a bend it cuts inside the
- * tractor's track and swings back in line after it. Backing up (or a jump —
- * a new route, just shown) puts it back on the lane: the simulation's pose.
- */
-function trailerYaw(
-  drag: { current: { ax: number; az: number; hx: number; hz: number } | null },
-  p: TruckPose,
-  backing: boolean,
-): number {
-  const L = TRAILER_AXLE;
-  const onLane = () => {
-    drag.current = { ax: p.x - Math.cos(p.trailerYaw) * L, az: p.z + Math.sin(p.trailerYaw) * L, hx: p.x, hz: p.z };
-    return p.trailerYaw;
-  };
-  const d = drag.current;
-  if (!d || backing) return onLane();
-  const mx = p.x - d.hx, mz = p.z - d.hz;
-  const dx = p.x - d.ax, dz = p.z - d.az;
-  // Jumped, or the hitch moves back toward the axle: off the drag.
-  if (Math.hypot(mx, mz) > 0.6 || mx * dx + mz * dz < -1e-4) return onLane();
-  let yaw = Math.atan2(-dz, dx);
-  // Not round past the tractor (a jackknife): clamp the swing.
-  let rel = yaw - p.yaw;
-  rel = Math.atan2(Math.sin(rel), Math.cos(rel));
-  if (Math.abs(rel) > MAX_SWING) yaw = p.yaw + Math.sign(rel) * MAX_SWING;
-  else yaw = p.yaw + rel;
-  d.ax = p.x - Math.cos(yaw) * L;
-  d.az = p.z + Math.sin(yaw) * L;
-  d.hx = p.x;
-  d.hz = p.z;
-  return yaw;
-}
-
 /** The trailer that carries each kind of cargo. */
 const TRAILER_FOR: Record<Item, TrailerKind> = { ore: 'tipper', crushed: 'tipper', log: 'flat', plank: 'flat', oil: 'tank', fuel: 'tank', goods: 'box' };
 
@@ -129,7 +91,7 @@ function TruckView({ id, colors, home, map, cellSize }: { id: number; colors: Tr
    * and the hitch `h` it was pulled from last frame. Null: start again from
    * the lane (just shown, out of a tunnel).
    */
-  const drag = useRef<{ ax: number; az: number; hx: number; hz: number } | null>(null);
+  const drag = useRef<Drag | null>(null);
   const half = (map.size - 1) / 2;
   const oilLot = useMemo(() => {
     const set = new Set<number>();

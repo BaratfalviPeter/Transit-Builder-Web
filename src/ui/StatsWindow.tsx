@@ -23,7 +23,7 @@ const usd = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(Math.round(n)).toLo
 const pct = (n: number | null) => (n === null ? '–' : `${Math.round(n * 100)}%`);
 const monthLabel = (m: number) => `${Math.floor(m / 12)}. ${String((m % 12) + 1).padStart(2, '0')}.`;
 const shortMonth = (m: number) => String((m % 12) + 1).padStart(2, '0');
-const costsOf = (r: MonthRecord) => r.cat.build + r.cat.vehicles + r.cat.upkeep + r.cat.running + r.cat.wages + r.cat.interest;
+const costsOf = (r: MonthRecord) => r.cat.build + r.cat.vehicles + r.cat.upkeep + r.cat.running + r.cat.wages + r.cat.interest + r.cat.tax;
 
 const W = 640;
 const H = 170;
@@ -238,6 +238,7 @@ export function StatsWindow({ onClose }: { onClose: () => void }) {
                     <th>Üzemeltetés</th>
                     <th>Bérek</th>
                     <th>Kamat</th>
+                    <th>Adó</th>
                     <th>Eredmény</th>
                     <th>Egyenleg</th>
                   </tr>
@@ -255,6 +256,7 @@ export function StatsWindow({ onClose }: { onClose: () => void }) {
                         <td>{usd(r.cat.running)}</td>
                         <td>{usd(r.cat.wages)}</td>
                         <td>{usd(r.cat.interest)}</td>
+                        <td>{usd(r.cat.tax)}</td>
                         <td className={res < 0 ? 'is-minus' : 'is-plus'}>{usd(res)}</td>
                         <td>{usd(r.money)}</td>
                       </tr>

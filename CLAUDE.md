@@ -17,6 +17,7 @@ kamion- és vonatjáratok, város árammal és kereslettel, szerződések, jelz�
 - `src/ui/`: DOM UI — `GameUI.tsx` (felső sáv, panelgombok, alsó eszköztár, oldalpanel:
   Járatok / Pénzügyek / Szerződések / Jelzések / Játék / Dev, súgó, gyorsbillentyűk).
 - `src/audio/`: hangok és zene, kódból
+- `src/report/`: hibanapló (🐞)
 - `src/dev/`: fejlesztői eszközök (modellszerkesztő, modellnéző, perf mérő)
 - `dev/modelEditorPlugin.ts`: Vite-plugin, a szerkesztő ezen át írja vissza a `.tsx` forrást
 - `ötletek.md`: későbbre félretett ötletek (a felhasználó kérte), az elején „Hol tartunk” táblázat
@@ -155,6 +156,16 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   `transit.upkeep()` a `useFinance`-ban. Bejelentés: `opened()` / `openedSeen()`, `RideOpened` ablak (kint és bent). Jelzések: `town line …`.
   LÁTVÁNY: `TransitStage.ts` (sín, megállók, járművek, emberek a `TownStage` jelenetében; `dim` + `over`: második jelenet a kép FÖLÖTT: vonalak szalagként, vagy a metrónézet — ezért a `TownView` `useFrame`-je maga rajzol, 1-es prioritással), `linePen.ts` (`LinePen`: kattintás vagy húzás megállótól
   megállóig, vonal végéről folytatás), `Lines.tsx` (vonallista, feliratok, bejelentés), modellek: `models.ts` (`bus…`, `tram…`, `metro…`, `…Paint` = a vonal színe). Teszt: `tests/transit.test.ts`; `Mayor.lines()` a `purse`-ből vonalat is épít; a `smoke` egérrel buszvonalat rajzol.
+- **MEGÁLLÓ ELŐBB, VONAL UTÁNA** (2026-12-27, a felhasználó kérte: „random a buszmegálló… ha azt nekem kéne letenni”). `Transit.stops` (`Stop`: `kind`, `at`, `axis`, `used`; mentve, régi mentésnél a vonalakból jön): `place` / `placeProblem` / `unplace` (a sosem használt teljes áron
+  jön vissza, a használt félen; amin vonal jár, nem bontható), `bestAxis` = a villamossín iránya (Q fordítja), a sín a megállón egyenesen megy át. `linePen.ts`: `StopPen` (1. Megálló) és `LinePen` (2. Vonal, csak letett megállóra); a `TownView` `stops` állapota, E vált. A `plan()` letétlen helyre is tervez (a `Mayor` és a tesztek
+  miatt). Ferde sín út / ház mellett drága (`squeezed`). A vonal törlése a megállókat meghagyja (`IDLE` szürke).
+- **VÁROSI SOR, JAVÍTVA** (2026-12-27, a felhasználó jelezte: „random áll a sor”), `townTraffic.ts`: (1) aki a következő kereszteződést is megkapta, amíg a farka az előzőn volt, elvesztette a foglalását (`leaving`, `across`); (2) aki foglalt, de dugó miatt áll előtte, visszaadja (`stuck`); (3) `room`: aki
+  mindjárt megáll, mögé nem engednek be; (4) teli körforgalomban összezárkóznak (különben mind egymásra várt); (5) a lámpa annak ad zöldet, aki tovább is tud menni. 8 városon mérve: álló idő 13,6% → 5,9%, végleg beragadt autó 64 → 8. A házak behajtója előtti hely elhagyását kipróbáltam: nem segít.
+- **10 000 LAKOS IS ELLÁTHATÓ** (2026-12-27, a felhasználó kérdezte: „lehet-e ekkora forgalmat kezelni”). Kiderült, hogy NEM lehetett: dugó nélkül (egymáson átmenő autókkal) is csak 60–77% ért oda. Két ok, javítva (`town.ts` `live`): az úton lévő autó is „hiába várónak” számított (most csak, ha dugóban áll: `Traffic.late`),
+  és az egy főre jutó igény túl gyorsan nőtt (`grown` osztója 7500 → 12 000). `Mayor` 8 városon, 10 000 lakosnál: átlag 82% (63–94%) ér oda, előtte 4 városon 51%; CSAK úttal 29–41%: busz / villamos / metró kell hozzá, ez így jó. `TownSim.waysOver(c)`: egy ház / hely fölött (Út eszköz vagy semmi) kirajzolja, ki hova jár (`src/town/ways.ts` `Ways`: színes szalag az úton, a közös szakaszon vastagabb, futó pöttyökkel; a csempés változat csúnya volt a felhasználónak).
+  Ha a forgalmat vagy az igényt hangolod, mérd újra dugó nélkül is (van-e elvi esély), nem csak a `Mayor`-ral.
+- **ÁRAM NAPONTA** (2026-12-27): a `powerSat` napi mozgóátlag (`POWER_FADE` 45 / `POWER_BACK` 15 nap), előtte havonta feleződött, ezért a megjavított erőmű után is hónapokig „kevés az áram” volt. `powerBack`: ennyi nap múlva nő tovább (`growthText`), ilyenkor nincs jelzés. Betöltés után az erőmű a mentett teljesítménnyel folytatja (`PlantSim.resume`), előtte nulláról indult.
+- **NYERESÉGADÓ** (2026-12-27, `GameState.ts` `taxOf` / `profitOf`, `FinCat 'tax'`): havi $4000-ig 0, fölötte 30%, $10 000 fölött 50%; az építés és a vásárlás levonható, a fejezetek alatt nincs. A bot 1300 nap alatt: 5000 lakos a 3 / 5 / 7 / 11-es térképen a 751 / 680 / 750 / 633. napon, csőd nincs.
 - **A NAGY TÉRKÉP TÁJA** (2026-12-27, látványterv után jóváhagyva; a régi `TerrainSurface` / `MapGrid` / `GridFloor` / `Plinth` törölve). Csak RAJZ: a szabályok, mentések, utak nem változtak. TANYA, SZÁNTÓFÖLD, SZÉLMALOM, TEHÉN NINCS benne (a felhasználóval egyeztetve: majd az élelmiszer-lánccal, igazi iparként).
   `src/render/land/`: `survey.ts` (`Land`, tiszta számolás: 2 csúcs / cella, `y`, elmozdítás, víz-, erdő-, por-súly; `follow(map)` csak a szerkesztés körüli blokkot számolja újra, `landOf(map)` = az egyetlen példány), `ground.ts` (24×24 cellás blokkok, lyukak falai, a metszett perem), `water.ts` (vízlap + mélységkép),
   `plants.ts` (`growTile`: 12×12-es csempénként mi hol nő, mindig ugyanúgy; `Grove`: instancolt fák), `materials.ts` (`GRID`: építési rács a kurzor körül), `LandSurface.tsx`. SZABÁLY: ami mellett / alatt épült valami, ott a rajzolt talaj PONTOSAN a szimulációé; a hegy másutt magasabb lehet, ezért ami a talajra
@@ -196,7 +207,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   utolsó lépés között interpolál (`drawPose` / `trainDrawS`, `prevS` + `prevLane`/`prevPath`,
   `tickAt`/`tickGap`). Új renderelő kódban NE a nyers `pose()`/`t.s`-t használd.
 - Kamionok: csuklós (`TruckModel.tsx`: `Tractor` / `Trailer` (`kind` 'box' | 'flat' | 'tipper' | 'tank'), origó a nyeregnél; lásd KAMION MODELL). A PÓTKOCSI VONTATVA (`Transport.tsx` `trailerYaw`, csak a rajz): a tengelyét a nyereg húzza (traktrix), így
-  kanyarban levágja az ívet, utána beáll; tolatáskor / ugrásnál a sáv szerinti póz, max. kilengés `MAX_SWING` 1,25 rad
+  kanyarban levágja az ívet, utána beáll; tolatáskor / ugrásnál a sáv szerinti póz, max. kilengés `MAX_SWING` 1,25 rad (lásd A KAMION AZ ÚTON MARAD)
   (a szimuláció ütközésvizsgálata a sáv szerinti pózt használja), sávpálya `buildLane` (jobb sáv 0,2, kanyarív), `pose` → nyereg, vontató- és
   pótkocsi-irány. KRESZ a `transport.ts`-ben: `heldUp` (követés, jobbkéz), `junctionWait`
   (kereszteződés-foglalás), `startBlocked` (kihajtás), `breakDeadlocks` (csak valódi körnél).
@@ -300,7 +311,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Forgalomirányítás (`traffic.ts`): `map.controls` (cellaindex → light | roundabout | yield |
   stop), olvasáskor validálva (`activeControl`). Lámpa/körforgalom kereszteződésre, tábla a
   kereszteződés előtti útcellára. Logika: `controlWait` a `junctionWait`-ben ('approach' =
-  a vonalig gurul, NEM foglal); körforgalom a `buildLane`-ben (R 0,3, óramutatóval
+  a vonalig gurul, NEM foglal); körforgalom a `buildLane`-ben (R 0,34, óramutatóval
   ellentétes). Lámpaciklus a `TransportSim.clock`-ból. Eszközök: `TRAFFIC_TOOLS`.
 - Kamera (`CameraRig.tsx`): a görgő az egér felé zoomol (`zoomToCursor`); WASD lágyan gyorsul (és tartva tovább gyorsul), elengedve
   kisiklik, a zoomtól függ; érzékenység `cameraSettings.ts` (Dev fül csúszka, localStorage),
@@ -352,6 +363,13 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   a tényleg a sínen álló kamionnál fékez (`ON_CROSSING` 0,56; előtte a sorompónál szabályosan álló kamiont is kivárta → örök holtpont);
   a kamion nem áll meg a síneken (nem hajt rá, ha túl nincs hely; egymáshoz közeli keresztezések egynek számítanak); a hurokban
   kétszer keresztezett út mindkétszer zár. Teszt: scratchpad `t/tr.ts <dumb|dumbpass|ring> <vonat> <kamion> <mp> <jelző> <átépítés>`.
+- GYORSABB SÍNKERESÉS (2026-12-28): a `locate` (`rail.ts`) élenkénti befoglaló dobozzal (`Graph.boxes`) átugorja a távoli síneket; 64 vonat, 330 mezős térkép: 15 → 3,6 ms / lépés, a viselkedés bitre ugyanaz. A teljesítmény-teendők: `docs/tervek/megyek.md` 10. pont.
+- KAMIONOK ÉS VÁRAKOZÓ VONATOK GYORSÍTÁSA (2026-12-28, a viselkedés bitre ugyanaz): (1) `src/sim/poseGrid.ts` (`PoseGrid`): a lépés `poses` térképe 4×4 mezős négyzetekben is tudja, ki hol van; a közlekedési szabályok a `poses.near(x, z, r)`-t járják be, ne a `this.trucks`-ot (új szabálynál is; a sugárba a másik kamion hossza,
+  `TRUCK_REACH` is kell). 192 kamion: 22 → 2,5 ms / lépés. (2) Pirosnál álló vonat ALSZIK (`Train.sleep`: mely sínekre vár), a `holdTrack` / `freeTrack` ébreszti, ha azok gazdát cseréltek; a `railHeld`-et csak ezeken át írd. 32 vonat: 1,8 → 0,13 ms. Az állomáson induló vonat (`departTrain`) továbbra is fél másodpercenként próbál.
+  Teszt: `tests/pose-grid.test.ts`, `tests/trains.test.ts` (alvó és örökké próbálkozó vonat együtt), `tests/roads.test.ts` (autópálya).
+- A KAMION AZ ÚTON MARAD (2026-12-28, a felhasználó kérte: „az úton maradnak-e”): a vontatott pótkocsi szűk jobbkanyarban 0,14 (földúton 0,19) mezőt lelógott, a kis körforgalomban a szigetre hajtott. Most `src/render/trailerDrag.ts` (`trailerYaw`): a tengely legfeljebb `MAX_CUT` 0,05-re tér el a sávtól; `ROUNDABOUT_R` 0,34, kisebb sziget (0,13);
+  `DIRT_HALF` 0,39, a derékszögű kanyar belseje kicsit szélesebb (`TURN`). Teszt: `tests/on-road.test.ts` (a kirajzolt kamiont a kirajzolt aszfalthoz méri, 0,03 tűréssel) — út, sáv vagy kamionméret változása után ez szóljon.
+- AUTÓPÁLYA VÉGE, CIPZÁR (2026-12-28): aki előzésből nem fér vissza, `Truck.mergeIn` (mennyi van hátra a bal sávból) szerint lassít, és legkésőbb `MERGE_STOP`-nál megáll, amíg rés nem lesz; a jobb sávban a mögötte érkező beengedi (`mergeCap`; aki már mellette van, az továbbmegy, különben holtpont). 60 kamionnal is 0 ütközés. A `watch.ts` ütközésfigyelője nézi, ki van aluljáróban.
 - ELBONTOTT ÚT MENET KÖZBEN (2026-12, `settleTrucks`, cellsVersion-váltáskor): ha a kamion előtt megszakadt az út (`brokenStep`), onnan, ahol van,
   új útvonalat kap; ha nincs, az út végéig megy (`Truck.cut`), ott vár, és `LOST_TIME` (12 s) után az előző megállójából indul újra (előtte átment
   a füvön, házon is). Megszűnt megállójú járat kamionja eltűnik az útról. Teszt: scratchpad `t/hub.ts <kamion/járat> <mp> <0–3 szerkesztés> <forgatás>`
@@ -545,6 +563,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   a 4. fejezet feladata kéri (a `hint` függvény is lehet: megmondja, épp mi hiányzik). `placeOf`: melyik fatelepet, gyárat… ajánlja (közel, minden oldalán hely).
   UI: `src/ui/Guide.tsx` (`Welcome`, `GuideCard` bal fent, `GuideWin` a belső nézetek fölött is), `useGuide.ts` (`GuideDriver`), lakat: `BuildingIcons.tsx`. A régi feladatlista és a `resetTutorial` megszűnt; `Tutorial.tsx` = csak az `Intro` leírás a Súgóból (H). Teszt: `tests/guide.test.ts`; a `smoke` új játéka is ezzel indul.
   BOT: `npm run bot -- 3,5 1500 15000 guide` (`PACE` 300 nap fejezetenként, mint egy új játékos): a 2 / 3 / 5 / 6 / 7 / 9 / 11-es térképen kész az 1233–1280. napra (~21 perc), csőd nincs; a 13-ason (fatelep 70 mezőre a várostól) a 4. fejezet 1500 napba sem fér bele.
+- **HIBANAPLÓ (🐞)** (2026-12-28, a felhasználó kérte): gomb a bal szélen minden nézet fölött (vessző billentyű) → kép + hol van (`placeOf`) + adatok (`useFacts`: idő, pénz, eszköz, panel, jelzések, programhibák, verzió) + a játék mentése; a játékos megjegyzést ír, a képre kattintva piros karikát tesz. A lista (IndexedDB, `shelf.ts`)
+  egy `.html` fájlként tölthető le. HA A FELHASZNÁLÓ ILYEN FÁJLT KÜLD: `npm run reports -- <fájl.html>` → kiírja a hibákat, a képek és mentések a `renders/reports/<fájl>/` mappába kerülnek (a mentés a `transit-builder:save` kulcsba téve betölthető; a járművek a megállókból indulnak, a helyük csak a képen van).
+  KÉP (`picture.ts`): a 3D vászon közvetlenül a kirajzolás után (`addAfterEffect`), fölé a lap SVG `foreignObject`-ben; ahol a böngésző ezt nem engedi (Safari), csak a 3D kép. Minden belső nézet a `.fv` osztályon belül legyen, különben a kép a térképet venné. Teszt: `tests/report.test.ts`, a `smoke` két hibát is feljegyez.
 - HANGOK (`src/audio/`, 2026-12): minden hang KÓDBÓL készül (Web Audio, nincs hangfájl). `synth.ts`: `SOUNDS[név](ctx, out, t)` egyszeri
   hangok + hurkok (`TruckLoop`, `TrainLoop`, `HumLoop`, `NoiseLoop`); `engine.ts`: keverő (effects / vehicles / ambience → master → limiter,
   `MAKEUP`), `play(név, {bus, gain, pan, gap})`; az AudioContext az ELSŐ kattintásra / billentyűre jön létre (böngésző-szabály), némításnál
@@ -796,7 +817,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#129): A VÁROS BELSEJE, 1. fele (tetszett neki) + 2. fele (busz, villamos, metró: „most elsőnek elmegy, majd még finomítunk”).
 - Mergelve (#130): ipari szintek helyett fejlesztések, a bánya kitartása a tényleges elszállítással, a város havi igénye.
 - Mergelve (#131): A NAGY TÉRKÉP ÚJ TÁJA („10/10 lett nagyon tetszik”; a teljesítmény nagyon fontos neki).
-- Folyamatban (#132): AZ ELSŐ 30 PERC (kész, kipróbálásra vár) + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
+- Folyamatban: megállók letétele + városi sor + áram kijelzése + nyereségadó + 10 000 lakos forgalma (#133; a felhasználó 6600 lakosnál jár). A nagyberuházások (kórház, stadion…) az MVP UTÁN, `ötletek.md`.
+- Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
 - Mergelve (#118): AUTÓPÁLYA 1–2. rész (építés, felhajtó, útvonal, sebesség, rajz; híd / alagút magától, előzés). A teli rakomány elengedése (`FULL_LOAD_YIELD`) a
@@ -820,6 +842,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- A NAGY CÉL (2026-12-27, a felhasználó ötlete, tetszik neki, „eléggé fontos”): MEGYÉK. Részletes terv: `docs/tervek/megyek.md`, látványterv (40 kép, tíz megye témája: mind maradhat, tetszett neki; a sínt a megyék közt a játékos maga húzza): `docs/tervek/megyek/README.md` — olvasd el, mielőtt a városhoz, a bányához, a mentéshez vagy a térképhez nyúlsz, és tartsd naprakészen (✅ eldöntve / 💡 javaslat / ❓ nyitott).
+  1. lépés: gombnyomásra növő város + ünnep + bányamenedzser a mostani térképen. NE kezdd el, amíg a felhasználó nem mondja; előtte a látványterv jóváhagyása és a terv 11. pontjának kérdései. A határidős fuvar („visszatérünk rá”) az `ötletek.md`-ben.
 - AZ ELSŐ 30 PERC: KÉSZ (a felhasználó kipróbálja). Utána: pénz hangolása, külső tesztelők.
 - MVP (a felhasználó döntése, 2026-12-27): a VÁROS BELSEJE az MVP része: KÉSZ mind a két fele (a 2. kipróbálásra vár); utána az első 20–30 perc, a pénz hangolása (elején szűkös, később túl gyorsan gyűlik) és külső tesztelők (`ötletek.md`, „MVP”).
 - SORREND (a felhasználóval egyeztetve, 2026-12; a külső értékelés után): 1) tesztek, mentés-átalakítás, README: KÉSZ → (javasolt: egy ismerős

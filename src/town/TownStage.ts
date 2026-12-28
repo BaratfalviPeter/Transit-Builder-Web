@@ -14,6 +14,7 @@ import type { Fly } from '../sim/townTraffic';
 import { GRASS, OX, OZ, WATER_Y, flyLine, flySheet, landSheet, roadSheet, wx, wz } from './ground';
 import * as M from './models';
 import { TransitStage } from './TransitStage';
+import { Ways } from './ways';
 
 /** What the mouse is about to do. */
 export interface Mark {
@@ -68,6 +69,8 @@ export class TownStage {
   /** When a home was first seen / last grew here (for popping up), and which way it faces. */
   private readonly seen = new Map<number, { level: number; at: number; a: number }>();
   private readonly green: Array<{ c: number; x: number; z: number; s: number; look: number }> = [];
+  /** Who goes where, over a home or a place. */
+  readonly ways: Ways;
   readonly transit: TransitStage;
   private laid = -1;
   private stood = '';
@@ -128,6 +131,7 @@ export class TownStage {
     this.grid.visible = false;
     root.add(this.grid);
 
+    this.ways = new Ways(town, root);
     this.transit = new TransitStage(town, root);
     model(M.hall(), root).position.set(HALL[0] + OX, 0, HALL[1] + OZ);
     this.plant();
@@ -280,6 +284,7 @@ export class TownStage {
     if (first) for (const s of this.places.values()) s.at = -9;
     this.putCars();
     this.putLamps();
+    this.ways.frame(step);
     this.transit.frame(step, clamp((performance.now() - t.steppedAt) / t.stepGap), (kind) => ROOF[kind]);
   }
 
@@ -345,6 +350,7 @@ export class TownStage {
   }
 
   dispose(): void {
+    this.ways.dispose();
     this.transit.dispose();
     for (const g of [...this.geometry, this.roads.geometry, this.flies.geometry, this.ghost.geometry, this.grid.geometry]) g.dispose();
     for (const s of [...this.homes.flat(), ...this.roofs, ...this.trees, this.bushes, this.paint, this.rest, this.vans, this.islands, this.posts, this.rails, this.pillars]) s.dispose();

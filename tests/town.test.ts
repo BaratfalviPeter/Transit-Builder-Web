@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { CityDevelopment, POP_PER_LEVEL, TerrainStore } from '../src/sim';
 import { DIR, HALL, Land, TOWN_OPENS, TW, TownSim, carsOf, cell, cellX, cellZ, placeCells } from '../src/sim/town';
+import type { Car } from '../src/sim/townTraffic';
 import { Pen } from '../src/town/pen';
 import { Mayor, overlaps } from './helpers/mayor';
 
@@ -195,16 +196,54 @@ describe('a busy crossing', () => {
   });
 });
 
+describe('a full roundabout', () => {
+  it('goes on turning, with a car before every way out', () => {
+    const t = town(5);
+    (t as unknown as { clear(s: number): void }).clear(5);
+    t.land.fill(0);
+    t.stock = { road: 99, bridge: 9, light: 9, round: 9, fly: 9 };
+    const T = t.traffic as unknown as { cars: Car[]; steps(cells: number[]): Car['way']; step(dt: number): void };
+    const c = at(3, 8);
+    for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) for (let k = 0; k < 3; k++) t.link(c + dx * k + dz * k * TW, c + dx * (k + 1) + dz * (k + 1) * TW);
+    expect(t.round(c)).toBe(true);
+    // Round and out: everybody has the car before the next one's way out in front.
+    const ring = [c + TW, c + 1, c - TW, c - 1], out = [TW, 1, -TW, -1];
+    T.cars = ring.map((_, i) => {
+      const way = T.steps([ring[i] + out[i], ring[i], ring[(i + 1) % 4], ring[(i + 2) % 4], ring[(i + 2) % 4] + out[(i + 2) % 4]]);
+      return { id: i + 1, home: null, gate: { vans: 0 }, to: null, load: 0, slot: -1, way, i: 2, s: 0.1, v: 0, has: -1, asks: -1, since: 0, stood: 0, bus: false, bay: -1, wants: false, pos: [0, 0, 0, 0], was: [0, 0, 0, 0], came: [0, 0, 0] } as unknown as Car;
+    });
+    const cars = [...T.cars];
+    for (let k = 0; k < 160; k++) T.step(0.05);
+    expect(cars.every((x) => x.i > 2 && x.stood < 6)).toBe(true);
+  });
+});
+
 describe('a growing town', () => {
   it('fills up without anything on top of each other, cars or houses', () => {
-    const t = town(9), near = run(t, 240, 20);
+    const t = town(9);
+    run(t, 240, 20);
     expect(t.homes.length).toBeGreaterThan(25);
     expect(new Set(t.places.map((p) => p.kind)).size).toBeGreaterThan(3);
     const cells = [...t.homes.map((h) => h.at), ...t.places.flatMap((p) => placeCells(p.x, p.z, p.rot))];
     expect(new Set(cells).size).toBe(cells.length);
     for (const c of cells) expect(t.land[c]).toBe(Land.Grass);
-    expect(near).toBeLessThan(25);
     expect(t.trips).toBeGreaterThan(150);
+  });
+  it('cars hardly ever touch, however full it gets', () => {
+    let near = 0, cars = 0;
+    for (const seed of [9, 2, 3]) {
+      const t = town(seed), m = new Mayor(t);
+      for (let d = 0; d < 240; d++) {
+        t.setOutside(TOWN_OPENS + d * 20, 0.8);
+        if (d % 30 === 0) t.month(d / 30);
+        if (d % 4 === 0) m.work();
+        for (let k = 0; k < 10; k++) t.tick(0.1);
+        near += overlaps(t);
+        cars += t.traffic.cars.length;
+      }
+    }
+    expect(cars).toBeGreaterThan(20_000);
+    expect(near / cars).toBeLessThan(0.003);
   });
   it('left alone it stops growing: nobody joins the new homes', () => {
     const t = town(5);
@@ -251,5 +290,47 @@ describe('a growing town', () => {
     t.choose(a);
     expect(t.stock[a]).toBe(n + t.giftSize(a));
     expect(t.gifts).toHaveLength(0);
+  });
+});
+
+describe('a big town', () => {
+  /** One place of the biggest size, a street of its own, homes `far` cells away. */
+  const street = (people: number, far: number) => {
+    const t = new TownSim(), T = t as unknown as { clear(s: number): void; changed(): void; join(a: number, b: number): void; founded: boolean; lastSpawn: number };
+    const add = t as unknown as { addPlace(k: string, x: number, z: number, rot: number): TownSim['places'][0]; addHome(c: number, k: string, level: number): void };
+    T.clear(5);
+    t.land.fill(0);
+    T.founded = true;
+    T.lastSpawn = 1e9;
+    const p = add.addPlace('office', 2, 10, 0), x = p.at % TW, z = Math.floor(p.at / TW);
+    Object.assign(p, { size: 3, born: -99 });
+    for (let k = 0; k < far + 5; k++) T.join(cell(x + k, z), cell(x + k + 1, z));
+    for (let k = far - 1; k < far + 4; k++) for (const s of [-1, 1]) {
+      add.addHome(cell(x + k, z + s), 'office', 4);
+      T.join(cell(x + k, z + s), cell(x + k, z));
+    }
+    T.changed();
+    t.setOutside(people, 1);
+    return { t, p };
+  };
+
+  it('of 10 000 people: a street of its own brings everybody, from far away too', () => {
+    const { t, p } = street(10_000, 30);
+    for (let d = 0; d < 3000; d++) {
+      t.tick(0.1);
+      expect(p.shut).toBeNull();
+    }
+    expect(t.flow).toBeGreaterThan(0.85);
+  });
+
+  it('shows who goes where', () => {
+    const { t, p } = street(6000, 10), h = t.homes[0];
+    expect(t.waysOver(h.at)).toMatchObject({ kind: 'office', home: true, cut: 0 });
+    expect(t.waysOver(h.at)!.ways[0].at(-1)).toBe(p.at);
+    expect(t.waysOver(p.at)).toMatchObject({ home: false, cut: 0 });
+    expect(t.waysOver(p.at)!.ways).toHaveLength(t.homes.length);
+    t.erase(t.waysOver(h.at)!.ways[0][1]);
+    expect(t.waysOver(h.at)).toMatchObject({ ways: [], cut: 1 });
+    expect(t.waysOver(cell(40, 25))).toBeNull();
   });
 });

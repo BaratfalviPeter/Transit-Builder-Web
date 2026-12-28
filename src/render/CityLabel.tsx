@@ -44,7 +44,8 @@ export function formatPower(mw: number): string {
 
 /** Does the city grow, how fast, and what it lacks. */
 export function growthText(city: CitySnapshot): string {
-  const { growth, missing, pace } = city;
+  const { growth, missing, pace, powerBack } = city;
+  if (growth === 'nopower' && powerBack !== null) return `Már van elég áram: ${powerBack} nap múlva nő tovább`;
   if (growth === 'free' && !guide.over) return 'Kisváros: magától nő';
   if (growth === 'supplied') return `Nő, a leggyorsabb ütem ${Math.round(pace * 100)}%-ával — több szállítmánnyal gyorsabban`;
   if (growth !== 'stalled' || !missing) return GROWTH_TEXT[growth];
@@ -112,7 +113,7 @@ export function CityLabel({ map, cellSize }: { map: TerrainMap; cellSize: number
           <span className="citycard__num">{formatPower(city.power.supply)}</span>
           <span className="citycard__last">
             igény {formatPower(city.power.demand)}
-            {city.powerSat !== null && ` · ellátottság ${Math.round(city.powerSat * 100)}% (min. ${Math.round(POWER_MIN * 100)}%)`}
+            {city.powerSat !== null && ` · az utóbbi hetekben ${Math.round(city.powerSat * 100)}% (min. ${Math.round(POWER_MIN * 100)}%)`}
           </span>
         </div>}
         <div className={`citycard__growth citycard__growth--${city.growth}`}>{growthText(city)}</div>

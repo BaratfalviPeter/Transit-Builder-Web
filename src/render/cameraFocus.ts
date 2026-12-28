@@ -21,3 +21,6 @@ export function takeFocus(): FocusRequest | null {
   pending = null;
   return p;
 }
+
+/** What the camera looks at now (grid), for the bug reports. */
+export const cameraEye: FocusRequest = { x: 0, z: 0 };

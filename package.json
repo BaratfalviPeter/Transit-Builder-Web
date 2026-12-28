@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "smoke": "node scripts/smoke.mjs",
-    "bot": "vite-node scripts/bot.ts"
+    "bot": "vite-node scripts/bot.ts",
+    "reports": "node scripts/reports.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^9.114.0",

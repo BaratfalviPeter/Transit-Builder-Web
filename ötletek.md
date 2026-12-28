@@ -15,6 +15,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 | új felület: csoportos eszköztár, járattáblázat, ☰ menü | | |
 | az első 30 perc: négy fejezet, jutalmakkal | | |
 | busz, villamos, metró: előbb a megállók, aztán a vonalak; nyereségadó | | |
+| hibanapló (🐞): kép, hely, megjegyzés egy fájlban | | |
 
 ## MVP (2026-12-27, a felhasználóval megbeszélve)
 
@@ -24,7 +25,8 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.
 - **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
-- Javaslat, még nem döntött: mentés letöltése fájlba.
+- **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
+- Javaslat, még nem döntött: mentés letöltése fájlba, automatikus grafikai fokozat.
 
 ## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; terv, még nincs elkezdve)
 

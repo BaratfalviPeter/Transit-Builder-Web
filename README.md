@@ -220,6 +220,7 @@ src/
   plant/     az erőmű belseje: gépház, kazánok, csövek, gépek
   refinery/  a finomító belseje: torony, kemencék, csövek, keverő, fáklya
   town/      a város belseje: házak, utcák, autók, útrajzolás
+  report/    hibanapló (🐞): kép, hely, megjegyzés, egy fájlba
   dev/       fejlesztői eszközök: modellnéző, modellszerkesztő, teljesítménymérő
 tests/       a szimuláció tesztjei
 scripts/     modellek renderelése, böngészős próba, automata játékos
@@ -265,6 +266,13 @@ akkor kerül ki a játék (`deploy-pages.yml`), ha minden rendben van.
 ## Fejlesztői eszközök
 
 A Dev panel a **0** billentyűvel nyílik.
+
+### Hibanapló
+
+A bal szélen lévő 🐞 gomb (vagy a **vessző** billentyű) minden nézetben feljegyzi, amit látsz: kép, hogy hol vagy, a játék adatai és a mentése. Te csak odaírod, mi a gond, és a képre kattintva bekarikázod. A gomb alatti számmal nyílik a lista, onnan az összes hiba egy fájlban letölthető és elküldhető; a fájl böngészőben megnézhető.
+
+`npm run reports -- <fájl.html>` szétszedi: kiírja a hibákat, a képeket és a mentéseket a `renders/reports/` mappába teszi.
+
 
 - **Modellnéző:** `/?model=MineModel&view=iso` — egy modell közelről, fix nézetekkel.
 - **Modellszerkesztő** (csak `npm run dev` alatt): a kijelölt elem mozgatható, és a változás a `.tsx` forrásba íródik. Az összevont (`modelKit`) modelleknél nem működik.

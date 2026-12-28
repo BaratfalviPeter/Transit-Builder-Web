@@ -23,7 +23,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { MapControls as MapControlsImpl } from 'three-stdlib';
-import { takeFocus } from './cameraFocus';
+import { cameraEye, takeFocus } from './cameraFocus';
 import { useTerrainMap } from '../sim';
 import { cameraSens, useCameraSens, useZoomToCursor } from './cameraSettings';
 
@@ -108,6 +108,8 @@ export function CameraRig({ cellSize }: { cellSize: number }) {
   useFrame((_, rawDelta) => {
     const controls = controlsRef.current;
     if (!controls) return;
+    cameraEye.x = controls.target.x / cellSize + half;
+    cameraEye.z = controls.target.z / cellSize + half;
     const delta = Math.min(rawDelta, 0.1);
 
     const { forward: f, back: b, left: l, right: r } = keys.current;

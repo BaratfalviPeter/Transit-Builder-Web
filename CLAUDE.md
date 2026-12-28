@@ -17,6 +17,7 @@ kamion- és vonatjáratok, város árammal és kereslettel, szerződések, jelz�
 - `src/ui/`: DOM UI — `GameUI.tsx` (felső sáv, panelgombok, alsó eszköztár, oldalpanel:
   Járatok / Pénzügyek / Szerződések / Jelzések / Játék / Dev, súgó, gyorsbillentyűk).
 - `src/audio/`: hangok és zene, kódból
+- `src/report/`: hibanapló (🐞)
 - `src/dev/`: fejlesztői eszközök (modellszerkesztő, modellnéző, perf mérő)
 - `dev/modelEditorPlugin.ts`: Vite-plugin, a szerkesztő ezen át írja vissza a `.tsx` forrást
 - `ötletek.md`: későbbre félretett ötletek (a felhasználó kérte), az elején „Hol tartunk” táblázat
@@ -562,6 +563,9 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   a 4. fejezet feladata kéri (a `hint` függvény is lehet: megmondja, épp mi hiányzik). `placeOf`: melyik fatelepet, gyárat… ajánlja (közel, minden oldalán hely).
   UI: `src/ui/Guide.tsx` (`Welcome`, `GuideCard` bal fent, `GuideWin` a belső nézetek fölött is), `useGuide.ts` (`GuideDriver`), lakat: `BuildingIcons.tsx`. A régi feladatlista és a `resetTutorial` megszűnt; `Tutorial.tsx` = csak az `Intro` leírás a Súgóból (H). Teszt: `tests/guide.test.ts`; a `smoke` új játéka is ezzel indul.
   BOT: `npm run bot -- 3,5 1500 15000 guide` (`PACE` 300 nap fejezetenként, mint egy új játékos): a 2 / 3 / 5 / 6 / 7 / 9 / 11-es térképen kész az 1233–1280. napra (~21 perc), csőd nincs; a 13-ason (fatelep 70 mezőre a várostól) a 4. fejezet 1500 napba sem fér bele.
+- **HIBANAPLÓ (🐞)** (2026-12-28, a felhasználó kérte): gomb a bal szélen minden nézet fölött (vessző billentyű) → kép + hol van (`placeOf`) + adatok (`useFacts`: idő, pénz, eszköz, panel, jelzések, programhibák, verzió) + a játék mentése; a játékos megjegyzést ír, a képre kattintva piros karikát tesz. A lista (IndexedDB, `shelf.ts`)
+  egy `.html` fájlként tölthető le. HA A FELHASZNÁLÓ ILYEN FÁJLT KÜLD: `npm run reports -- <fájl.html>` → kiírja a hibákat, a képek és mentések a `renders/reports/<fájl>/` mappába kerülnek (a mentés a `transit-builder:save` kulcsba téve betölthető; a járművek a megállókból indulnak, a helyük csak a képen van).
+  KÉP (`picture.ts`): a 3D vászon közvetlenül a kirajzolás után (`addAfterEffect`), fölé a lap SVG `foreignObject`-ben; ahol a böngésző ezt nem engedi (Safari), csak a 3D kép. Minden belső nézet a `.fv` osztályon belül legyen, különben a kép a térképet venné. Teszt: `tests/report.test.ts`, a `smoke` két hibát is feljegyez.
 - HANGOK (`src/audio/`, 2026-12): minden hang KÓDBÓL készül (Web Audio, nincs hangfájl). `synth.ts`: `SOUNDS[név](ctx, out, t)` egyszeri
   hangok + hurkok (`TruckLoop`, `TrainLoop`, `HumLoop`, `NoiseLoop`); `engine.ts`: keverő (effects / vehicles / ambience → master → limiter,
   `MAKEUP`), `play(név, {bus, gain, pan, gap})`; az AudioContext az ELSŐ kattintásra / billentyűre jön létre (böngésző-szabály), némításnál

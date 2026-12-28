@@ -1,7 +1,7 @@
 // Smoke test: opens the built game (dist/) in a real browser — does it start,
 // do the panels open, does a saved game load, are there errors on the console?
 //   npm run build && npm run smoke        (screenshots: renders/smoke/)
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import { PerspectiveCamera, Vector3 } from 'three';
@@ -77,6 +77,7 @@ async function mine(page) {
   check((await view.boundingBox())?.width === 1280, 'a bánya az egész képernyőt kitölti');
   await page.waitForTimeout(8000);
   await page.screenshot({ path: `${out}mine.png` });
+  await bug(page, 'A bánya belseje', 'hibak.html');
   await back(view, 'a bánya belseje');
 }
 async function mill(page) {
@@ -193,6 +194,31 @@ async function chapters(page) {
   check((await page.locator('.bicon.is-locked').count()) > 0, 'a későbbi iparágakon lakat van');
 }
 
+/** A bug report: picture, place, a ring on the picture, a note — and out in a file. */
+async function bug(page, where, file) {
+  const name = `hiba feljegyzése (${where})`, note = `Próba: ${where} </script>`;
+  await page.keyboard.press(',');
+  const box = page.locator('.bug-box');
+  if (!check(await box.waitFor({ timeout: 60_000 }).then(() => true, () => false), name)) return;
+  check((await box.innerText()).includes(where), `${name}: tudja, hol vagyok`);
+  await box.locator('.bug-pic').click({ position: { x: 200, y: 120 } });
+  // (Letters are the note's, not the game's keys.)
+  await box.locator('textarea').fill(note);
+  await box.getByText('Feljegyzem').click();
+  await box.waitFor({ state: 'detached', timeout: 20_000 });
+  if (!file) return;
+  await page.locator('.bug-tab__count').click();
+  const [got] = await Promise.all([page.waitForEvent('download'), box.getByText('Letöltés egy fájlba').click()]);
+  await got.saveAs(`${out}${file}`);
+  const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
+  const { readFile, unpack } = await vite.ssrLoadModule('/src/report/report.ts');
+  const all = readFile(readFileSync(`${out}${file}`, 'utf8')), last = all.at(-1);
+  await vite.close();
+  check(last.note === note && last.picture.length > 20_000 && JSON.parse(await unpack(last.save)).map.size > 0, `a hibák fájlja: ${all.length} hiba, képpel és mentéssel`);
+  for (const [i, r] of all.entries()) writeFileSync(`${out}bug-${i + 1}.jpg`, Buffer.from(r.picture.split(',')[1], 'base64'));
+  await page.keyboard.press('Escape');
+}
+
 async function play(name, stored) {
   console.log(name);
   const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
@@ -220,6 +246,7 @@ async function play(name, stored) {
     if (key === 'j' && stored) check((await page.locator('.lines__item').count()) > 0, 'a mentett járatok megvannak');
     await page.keyboard.press(key);
   }
+  if (stored) await bug(page, 'Nagy térkép');
   if (stored) await refinery(page);
   if (stored) await mine(page);
   if (stored) await factory(page);

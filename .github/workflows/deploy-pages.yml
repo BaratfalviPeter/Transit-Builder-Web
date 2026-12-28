@@ -18,12 +18,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Hibás játék ne kerüljön ki.
-  checks:
-    uses: ./.github/workflows/checks.yml
-
+  # (A tesztek a PR-en futnak, merge előtt: checks.yml. Itt csak a típusok és a build.)
   build:
-    needs: checks
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

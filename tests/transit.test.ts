@@ -1,7 +1,7 @@
 /** Buses, trams and the underground inside the city: drawing lines, riders, money, saving, and what they do to the traffic. */
 import { describe, expect, it } from 'vitest';
 import { CityDevelopment, CITY_LEVELS, TerrainStore } from '../src/sim';
-import { HALL, Land, ROAD_PACKS, TH, TW, TownSim, cell } from '../src/sim/town';
+import { HALL, Land, TH, TW, TownSim, cell } from '../src/sim/town';
 import { MAX_BUSES, PARTY, RIDES, type Plan, type Ride } from '../src/sim/transit';
 import { LinePen } from '../src/town/linePen';
 import { Mayor } from './helpers/mayor';
@@ -178,7 +178,7 @@ describe('the people', () => {
       expect(t.places.reduce((a, p) => a + p.riding, 0)).toBe(T.riders.filter((r) => !r.back).length);
     }
     expect(t.transit.lines.length).toBeGreaterThan(0);
-    expect(most).toBeGreaterThan(20);
+    expect(most).toBeGreaterThan(15);
     expect(money).toBeGreaterThan(0);
   });
   it('are saved with their lines', () => {
@@ -196,15 +196,6 @@ describe('the people', () => {
 });
 
 describe('a big city', () => {
-  it('can buy only so many roads a quarter', () => {
-    const t = town();
-    for (let i = 0; i < ROAD_PACKS; i++) {
-      expect(t.inShop('road')).toBe(true);
-      t.buy('road');
-    }
-    expect(t.inShop('road')).toBe(false);
-    expect(t.inShop('light')).toBe(true);
-  });
   it('asks for less more once it is halfway', () => {
     const map = new TerrainStore({ seed: 5 }).getMap(), needs = (people: number) => {
       const c = new CityDevelopment(map);

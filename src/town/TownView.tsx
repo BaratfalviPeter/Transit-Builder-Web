@@ -32,7 +32,7 @@ import '../mine/mine.css';
 import './town.css';
 import './trips.css';
 
-type Tool = Ride | 'road' | 'light' | 'round' | 'fly' | 'erase' | 'shop' | null;
+type Tool = Ride | 'road' | 'light' | 'round' | 'fly' | 'erase' | null;
 const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.round(Math.abs(n)).toLocaleString('hu-HU')}`;
 const OPENING = 1.6;
 const NEAR = 9;
@@ -178,8 +178,7 @@ const HINT: Record<Exclude<Tool, null>, string> = {
   light: 'Kattints egy kereszteződésre: felváltva engedi az irányokat · újra rákattintva leszeded',
   round: 'Kattints egy kereszteződésre: körforgalom lesz belőle · 3×3 szabad mező kell hozzá',
   fly: 'Kattints egy útra, aztán egy másikra: a házak fölött összeköti őket',
-  erase: 'Kattints vagy húzd végig, amit elbontanál · minden visszakerül a készletedbe',
-  shop: 'Amit itt veszel, a készletedbe kerül · minden vétel után drágább lesz · negyedévente ingyen is kapsz',
+  erase: 'Kattints vagy húzd végig, amit elbontanál · a teljes árát visszakapod',
   bus: 'Kattints (vagy húzz) megállóról megállóra · vonal végéről indulva meghosszabbítod · Esc: kész',
   tram: 'Kattints megállóról megállóra: a sín a megállókon egyenesen megy át · vonal végéről meghosszabbítod · Esc: kész',
   metro: 'Kattints megállóról megállóra: az alagút bármi alatt átmegy · vonal végéről meghosszabbítod · Esc: kész',
@@ -230,7 +229,7 @@ function Inside({ town }: { town: TownSim }) {
   const [about, setAbout] = useState(false);
   const [at, setAt] = useState<number | null>(null);
   const [guide, setGuide] = useState<number | null>(null);
-  const opened = about && tool !== 'shop' && !(tool && tool in RIDES) ? town.places.find((p) => p.id === at) : undefined;
+  const opened = about && !(tool && tool in RIDES) ? town.places.find((p) => p.id === at) : undefined;
   const mapSeed = useTerrainStore().getMap().seed;
 
   const close = useCallback(() => {
@@ -360,7 +359,7 @@ function Inside({ town }: { town: TownSim }) {
   }, [stage, ride]);
   const markKey = JSON.stringify(mark);
   useEffect(() => stage.setMark(JSON.parse(markKey) as Mark | null), [stage, markKey]);
-  const draws = tool !== null && tool !== 'shop';
+  const draws = tool !== null;
   useEffect(() => void (stage.grid.visible = draws), [stage, draws]);
   // (The scene reads it at the press itself: it is never one picture late.)
   const [drawing] = useState({ now: true });
@@ -372,11 +371,11 @@ function Inside({ town }: { town: TownSim }) {
     setWhy(null);
     // (With two stops waiting for a line it is the line's turn.)
     if (t && t in RIDES) setStops(town.transit.stops.filter((s) => s.kind === t).length < 2);
-    setTool((was) => (was === t ? (t === 'shop' ? 'road' : null) : t));
+    setTool((was) => (was === t ? null : t));
   };
   const toggleAbout = (id: number | null = null) => {
-    if (ride || tool === 'shop') setTool('road');
-    setAbout(id !== null || !about || ride !== null || tool === 'shop');
+    if (ride) setTool('road');
+    setAbout(id !== null || !about || ride !== null);
     if (id !== null) openPlace(id);
     play('click');
   };
@@ -388,26 +387,17 @@ function Inside({ town }: { town: TownSim }) {
     const [x, z] = middle(p), aside = ((look.far * 0.4617) / el.clientHeight) * Math.min(250, el.clientWidth * 0.2);
     Object.assign(look, { x: x + Math.cos(look.az) * aside, z: z - Math.sin(look.az) * aside });
   };
-  const buy = (g: Good) => {
-    if (!town.inShop(g)) return;
-    const cost = town.price(g);
-    if (!game.canAfford(cost)) return complain('Erre most nincs elég pénzed');
-    game.spend(cost);
-    town.buy(g);
-    play('coin');
-  };
   const dock: Array<{ tool: Exclude<Tool, null>; id: string; icon: string; label: string; good?: Good; cost?: string; shut?: boolean; hint: string }> = [
     ...GOOD_KINDS.map((g) => ({ tool: (g === 'bridge' ? 'road' : g) as Exclude<Tool, null>, id: g, icon: GOODS[g].icon, label: GOODS[g].label, good: g, hint: GOODS[g].hint })),
     ...RIDE_KINDS.map((k) => ({ tool: k, id: k, icon: RIDES[k].icon, label: RIDES[k].label, cost: town.transit.lock(k) ? `${RIDES[k].from.toLocaleString('hu-HU')} 👥` : `${town.transit.lines.filter((l) => l.kind === k).length} vonal · ${town.transit.stopsOf(k).size} 🚏`, shut: town.transit.lock(k) !== null, hint: RIDES[k].hint })),
     { tool: 'erase', id: 'erase', icon: '🧹', label: 'Bontás', hint: HINT.erase },
-    { tool: 'shop', id: 'shop', icon: '🛒', label: 'Bolt', hint: HINT.shop },
   ];
   const act = (i: number) => {
     const d = dock[i];
     if (!d) return;
     if (d.id === 'bridge') {
       setTool('road');
-      setWhy({ text: town.stock.bridge ? 'Húzd át az utat a folyón: a híd magától megépül' : 'Nincs több hidad: válassz ajándékba, vagy vegyél a boltban', n: 0 });
+      setWhy({ text: 'Húzd át az utat a folyón: a híd magától megépül', n: 0 });
     } else if (d.shut) setWhy({ text: `${d.label}: ${RIDES[d.id as Ride].from.toLocaleString('hu-HU')} lakosnál nyílik meg`, n: 0 });
     else pick(d.tool);
   };
@@ -463,7 +453,6 @@ function Inside({ town }: { town: TownSim }) {
     else if (e.code === 'KeyV') pick(null);
     else if (e.code === 'KeyB') pick('erase');
     else if (/^Digit[1-9]$/.test(e.code)) act(Number(e.code.slice(5)) - 1);
-    else if (e.key === '0') act(9);
   };
   useEffect(() => {
     const down = (e: KeyboardEvent) => onKey.current(e);
@@ -490,11 +479,11 @@ function Inside({ town }: { town: TownSim }) {
     return () => clearTimeout(id);
   }, [newsId]);
 
-  const gift = town.gifts[0];
   const reach = stopPen && stopPen.over >= 0 && !stopPen.problem() ? town.transit.around(stopPen.over) : null;
   const have = ride ? town.transit.stopsOf(ride).size : 0;
   const stopHint = ride && stops ? stopPen?.there ? `🚏 Megálló kész (${have})${have > 1 ? ' · jöhet a 2. Vonal (E)' : ' · tegyél le még egyet'}` : `${stopPen?.over !== undefined && stopPen.over >= 0 && stopPen.problem() ? stopPen.problem() : STOP_HINT[ride]} · ${money(RIDES[ride].stop)}${reach ? ` · sétatávon 🏠 ${reach.homes} ház, 🏢 ${reach.places} hely` : ''}` : null;
-  const hint = why ? why.text : ways ? waysText(ways) : stopHint ? stopHint : tool ? (tool === 'fly' && from >= 0 ? 'Kattints a másik végére · Esc: mégse' : ride && linePen?.next ? (typeof linePen.next === 'string' ? linePen.next : `${linePen.line ? 'Tovább eddig' : `Új ${RIDES[ride].label.toLowerCase()}vonal, benne egy jármű`}: ${money(linePen.next.price)} · kattints · Esc: kész`) : HINT[tool]) : 'Húzás: mozgás · jobb gomb: forgatás · görgő: zoom · 1: útépítés';
+  const drawHint = !pen.on ? null : pen.over ? `🌉 Híd: ${money(town.costOf(town.bridgeOf(pen.at, pen.over.way)))} · húzd át a túlpartra` : pen.drawn > 0 ? `🛣️ ${pen.cost() < 0 ? 'Visszajött' : 'Ez az út eddig'}: ${money(Math.abs(pen.cost()))}` : null;
+  const hint = why ? why.text : drawHint ? drawHint : ways ? waysText(ways) : stopHint ? stopHint : tool ? (tool === 'fly' && from >= 0 ? 'Kattints a másik végére · Esc: mégse' : ride && linePen?.next ? (typeof linePen.next === 'string' ? linePen.next : `${linePen.line ? 'Tovább eddig' : `Új ${RIDES[ride].label.toLowerCase()}vonal, benne egy jármű`}: ${money(linePen.next.price)} · kattints · Esc: kész`) : HINT[tool]) : 'Húzás: mozgás · jobb gomb: forgatás · görgő: zoom · 1: útépítés';
 
   return (
     <div ref={root} className={`ui fv mnv twn${ride === 'metro' ? ' is-below' : ride ? ' is-lines' : ''}${leaving ? ' is-leaving' : ''}`} onContextMenu={(e) => e.preventDefault()}>
@@ -550,29 +539,6 @@ function Inside({ town }: { town: TownSim }) {
           </b>
           <CityProgress city={city} dev={dev} />
         </div>
-        {gift && (
-          <div className="ui-card twn-gift" key={`g${town.gifts.length}`}>
-            <b>🎁 Negyedévi ajándék{town.gifts.length > 1 ? ` (${town.gifts.length})` : ''}: melyik legyen?</b>
-            <div>
-              {gift.map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  title={GOODS[g].hint}
-                  onClick={() => {
-                    town.choose(g);
-                    play('levelUp', { gain: 0.6 });
-                  }}
-                >
-                  <span>{GOODS[g].icon}</span>
-                  <b>
-                    {town.giftSize(g)} {GOODS[g].label.toLowerCase()}
-                  </b>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
 
       {news && (
@@ -589,7 +555,7 @@ function Inside({ town }: { town: TownSim }) {
         </button>
       )}
 
-      {!founded ? null : tool === 'shop' ? <Shop town={town} poor={(n) => !game.canAfford(n)} onBuy={buy} onClose={() => setTool('road')} /> : ride ? <LinesCard town={town} kind={ride} acts={lineActs} poor={(n) => !game.canAfford(n)} onClose={() => setTool('road')} /> : about ? <TripsCard town={town} trips={trips} open={at} onOpen={openPlace} onGuide={() => setGuide(0)} onClose={() => setAbout(false)} /> : <Report town={town} r={report} feast={feast} trips={trips} onOpen={toggleAbout} />}
+      {!founded ? null : ride ? <LinesCard town={town} kind={ride} acts={lineActs} poor={(n) => !game.canAfford(n)} onClose={() => setTool('road')} /> : about ? <TripsCard town={town} trips={trips} open={at} onOpen={openPlace} onGuide={() => setGuide(0)} onClose={() => setAbout(false)} /> : <Report town={town} r={report} feast={feast} trips={trips} onOpen={toggleAbout} />}
       {guide !== null && <TownGuide page={guide} onPage={setGuide} onClose={() => setGuide(null)} />}
 
       <div className="fv-bottom">
@@ -605,12 +571,12 @@ function Inside({ town }: { town: TownSim }) {
         <div className={`fv-hint${why ? ' is-bad' : ''}`}>{founded ? hint : 'Ide épül a városod. Ahogy jön a deszka és az áru, úgy nőnek a házak · húzás: mozgás · jobb gomb: forgatás'}</div>
         {founded && <div className="ui-dock fv-dock">
           {dock.map((d, i) => {
-            const n = d.good ? town.stock[d.good] : 0;
+            const g = d.good, free = g ? town.freeLeft(g) : 0, price = g ? GOODS[g].price : 0;
             return (
-              <button key={d.id} type="button" className={`fv-tool${tool === d.tool && d.id !== 'bridge' ? (d.id === 'erase' ? ' is-red' : ' is-on') : ''}${d.shut ? ' is-locked' : ''}`} onClick={() => act(i)} title={`${d.label} (${(i + 1) % 10}): ${d.hint}`}>
+              <button key={d.id} type="button" className={`fv-tool${tool === d.tool && d.id !== 'bridge' ? (d.id === 'erase' ? ' is-red' : ' is-on') : ''}${d.shut ? ' is-locked' : ''}`} onClick={() => act(i)} title={`${d.label} (${i + 1}): ${d.hint}${g ? ` · fenntartás ${money(GOODS[g].keep)} / hó` : ''}`}>
                 <span className="fv-tool__icon">{d.icon}</span>
                 <span>{d.label}</span>
-                <span className={`fv-tool__cost${d.good && n < 1 ? ' is-out' : ''}`}>{d.good ? (n > 0 ? `${n} db` : 'elfogyott') : d.cost ? d.cost : d.id === 'erase' ? 'visszakapod' : 'vásárlás'}</span>
+                <span className={`fv-tool__cost${g && !free && !game.canAfford(price) ? ' is-out' : ''}`}>{g ? (free ? `${free} ingyen` : `${money(price)}${g === 'road' ? ' / mező' : ''}`) : d.cost ?? 'visszakapod'}</span>
               </button>
             );
           })}
@@ -679,28 +645,6 @@ function JamPin({ pins, at }: { pins: Pins; at: number }) {
 }
 
 // ---------------------------------------------------------------- cards
-
-function Shop({ town, poor, onBuy, onClose }: { town: TownSim; poor: (n: number) => boolean; onBuy: (g: Good) => void; onClose: () => void }) {
-  return (
-    <div className="ui-card fv-report">
-      <button type="button" className="fv-report__head" onClick={onClose} title="Bezárás (Esc)">
-        <b>🛒 Bolt</b>
-        <span>✕</span>
-      </button>
-      {GOOD_KINDS.map((g) => (
-        <div key={g} className="twn-buy" title={GOODS[g].hint}>
-          <span>
-            {GOODS[g].icon} <b>{GOODS[g].n > 1 ? `${GOODS[g].n} ` : ''}{GOODS[g].n > 1 ? GOODS[g].label.toLowerCase() : GOODS[g].label}</b>
-            <small>{GOODS[g].hint}</small>
-          </span>
-          <button type="button" disabled={!town.inShop(g) || poor(town.price(g))} onClick={() => onBuy(g)} title={g === 'road' ? 'Negyedévente két csomag utat lehet venni: a hely szűkös marad' : undefined}>
-            {town.inShop(g) ? money(town.price(g)) : 'elfogyott'}
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function Report({ town, r, feast, trips, onOpen }: { town: TownSim; r: TownReport; feast: boolean; trips: Trips; onOpen: (place?: number | null) => void }) {
   const [open, setOpen] = useState(true);

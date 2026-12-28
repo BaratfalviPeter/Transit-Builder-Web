@@ -1,5 +1,5 @@
 /** An automatic mayor for the city's inside: joins whatever has no road yet by the shortest way, as a hurried player would. */
-import { DIR, Land, TH, TW, TownSim, cell, cellX, cellZ, type Good } from '../../src/sim/town';
+import { DIR, Land, TH, TW, TownSim, cell, cellX, cellZ } from '../../src/sim/town';
 import { MAX_LINES, RIDES, type Line, type Plan, type Ride } from '../../src/sim/transit';
 
 /** The cheapest way from `from` to the streets; bridges only if there are some. */
@@ -47,23 +47,14 @@ export function build(t: TownSim, way: number[]): boolean {
 }
 
 export class Mayor {
-  bought: Partial<Record<Good, number>> = {};
+  /** Paid for lines (roads go through the town's till). */
   spent = 0;
   /** Money for lines (kept up by whoever runs the mayor); 0: it builds none. */
   purse = 0;
   constructor(readonly t: TownSim, readonly clever = true) {}
-  /** False: the shop has none left this quarter. */
-  private buy(g: Good): boolean {
-    if (!this.t.inShop(g)) return false;
-    this.spent += this.t.price(g);
-    this.t.buy(g);
-    this.bought[g] = (this.bought[g] ?? 0) + 1;
-    return true;
-  }
   /** Once a few days. */
   work(): void {
     const t = this.t;
-    while (t.gifts.length) t.choose(t.gifts[0].includes('road') && t.stock.road < 20 ? 'road' : t.gifts[0].find((g) => g !== 'road') ?? t.gifts[0][0]);
     // The town's streets: those round the place most cells have a way to.
     const size = (c: number) => t.traffic.field(c).dist.reduce((a, d) => a + (d < Infinity ? 1 : 0), 0);
     const middle = t.places.map((p) => p.at).sort((a, b) => size(b) - size(a))[0];
@@ -71,15 +62,8 @@ export class Mayor {
       // (To a street of the town, not another loose end.)
       const hub = t.traffic.field(middle).dist;
       if (hub[at] < Infinity) continue;
-      if (t.stock.road < 6) this.buy('road');
-      let way = plan(t, at, (c) => t.isRoad(c) && hub[c] < Infinity);
-      if (!way && t.stock.bridge < 1) {
-        this.buy('bridge');
-        way = plan(t, at, (c) => t.isRoad(c) && hub[c] < Infinity);
-      }
-      if (!way) continue;
-      while (t.stock.road < way.length + 6) if (!this.buy('road')) break;
-      build(t, way);
+      const way = plan(t, at, (c) => t.isRoad(c) && hub[c] < Infinity);
+      if (way) build(t, way);
     }
     this.lines();
     if (!this.clever) return;
@@ -89,9 +73,7 @@ export class Mayor {
     // The worst corner near the jam: a roundabout, else a light; else a second way across.
     const near = [jam.at, ...DIR.map((_, d) => t.to(jam.at, d))].filter((c) => c >= 0 && t.isRoad(c) && t.ways(c) > 2);
     for (const c of near) {
-      if (t.stock.round < 1 && !t.roundProblem(c)?.startsWith('Nem')) this.buy('round');
       if (t.round(c)) return;
-      if (t.stock.light < 1 && !t.lights.has(c)) this.buy('light');
       if (!t.lights.has(c) && t.light(c)) return;
     }
   }
@@ -168,7 +150,6 @@ export class Mayor {
       if (fresh > 0 && fresh < 11 && win > (best?.win ?? 0)) best = { way, win };
     }
     if (!best) return false;
-    while (t.stock.road < best.way.length) if (!this.buy('road')) return false;
     return build(t, best.way);
   }
 }

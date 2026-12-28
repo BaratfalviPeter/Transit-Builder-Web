@@ -331,7 +331,6 @@ function CityPanel({ anchor }: { anchor: readonly [number, number] }) {
                   : `az emberek ${Math.round(r.flow * 100)}%-a odaér, ahova menne`}
         </span>
       </button>
-      {town.gifts.length > 0 && <div className="panel__hint">🎁 Negyedévi ajándék vár bent: válassz belőle.</div>}
     </div>
   );
 }

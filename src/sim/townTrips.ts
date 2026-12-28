@@ -157,7 +157,6 @@ export function worstOf(town: TownSim, r: TownReport, t: Trips): { text: string;
   if (r.cut + r.cutPlaces > 0) return say(`❗ ${r.cut + r.cutPlaces} épület nincs bekötve.`, null, false);
   const bare = town.places.find((p) => p.kind === 'market' && p.stock < 1);
   if (bare) return say(`${name(bare)}: ${emptyShelf(town, bare)}`, bare, false);
-  if (town.stock.road < 4) return say('🛣️ Fogytán az út a készletedből.', null, false);
   if (slow?.car) return say(`${name(slow.place)}: ${Math.round(slow.car.all)} mp az út autóval, ebből ${Math.round(slow.car.jam)} dugó.`, slow.place, false);
   return { text: '✅ Most nincs nagyobb gond.', place: null, bad: false };
 }

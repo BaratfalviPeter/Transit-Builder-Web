@@ -333,6 +333,7 @@ function play(seed: number, DAYS: number, start: number): string {
   const put = (c: S.CitySnapshot) => (c.ready ? S.CITY_LEVELS[c.level + 1].price : c.level >= 2 && !oilSpent ? 16000 : 0);
   const mayor = new Mayor(city.town, true);
   let townSpent = 0, townPay = 0;
+  city.town.till = { has: () => game.getMoney() - 2000, take: (n) => (n > 0 ? void game.spend(n) : game.refund(-n)) };
   let month = new Date(game.getSnapshot().dateMs).getUTCMonth();
   for (day = 1; day <= DAYS; day++) {
     for (let i = 0; i < 20; i++) {
@@ -399,7 +400,7 @@ function play(seed: number, DAYS: number, start: number): string {
     const lineCost: Record<number, number> = {};
     let running = 0;
     for (const l of sim.getSnapshot().lines) running += lineCost[l.id] = S.runningOf(l, sim.dirtShare(l.id));
-    game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep(), running, wages: prod.wages(), power: prod.powerBill(), lineCost, learning: guided && !guide.over });
+    game.closeMonth({ upkeep: S.upkeepOf(terrain.getMap()).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep() + city.town.upkeep(), running, wages: prod.wages(), power: prod.powerBill(), lineCost, learning: guided && !guide.over });
     prod.closeMonth();
     judge();
     sim.closeMonth();
@@ -463,12 +464,12 @@ function play(seed: number, DAYS: number, start: number): string {
       const e = prod.plant(plant).report();
       log('erőmű:', e.state, Math.round(e.mw), '/', Math.round(e.need), 'MW, bírja', Math.round(e.cap), 'szén / hó', Math.round(e.coal), 'készlet', p1 ? Math.round(prod.inboundStock(p1.id).ore ?? 0) : 0);
       const town = city.town.report();
-      if (city.town.founded) log('a város belseje:', town.state, 'célba ér', Math.round(town.flow * 100), '%, bezárt', town.shut, 'költött', townSpent, 'hozott', Math.round(townPay));
+      if (city.town.founded) log('a város belseje:', town.state, 'célba ér', Math.round(town.flow * 100), '%, bezárt', town.shut, 'költött', townSpent + city.town.value, 'hozott', Math.round(townPay));
       log('kihasználtság', sim.getSnapshot().lines.map((l) => { const u = S.lineUse(sim.lineStats(l.id).last ?? sim.lineStats(l.id).month); return u ? `${l.id}: ${[u.load, u.loaded, u.wait, u.held].map((v) => Math.round(v * 100)).join('/')}` : `${l.id}: –`; }).join('  '));
     }
   }
   const s = board.getSnapshot();
-  return `${seed}. térkép: szintek a(z) ${reached.join(' / ')}. napon · a végén ${city.getSnapshot().population} lakos, $${Math.round(game.getMoney())}, legkevesebb $${Math.round(low)}, ${game.getSnapshot().bankrupt ? `CSŐD a(z) ${day}. napon` : 'nincs csőd'}${jam >= 0 ? `, BEDUGULVA a(z) ${jam}. naptól` : ''} · a belsejére $${townSpent}, onnan $${Math.round(townPay)}, vonalak ${city.town.transit.lines.map((l) => `${l.kind}×${l.cars}`).join(' ')} · szerződés ${s.filled} kész / ${s.failed} lejárt, $${bonus} · bányák $${mineSpent} · fatelepek $${millSpent} · gyártósor $${lineSpent} · erőmű $${plantSpent} · olaj $${oilSpent} · jelzés ${[...told.values()].reduce((a, b) => a + b, 0)}`;
+  return `${seed}. térkép: szintek a(z) ${reached.join(' / ')}. napon · a végén ${city.getSnapshot().population} lakos, $${Math.round(game.getMoney())}, legkevesebb $${Math.round(low)}, ${game.getSnapshot().bankrupt ? `CSŐD a(z) ${day}. napon` : 'nincs csőd'}${jam >= 0 ? `, BEDUGULVA a(z) ${jam}. naptól` : ''} · a belsejére $${townSpent + city.town.value} (utak $${city.town.value}), onnan $${Math.round(townPay)}, vonalak ${city.town.transit.lines.map((l) => `${l.kind}×${l.cars}`).join(' ')} · szerződés ${s.filled} kész / ${s.failed} lejárt, $${bonus} · bányák $${mineSpent} · fatelepek $${millSpent} · gyártósor $${lineSpent} · erőmű $${plantSpent} · olaj $${oilSpent} · jelzés ${[...told.values()].reduce((a, b) => a + b, 0)}`;
 }
 
 for (const s of seeds.split(',')) console.log(play(Number(s), Number(days), Number(money)));

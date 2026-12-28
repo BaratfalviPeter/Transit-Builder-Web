@@ -44,8 +44,8 @@ export function FinancePanel() {
   const map = useTerrainMap();
   const { lines } = useTransportSnapshot();
   const upkeep = upkeepOf(map);
-  const transit = useCity().town.transit.upkeep();
-  const upkeepTotal = upkeep.reduce((a, i) => a + i.cost, transit);
+  const town = useCity().town, transit = town.transit.upkeep(), streets = town.upkeep();
+  const upkeepTotal = upkeep.reduce((a, i) => a + i.cost, transit + streets);
   const transport = useTransport();
   const runningTotal = lines.reduce((a, l) => a + runningOf(l, transport.dirtShare(l.id)), 0);
   const wages = useInteriorStore().production.wages();
@@ -148,6 +148,12 @@ export function FinancePanel() {
               <td className="is-minus">{money(-i.cost)}</td>
             </tr>
           ))}
+          {streets > 0 && (
+            <tr>
+              <th>A város utcái, lámpái, hídjai</th>
+              <td className="is-minus">{money(-streets)}</td>
+            </tr>
+          )}
           {transit > 0 && (
             <tr>
               <th>Városi busz, villamos, metró</th>

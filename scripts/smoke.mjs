@@ -117,7 +117,6 @@ async function town(page) {
   check(await seen(page.getByText('Jöhet a busz!')), `${name}: a busz bejelentése`);
   await page.getByText('Később').first().click();
   check(await view.getByText('Hogy megy a város?').waitFor({ timeout: 90_000 }).then(() => true, () => false), 'a város kártyája');
-  const roads = async () => Number.parseInt(await view.locator('.fv-tool__cost').first().innerText(), 10), had = await roads();
   // Down from the end of the street below the town hall: always free there.
   const camera = new PerspectiveCamera(26, 1280 / 760, 1, 260), far = 42, turn = 0.12, tilt = 0.98;
   camera.position.set(-5 + Math.sin(turn) * Math.cos(tilt) * far, Math.sin(tilt) * far, 0.5 + Math.cos(turn) * Math.cos(tilt) * far);
@@ -128,17 +127,17 @@ async function town(page) {
     return [((p.x + 1) / 2) * 1280, ((1 - p.y) / 2) * 760];
   };
   // (A slow machine takes long to glide to the opening view: again, until it is there.)
-  let left = had;
-  for (let i = 0; i < 12 && left >= had; i++) {
+  let cost = '';
+  for (let i = 0; i < 12 && !cost; i++) {
     await page.waitForTimeout(4000);
     await page.mouse.move(...at(21, 19));
     await page.mouse.down();
     for (const z of [20, 21, 22]) await page.mouse.move(...at(21, z), { steps: 3 });
-    await page.mouse.up();
     await page.waitForTimeout(1500);
-    left = await roads();
+    cost = /Ez az út eddig: \$\d+/.exec(await view.locator('.fv-hint').innerText())?.[0] ?? '';
+    await page.mouse.up();
   }
-  check(left < had, `út rajzolása egérrel (${had} → ${left})`);
+  check(cost, `út rajzolása egérrel, és kiírja az árát (${cost})`);
   // A line of buses along the street below the town hall.
   await view.locator('.fv-tool', { hasText: 'Busz' }).click();
   let line = false;

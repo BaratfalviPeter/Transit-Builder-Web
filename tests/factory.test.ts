@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BAY, CityDevelopment, TransportSim, CellType, DOUBLE, FactoryFloor, INTAKE, LINE_STEPS, PIECES, PLANKS_PER_LOAD, STARTER, findProblems, costOf, pieceProblem, portOf, sizeOf, type FloorHost, type Piece, type PieceKind, type Rot } from '../src/sim';
+import { ROT_DIR } from '../src/sim/interior';
+import { EXIT, MACHINES, exitTaken, isMachine, tilesOf, workAt, type Stage } from '../src/sim/factory';
 import { ProductionSim } from '../src/sim/production';
 import { flatWorld, stop } from './helpers/world';
 
@@ -265,5 +267,58 @@ describe('a gyár belseje', () => {
     next.importState(old);
     next.tick(0.1, { ...store.getMap(), stations: [] });
     expect(next.floor([20, 20]).pieces).toEqual([]);
+  });
+
+  it('az áruk nem csúsznak egymásra: se a szalagon, se az elosztónál, se a gépek előtt', () => {
+    // Half the length and width of goods.
+    const SIZE: Record<Stage, [number, number]> = { plank: [0.3, 0.2], parts: [0.25, 0.23], chair: [0.17, 0.17], painted: [0.17, 0.17], box: [0.22, 0.22], finebox: [0.22, 0.22] };
+    type Lies = { stage: Stage; x: number; z: number; a: number };
+    /** How deep two of them lie in each other (separating axes). */
+    const deep = (p: Lies, q: Lies) => {
+      let least = Infinity;
+      for (const a of [p.a, p.a + Math.PI / 2, q.a, q.a + Math.PI / 2]) {
+        const ux = Math.cos(a), uz = -Math.sin(a);
+        const half = (r: Lies) => SIZE[r.stage][0] * Math.abs(Math.cos(r.a) * ux - Math.sin(r.a) * uz) + SIZE[r.stage][1] * Math.abs(Math.sin(r.a) * ux + Math.cos(r.a) * uz);
+        least = Math.min(least, half(p) + half(q) - Math.abs((p.x - q.x) * ux + (p.z - q.z) * uz));
+      }
+      return least;
+    };
+    const lying = (f: FactoryFloor): Lies[] => {
+      const all: Lies[] = [...f.drawn()].map(({ stage, b }) => ({ stage, x: b[0], z: b[1], a: b[2] }));
+      for (const p of f.pieces) {
+        if (!isMachine(p.kind)) continue;
+        const m = f.machine(p.id), t = tilesOf(p), [dx, dz] = ROT_DIR[p.rot];
+        const mx = t.reduce((s, [x]) => s + x + 0.5, 0) / t.length, mz = t.reduce((s, [, z]) => s + z + 0.5, 0) / t.length;
+        const add = (stage: Stage, k: number) => all.push({ stage, x: mx + dx * k, z: mz + dz * k, a: Math.atan2(-dz, dx) });
+        if (m.out) add(m.out.stage, EXIT);
+        if (m.work) add(m.work.stage, workAt(p.kind, m.t / MACHINES[p.kind].seconds, exitTaken(m)));
+      }
+      return all;
+    };
+    // (The last one: a player's own line, from their report.)
+    const own = 'belt,8,8,2 belt,7,8,2 belt,6,8,2 belt,5,8,2 belt,4,8,2 split,3,3,0 saw,4,3,0 saw,4,0,0 belt,3,4,0 belt,3,2,3 belt,3,1,0 belt,6,1,0 belt,6,4,0 assembler,7,0,0 assembler,7,3,0 paint,9,3,0 paint,9,0,0 belt,11,4,0 belt,12,4,0 belt,11,1,0 belt,12,1,0 belt,13,1,0 belt,14,1,1 belt,14,2,1 belt,13,4,0 belt,14,3,1 belt,14,4,1 packer,9,7,2 belt,14,5,1 belt,14,6,1 belt,14,7,1 belt,14,8,2 belt,13,8,2 belt,12,8,2 belt,11,8,2 belt,2,3,0'.split(' ').map((s) => {
+      const [kind, x, z, rot] = s.split(',');
+      return { kind: kind as PieceKind, x: Number(x), z: Number(z), rot: Number(rot) as Rot };
+    });
+    for (const [name, plan] of [['kis sor', STARTER], ['dupla sor', DOUBLE], ['játékosé', own]] as const) {
+      const f = new FactoryFloor();
+      f.set(f.with(plan));
+      let bad = 0, seen = 0;
+      // It runs, then it jams as the bay is full, then it runs again.
+      for (const space of [Infinity, 0, Infinity]) {
+        const { h, io } = host(1e6, space);
+        for (let i = 0; i < 2400; i++) {
+          f.tick(0.05, io);
+          if (i % 4) continue;
+          const all = lying(f);
+          seen++;
+          let d = 0;
+          for (let j = 0; j < all.length; j++) for (let k = 0; k < j; k++) d = Math.max(d, deep(all[j], all[k]));
+          if (d > 0.1) bad++;
+        }
+        if (space) expect(h.goods).toBeGreaterThan(30);
+      }
+      expect(bad / seen, name).toBeLessThan(0.02);
+    }
   });
 });

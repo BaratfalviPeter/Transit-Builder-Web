@@ -98,7 +98,7 @@ export type Good = 'plank' | 'parts' | 'legs' | 'frame' | 'chair' | 'box' | 'fin
 export const goodsGeoms = lazy(
   (): Record<string, Geoms> => ({
     plank: kit((k) => {
-      for (let i = 0; i < 3; i++) for (let l = 0; l < 2; l++) k.box((i + l) % 2 ? C.plank : C.plankB, [((i * 7 + l) % 3) * 0.02 - 0.02, 0.035 + l * 0.06, -0.17 + i * 0.17], [0.84, 0.05, 0.155]);
+      for (let i = 0; i < 3; i++) for (let l = 0; l < 2; l++) k.box((i + l) % 2 ? C.plank : C.plankB, [((i * 7 + l) % 3) * 0.02 - 0.02, 0.035 + l * 0.06, -0.135 + i * 0.135], [0.6, 0.05, 0.125]);
     }),
     parts: kit((k) => {
       k.box('#7d5634', [0, 0.02, 0], [0.5, 0.04, 0.46]);
@@ -306,14 +306,34 @@ export const arm = (coat: string) =>
     k.box(coat, [0, -0.11, 0], [0.085, 0.24, 0.085]);
     k.add(new THREE.SphereGeometry(0.05, 8, 6).translate(0, -0.25, 0), C.skin);
   });
-/** Asleep on the sofa (its frame: the sofa's). */
+/** Curled up on the sofa (its frame: the sofa's). */
 export const CAT_AT: V3 = [-0.52, T + 0.42, 0.1];
 export const cat = lazy(() =>
   kit((k) => {
-    k.add(new THREE.SphereGeometry(0.17, 12, 8).scale(1, 0.62, 1.25).translate(0, 0.1, 0), '#e39a4c');
-    k.add(new THREE.SphereGeometry(0.1, 10, 8).translate(0.07, 0.13, 0.2), '#e8a55a');
-    for (const s of [-1, 1]) k.add(new THREE.ConeGeometry(0.035, 0.07, 4).translate(0.07 + s * 0.05, 0.23, 0.2), '#c97f38');
-    k.add(new THREE.TorusGeometry(0.15, 0.03, 6, 12, 2.6).rotateX(Math.PI / 2).translate(0.03, 0.05, -0.05), '#c97f38');
+    const ball = (c: string, r: number, at: V3, s: V3 = [1, 1, 1], n = 12) => k.add(new THREE.SphereGeometry(r, n, Math.round(n * 0.7)).scale(...s).translate(...at), c);
+    // A loaf with stripes over its back, the tail round its side.
+    ball('#e39a4c', 0.17, [0, 0.1, 0], [1, 0.66, 1.25], 16);
+    ball('#e39a4c', 0.1, [-0.09, 0.08, -0.1], [0.9, 0.85, 1.1]);
+    for (const [z, r] of [[-0.12, 0.93], [-0.045, 1], [0.03, 0.99]]) k.add(new THREE.TorusGeometry(0.163 * r, 0.012, 5, 16, Math.PI * 0.7).rotateZ(Math.PI * 0.15).scale(1, 0.68, 1).translate(0, 0.104, z), '#c06f2c');
+    k.add(new THREE.TorusGeometry(0.17, 0.028, 7, 16, 2.7).rotateX(Math.PI / 2).rotateY(-0.35).translate(0.02, 0.035, -0.04), '#c97f38');
+    ball('#fbeedd', 0.03, [0.176, 0.035, 0.03]);
+    for (const s of [-1, 1]) ball('#fbeedd', 0.036, [0.055 + s * 0.05, 0.028, 0.225], [1, 0.8, 1.5], 10);
+    // The head, looking at you.
+    k.at([0.055, 0.17, 0.2], 0.12, () => {
+      ball('#e8a55a', 0.1, [0, 0, 0], [1.1, 0.95, 0.95], 16);
+      for (const s of [-1, 1]) {
+        k.add(new THREE.ConeGeometry(0.042, 0.085, 4).rotateY(Math.PI / 4).rotateZ(-s * 0.22).translate(s * 0.066, 0.112, -0.005), '#c97f38');
+        k.add(new THREE.ConeGeometry(0.024, 0.055, 4).rotateY(Math.PI / 4).rotateZ(-s * 0.22).translate(s * 0.064, 0.106, 0.014), '#f2b8a2');
+        ball('#fbeedd', 0.033, [s * 0.021, -0.034, 0.083], [1, 0.8, 0.75], 9);
+        // Eyes: green, a dark slit, a glint.
+        ball('#cfe27a', 0.024, [s * 0.043, 0.014, 0.079], [1, 1.05, 0.6], 10);
+        ball('#23252b', 0.015, [s * 0.043, 0.014, 0.0885], [0.72, 1.25, 0.6], 8);
+        for (const [y, a] of [[-0.024, 0.1], [-0.038, -0.1]]) k.box('#fff8ea', [s * 0.085, y, 0.082], [0.075, 0.003, 0.003], [0, -s * 0.35, s * a]);
+      }
+      k.as('glow', () => { for (const s of [-1, 1]) ball('#ffffff', 0.0055, [s * 0.043 + 0.006, 0.024, 0.0965], [1, 1, 1], 6); });
+      ball('#e0787a', 0.012, [0, -0.013, 0.104], [1.2, 0.8, 0.8], 8);
+      for (const x of [-0.03, 0, 0.03]) k.box('#c06f2c', [x, 0.075, 0.062], [0.011, 0.045, 0.012], [-0.65, 0, 0]);
+    });
   }),
 );
 

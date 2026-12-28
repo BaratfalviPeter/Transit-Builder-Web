@@ -39,7 +39,7 @@ import {
   type HwDir,
   type TerrainMap,
 } from '../sim';
-import { band, highways, hwLines, roundedLine } from './hwMesh';
+import { band, highways, hwLines, middles, roundedLine } from './hwMesh';
 import { roundabout } from './roundMesh';
 import { curvedCell, holoLine, isCurved, type EndMark } from './roadCurve';
 import { CELL_STYLE } from './terrainStyle';
@@ -602,6 +602,12 @@ function furniture(B: Sheet, map: TerrainMap, D: Drape, c: CellShape, straight: 
 
 export const HW_EDGE = 0.43; // edge lines: this far from the lane divider
 
+/** A piece of a band from `left` (at either end) of the line to `to` right of it. */
+function bandTo(S: Sheet, D: Drape, [a, b]: ReadonlyArray<{ x: number; z: number; tx: number; tz: number }>, left: [number, number], to: number | ((end: 0 | 1) => number), y: number): void {
+  const at = (p: typeof a, w: number) => D(p.x - p.tz * w, p.z + p.tx * w, y), r = (e: 0 | 1) => (typeof to === 'number' ? to : to(e));
+  S.quad(at(a, -left[0]), at(b, -left[1]), at(b, r(1)), at(a, r(0)), 'line');
+}
+
 /** A planned motorway (its cells with their directions, end caps, bridges) or slip roads (`ways`), as a hologram. */
 export function buildHighwayHologram(
   map: TerrainMap,
@@ -616,10 +622,17 @@ export function buildHighwayHologram(
   const S = newSheets(), line = new Sheet(), n = map.size;
   const over = drapeOver(map, 0, 0, cellSize);
   const D: Drape = (u, v, y) => over(u, v, y + 0.06);
-  for (const l of hwLines(new Map((plan.cells ?? []).map((c) => [c.x * n + c.z, c.d])), n)) {
-    band(S.top, D, l, -0.5, 0.5, Y_TOP, 'line');
-    band(line, D, l, -0.04, 0.04, 0.04, 'line');
-  }
+  // One wide road: both directions up to the middle, a line there and along its two edges.
+  const lines = hwLines(new Map((plan.cells ?? []).map((c) => [c.x * n + c.z, c.d])), n), mids = middles(lines);
+  lines.forEach((l, li) => {
+    for (let i = 1; i < l.length; i++) {
+      const two = l.slice(i - 1, i + 1), m = Math.max(mids[li][i - 1], mids[li][i]);
+      bandTo(S.top, D, two, [mids[li][i - 1] || 0.5, mids[li][i] || 0.5], 0.5, Y_TOP);
+      band(line, D, two, 0.44, 0.5, 0.04, 'line');
+      if (m) bandTo(line, D, two, [mids[li][i - 1] || m, mids[li][i] || m], (k) => -(mids[li][i - 1 + k] || m) + 0.035, 0.04);
+      else band(line, D, two, -0.5, -0.44, 0.04, 'line');
+    }
+  });
   for (const c of plan.caps ?? []) S.top.quad(D(c.x - 0.45, c.z - 0.45, Y_TOP), D(c.x + 0.45, c.z - 0.45, Y_TOP), D(c.x + 0.45, c.z + 0.45, Y_TOP), D(c.x - 0.45, c.z + 0.45, Y_TOP), 'line');
   for (const { a, b, kind } of plan.spans ?? []) {
     const flat = drapeOf(map, 0, 0, cellSize, levelAtCell(map, a) - (kind === 'tunnel' ? 0.02 : 0));

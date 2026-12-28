@@ -662,7 +662,7 @@ function Report({ r, mine, hasStops }: { r: MineReport; mine: MineSim; hasStops:
   const [open, setOpen] = useState(true);
   const bars = [
     ['cut', '👷 Fejtés', r.cut],
-    ['haul', '🛒 Csillék', r.haul],
+    ['haul', '🛒 Csillék, szalag', r.haul],
     ['lift', '🛗 Kas', r.lift],
   ] as const;
   const top = Math.max(r.cut, r.haul, r.lift, 1);
@@ -729,7 +729,7 @@ function Lasts({ r }: { r: MineReport }) {
         <span>🪨 A fejtett telepek ({Math.round(r.digging)} szén)</span>
         <b>{r.months === null ? '–' : months(r.months)}</b>
       </div>
-      {r.waiting >= 1 && <p className="fv-dim">➕ {Math.round(r.waiting)} szén vár még kiásva: küldj oda bányászt és csillét.</p>}
+      {r.waiting >= 1 && <p className="fv-dim">➕ {Math.round(r.waiting)} szén vár még kiásva: küldj oda bányászt és csillét, vagy fejtőgépet.</p>}
     </>
   );
 }

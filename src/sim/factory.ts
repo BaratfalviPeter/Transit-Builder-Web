@@ -195,11 +195,13 @@ export interface MachineRt {
   /** Seconds done of the piece in work. */
   t: number;
   out: Work | null;
+  /** Seconds since something last went out of it. */
+  gone: number;
   /** Share of the time it worked lately. */
   busy: number;
   state: 'work' | 'wait' | 'blocked';
 }
-/** Where an item is drawn: last tick and now. */
+/** Where an item is drawn (on a belt, or waiting before a machine): last tick and now. */
 export interface Drawn {
   stage: Stage;
   id: number;
@@ -223,7 +225,30 @@ export interface FloorSave {
   upgrades?: string[];
 }
 
-const BUF = 2;
+const BUF = 1;
+/** Half the length of goods lying on a belt (tiles), and the gap kept between two of them. */
+const HALF: Record<Stage, number> = { plank: 0.3, parts: 0.25, chair: 0.2, painted: 0.2, box: 0.23, finebox: 0.23 };
+/** The more room they take in a bend. */
+const ACROSS: Record<Stage, number> = { plank: 0.24, parts: 0.12, chair: 0.12, painted: 0.12, box: 0.12, finebox: 0.12 };
+const GAP = 0.06;
+export const spaceOf = (a: Stage, b: Stage) => HALF[a] + HALF[b] + GAP;
+/** Where goods enter a machine, and where they come out of it (its middle: 0, its ends: ±1). */
+export const MOUTH = -0.84;
+export const EXIT = 0.4;
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const soft = (t: number) => {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
+};
+/** Where the piece in work lies, `u` 0–1 of its work done; `out`: something still lies at the exit. */
+export function workAt(kind: MachineKind, u: number, out: boolean): number {
+  if (kind === 'saw') return u < 0.72 || out ? mix(MOUTH, out ? EXIT - spaceOf('plank', 'parts') : -0.2, Math.min(1, u / 0.72)) : EXIT;
+  if (kind === 'assembler') return u < 0.12 ? mix(MOUTH, 0, soft(u / 0.12)) : out ? 0 : mix(0, EXIT, soft((u - 0.92) / 0.08));
+  if (kind === 'paint') return out ? mix(MOUTH, -0.02, u) : mix(MOUTH, EXIT, u);
+  return u < 0.5 ? mix(MOUTH, 0, soft(u / 0.4)) : out ? -0.08 : mix(0, EXIT, soft((u - 0.75) / 0.25));
+}
+/** Something lies at the exit of a machine, or has only just gone from it. */
+export const exitTaken = (m: Pick<MachineRt, 'out' | 'gone'>) => !!m.out || m.gone * BELT_SPEED < 0.55;
 /** The line is complete once its boxes get to the loading bay (FloorReport.step). */
 export const LINE_STEPS = 4;
 const STEP_OF: Record<MachineKind, number> = { saw: 1, assembler: 2, paint: 2, packer: 3 };
@@ -418,7 +443,7 @@ export class FactoryFloor {
   }
   machine(id: number): MachineRt {
     let m = this.machines.get(id);
-    if (!m) this.machines.set(id, (m = { buf: [], work: null, t: 0, out: null, busy: 0, state: 'wait' }));
+    if (!m) this.machines.set(id, (m = { buf: [], work: null, t: 0, out: null, gone: 9, busy: 0, state: 'wait' }));
     return m;
   }
 
@@ -540,8 +565,11 @@ export class FactoryFloor {
     const m = this.machine(p.id), def = MACHINES[kind];
     if (m.out) {
       const [t] = this.targets(p);
-      if (t && this.give(p.id, t, m.out, -0.6, host)) m.out = null;
-    }
+      if (t && this.give(p.id, t, m.out, EXIT - 1, host)) {
+        m.out = null;
+        m.gone = 0;
+      }
+    } else m.gone += dt;
     if (!m.work && m.buf.length) {
       m.work = m.buf.shift() ?? null;
       m.t = 0;
@@ -550,7 +578,8 @@ export class FactoryFloor {
     if (m.work) {
       m.t = Math.min(def.seconds, m.t + dt * this.speedOf(kind));
       if (m.t >= def.seconds) {
-        if (m.out) m.state = 'blocked';
+        // (Its place has to be clear first.)
+        if (exitTaken(m)) m.state = 'blocked';
         else {
           m.work.stage = def.makes(m.work.stage);
           m.out = m.work;
@@ -600,14 +629,75 @@ export class FactoryFloor {
     this.tickGap = Math.min(250, Math.max(20, now - this.tickAt));
     this.tickAt = now;
     const next = new Map<number, Drawn>();
-    for (const [id, b] of this.belts) {
-      const p = this.byId.get(id);
-      if (!b.item || !p) continue;
-      const at = beltPoint(p, b.from, b.p);
-      const was = this.drawnNow.get(b.item.id);
-      next.set(b.item.id, { id: b.item.id, stage: b.item.stage, a: was ? was.b : at, b: at });
+    const put = (w: Work, at: Drawn['b']) => next.set(w.id, { id: w.id, stage: w.stage, a: this.drawnNow.get(w.id)?.b ?? at, b: at });
+    // Those further on first: whatever waits stays behind what lies before it.
+    this.lined.clear();
+    const lay = new Map<number, { on: number; c: number }>();
+    for (const p of this.order) {
+      if (isMachine(p.kind)) {
+        const [w] = this.machine(p.id).buf;
+        if (!w) continue;
+        const [mx, mz] = middleOf(p), [dx, dz] = ROT_DIR[p.rot], x = this.waitsAt(p, p.kind);
+        put(w, [mx + dx * x, mz + dz * x, Math.atan2(-dz, dx)]);
+        continue;
+      }
+      const b = this.belt(p.id);
+      if (!b.item) continue;
+      const { item } = b, split = p.kind === 'split', ways = this.targets(p), rooms = ways.map((t) => this.roomTo(t, p.id, item));
+      // (On a splitter: whatever has just turned off is still in the way of all.)
+      const near = split ? rooms.filter((_, i) => this.leaves(ways[i])) : [];
+      const room = near.length ? Math.min(...near) : Math.max(...rooms);
+      // How far along its tile (a splitter's way ends half a tile on); nothing ever goes back.
+      const long = split ? 0.5 : 1, was = this.lay.get(item.id);
+      const least = !was ? -Infinity : was.on === p.id ? was.c : Math.max(b.p < 0 && !split ? -0.5 : -1, was.c - 1);
+      const c = Math.max(least, ways.length ? Math.min(b.p * long, long + room) : b.p * long);
+      lay.set(item.id, { on: p.id, c });
+      this.lined.set(p.id, c);
+      put(item, beltPoint(p, b.from, c / long));
     }
+    this.lay = lay;
     this.drawnNow = next;
+  }
+  /** How far along their tiles the goods lie now. */
+  private readonly lined = new Map<number, number>();
+  /** Every piece on a belt: the tile it is drawn on, and how far along. */
+  private lay = new Map<number, { on: number; c: number }>();
+  /** Has what lies on `t` only just come off the splitter before it? */
+  private leaves(t: Target): boolean {
+    return t.kind === 'piece' && !!this.belts.get(t.piece.id)?.item && (this.lined.get(t.piece.id) ?? 1) < 0.28;
+  }
+  /** Where the piece before a machine waits, from its middle. */
+  private waitsAt(p: Piece, kind: MachineKind): number {
+    const m = this.machine(p.id), [w] = m.buf;
+    return m.work && w ? Math.min(MOUTH, workAt(kind, m.t / MACHINES[kind].seconds, exitTaken(m)) - spaceOf(w.stage, m.work.stage)) : MOUTH;
+  }
+  /** How far over the end of its tile `w` may lie (negative: it stops before it), for what lies on `t`. */
+  private roomTo(t: Target, from: number, w: Work, deep = 0): number {
+    if (t.kind === 'bay') return 0;
+    const q = t.piece;
+    if (isMachine(q.kind)) {
+      const m = this.machine(q.id), [b] = m.buf;
+      if (b) return 1 + this.waitsAt(q, q.kind) - spaceOf(w.stage, b.stage) - this.turns(q, from, w);
+      return m.work ? 1 + workAt(q.kind, m.t / MACHINES[q.kind].seconds, exitTaken(m)) - spaceOf(w.stage, m.work.stage) - this.turns(q, from, w) : 0;
+    }
+    const b = this.belt(q.id), feeders = this.feeders.get(q.id) ?? [];
+    // Two lines meeting: the one whose turn it isn't leaves room for the other to pass.
+    const passes = b.item ? b.last !== from : b.last === from && feeders.some((id) => id !== from && this.lines(id));
+    if (feeders.length > 1 && passes) return -spaceOf(w.stage, (b.item ?? w).stage) - this.turns(q, from, w);
+    if (b.item) return (this.lined.get(q.id) ?? 0) - spaceOf(w.stage, b.item.stage) - this.turns(q, from, w);
+    // (Nothing on it: but what lies on the next one may still reach back.)
+    const on = deep < 1 ? this.targets(q) : [];
+    return on.length ? Math.min(0, (q.kind === 'split' ? 0.5 : 1) + Math.max(...on.map((o) => this.roomTo(o, q.id, w, deep + 1)))) : 0;
+  }
+  /** Round a bend more room is needed: they stand across each other, and the way (a quarter circle) is shorter than a tile. */
+  private turns(q: Piece, from: number, w: Work): number {
+    const p = this.byId.get(from), bends = (t?: Piece) => t?.kind === 'belt' && this.bendOf(t) !== t.rot;
+    return bends(p) || bends(q) ? ACROSS[w.stage] : 0;
+  }
+  /** Is there something on `id` about to go on? */
+  private lines(id: number): boolean {
+    const b = this.belts.get(id);
+    return b ? !!b.item && b.p > 0.4 : this.ready(id);
   }
 
   report(planks: number): FloorReport {
@@ -712,6 +802,11 @@ export interface FloorReport {
   why?: string;
 }
 
+/** Middle of a piece (tiles). */
+const middleOf = (p: Piece): [number, number] => {
+  const t = tilesOf(p);
+  return [t.reduce((a, [x]) => a + x + 0.5, 0) / t.length, t.reduce((a, [, z]) => a + z + 0.5, 0) / t.length];
+};
 /** Point (tiles) and heading of an item `p` of the way over belt / splitter `b`, having come in with `from`. */
 export function beltPoint(b: Pick<Piece, 'kind' | 'x' | 'z' | 'rot'>, from: Rot, p: number): [number, number, number] {
   const cx = b.x + 0.5, cz = b.z + 0.5;

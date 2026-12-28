@@ -50,11 +50,11 @@ export interface GearDef {
 }
 export const GEAR: Record<GearKind, GearDef> = {
   miner: { label: 'Bányász', icon: '⛏️', cost: 150, wage: 20, hint: 'Kivágja a szenet. Tedd egy járatba, ami eléri a telepet.' },
-  cart: { label: 'Csille', icon: '🛒', cost: 250, wage: 4, hint: 'Az aknához viszi a szenet. Hosszú járatba több kell.' },
-  fan: { label: 'Szellőző', icon: '🌬️', cost: 500, wage: 12, hint: 'Levegőt visz a távoli járatba: enélkül ott alig bírnak dolgozni.' },
+  cart: { label: 'Csille', icon: '🛒', cost: 250, wage: 4, hint: 'Az aknához viszi a szenet. Hosszú járatba több kell. (A fejtőgéphez nem kell: az szalagra rak.)' },
+  fan: { label: 'Szellőző', icon: '🌬️', cost: 500, wage: 12, hint: 'Levegőt visz a távoli járatba: enélkül ott a bányászok alig bírnak dolgozni.' },
   pump: { label: 'Szivattyú', icon: '💧', cost: 600, wage: 15, hint: 'Kiszivattyúzza a vizet. Mélyebben több kell.' },
   engine: { label: 'Mozdony', icon: '🚂', cost: 1200, wage: 18, hint: 'Húzza a csilléket: ott kétszer annyit visznek.' },
-  cutter: { label: 'Fejtőgép', icon: '🚜', cost: 2500, wage: 45, hint: 'Több mint három bányász munkáját végzi el.' },
+  cutter: { label: 'Fejtőgép', icon: '🚜', cost: 2500, wage: 45, hint: 'Több mint három bányász munkáját végzi el, és a saját szalagja viszi a szenet az aknához: nem kell hozzá csille, sem levegő.' },
 };
 export const REST = { label: 'Pihenő', icon: '🛏️', cost: 700, wage: 10, hint: 'Egy meleg szoba: mindenki 10%-kal gyorsabban dolgozik.' } as const;
 export const DRILL_PRICE = 250;
@@ -64,6 +64,8 @@ export const REPAIR = 1 / 3;
 /** Units a month: a miner, a cutting machine. */
 export const MINER_RATE = 6;
 export const CUTTER_RATE = 20;
+/** What the belt behind a cutting machine can take (more than anybody can cut there). */
+export const BELT_RATE = 60;
 export const REST_SPEED = 1.1;
 export const CREW_SPEED = 1.15;
 /** Miners' places in a gallery (a cutting machine takes two). */
@@ -457,6 +459,7 @@ export class MineSim {
   addProblem(kind: PlacedKind, g: Gallery): string | null {
     if ((kind === 'miner' || kind === 'cutter') && g.miner + g.cutter * 2 + (kind === 'cutter' ? 2 : 1) > FACE_ROOM) return 'Itt már nem fér el több';
     if ((kind === 'cutter' || kind === 'engine') && g[kind]) return 'Egy járatba egy elég';
+    if (g.cutter && (kind === 'cart' || kind === 'engine')) return 'A fejtőgép szalagja viszi el a szenet';
     if (kind === 'fan' ? g.fan >= 4 : kind === 'cart' && g.cart >= 6) return 'Itt már nem fér el több';
     if (!this.target(g)) return this.next(g.side, g.row)?.kind === 'seam' ? 'Ez a járat még nem éri el a telepet' : 'Ebben a járatban nincs szén';
     return null;
@@ -465,8 +468,19 @@ export class MineSim {
     if (this.addProblem(kind, g)) return false;
     this.use(kind);
     g[kind]++;
+    this.clear(g);
     this.touch();
     return true;
+  }
+  /** Behind a cutting machine there is a belt: carts and engine go to the store, and without miners the fans too. */
+  private clear(g: Gallery): void {
+    if (!g.cutter) return;
+    for (const k of ['cart', 'engine', 'fan'] as const) {
+      if (k === 'fan' && g.miner) continue;
+      if (g[k]) this.store[k] = (this.store[k] ?? 0) + g[k];
+      g[k] = 0;
+      if (k !== 'cart') g.broken[k] = 0;
+    }
   }
   /** Back into the store. */
   remove(kind: PlacedKind, g: Gallery): boolean {
@@ -525,11 +539,19 @@ export class MineSim {
     return (this.rest ? REST_SPEED : 1) * (this.upgrades.has('crew') ? CREW_SPEED : 1);
   }
 
+  /** Units a month cut in a gallery (only people need air), and what can be taken to the shaft (`reach`: its length). */
+  private rates(g: Gallery, reach: number): { cut: number; haul: number; stuffy: boolean } {
+    const cutter = g.cutter - g.broken.cutter, stuffy = g.miner > 0 && g.fan - g.broken.fan < this.fansNeeded(g);
+    return {
+      cut: (g.miner * MINER_RATE * (stuffy ? STUFFY : 1) + cutter * CUTTER_RATE) * this.speed(),
+      haul: cutter > 0 ? BELT_RATE : g.cart * cartRate(reach) * (g.engine - g.broken.engine > 0 ? 2 : 1),
+      stuffy,
+    };
+  }
+
   galleryReport(g: Gallery): GalleryReport {
     const seam = this.face(g), to = this.target(g), fansNeeded = this.fansNeeded(g), flooded = this.flooded(g);
-    const air = g.fan - g.broken.fan >= fansNeeded ? 1 : STUFFY;
-    const cut = (g.miner * MINER_RATE + (g.cutter - g.broken.cutter) * CUTTER_RATE) * this.speed() * air;
-    const haul = g.cart * cartRate(to ? to.a + to.n : Math.max(g.goal, 1)) * (g.engine - g.broken.engine > 0 ? 2 : 1);
+    const { cut, haul, stuffy } = this.rates(g, to ? to.a + to.n : Math.max(g.goal, 1));
     const left = seam ? this.left(seam) : 0;
     const pace = seam && !flooded ? this.paceOf(cut, haul) : 0;
     const why = flooded
@@ -542,9 +564,9 @@ export class MineSim {
             ? null
             : !g.miner && !g.cutter
               ? 'Nincs, aki kivágja a szenet'
-              : !g.cart
+              : !g.cart && !g.cutter
                 ? 'Nincs csille, ami elvinné'
-                : air < 1
+                : stuffy
                   ? `Kevés a levegő: kell ${fansNeeded > 1 ? `${fansNeeded} szellőző` : 'egy szellőző'}`
                   : null;
     return { cut, haul, fansNeeded, seam, left, months: this.lasts(left, pace), flooded, why };
@@ -571,9 +593,7 @@ export class MineSim {
     for (const g of this.galleries.values()) {
       const seam = this.face(g);
       if (!seam || this.flooded(g)) continue;
-      const air = g.fan - g.broken.fan >= this.fansNeeded(g) ? 1 : STUFFY;
-      const cut = (g.miner * MINER_RATE + (g.cutter - g.broken.cutter) * CUTTER_RATE) * this.speed() * air;
-      const own = Math.min(cut, g.cart * cartRate(seam.a + seam.n) * (g.engine - g.broken.engine > 0 ? 2 : 1));
+      const { cut, haul } = this.rates(g, seam.a + seam.n), own = Math.min(cut, haul);
       cutAll += cut;
       sum += own;
       deep += own * g.row;
@@ -595,7 +615,7 @@ export class MineSim {
     for (const p of parts) digging += this.left(p.seam);
     for (let t = 0; t < this.owned; t++) for (const f of this.ground(t).features) left += this.left(f);
     const out = Math.min(sum, lift);
-    const step = !gs.some((g) => this.target(g)) ? 0 : !gs.some((g) => g.miner + g.cutter) ? 1 : !gs.some((g) => g.cart) ? 2 : !this.lift ? 3 : 4;
+    const step = !gs.some((g) => this.target(g)) ? 0 : !gs.some((g) => g.miner + g.cutter) ? 1 : !gs.some((g) => g.cart + g.cutter) ? 2 : !this.lift ? 3 : 4;
     return {
       // (Once coal has come up, the first steps are not to be explained again.)
       state: step < 4 && !(this.lift && this.mined > 0) ? 'setup' : this.alarm ? 'alarm' : this.pumps < this.pumpsNeeded() ? 'flood' : !this.stops ? 'nostop' : !this.room ? 'full' : 'work',
@@ -754,7 +774,7 @@ export class MineSim {
       for (const g of this.galleries.values()) {
         const f = this.target(g);
         if (!f) continue;
-        const n = Math.min((g.miner * MINER_RATE + g.cutter * CUTTER_RATE) * this.speed(), g.cart * cartRate(f.a + f.n) * (g.engine ? 2 : 1));
+        const { cut, haul } = this.rates({ ...g, fan: 9 }, f.a + f.n), n = Math.min(cut, haul);
         own += n;
         deep += n * g.row;
       }
@@ -777,7 +797,7 @@ export class MineSim {
         buy('cutter');
         this.add('cutter', g);
       }
-      const crew = () => (g.miner * MINER_RATE + g.cutter * CUTTER_RATE) * this.speed(), haul = () => g.cart * cartRate(f.a + f.n);
+      const crew = () => (g.miner * MINER_RATE + g.cutter * CUTTER_RATE) * this.speed(), haul = () => (g.cutter ? BELT_RATE : g.cart * cartRate(f.a + f.n));
       for (const before = planned().own - Math.min(crew(), haul()); before + crew() < want - 0.5 && !this.addProblem('miner', g); ) {
         buy('miner');
         this.add('miner', g);
@@ -786,7 +806,7 @@ export class MineSim {
         buy('cart');
         this.add('cart', g);
       }
-      while (g.fan < this.fansNeeded(g)) {
+      while (g.miner && g.fan < this.fansNeeded(g)) {
         buy('fan');
         this.add('fan', g);
       }
@@ -851,6 +871,8 @@ export class MineSim {
     m.alarm = s.alarm;
     m.wet = s.wet;
     m.mined = s.mined;
+    // (Before 2026-12-28 a cutting machine needed carts and air too.)
+    for (const g of m.galleries.values()) m.clear(g);
     return m;
   }
 

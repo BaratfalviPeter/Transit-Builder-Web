@@ -46,15 +46,16 @@ interface Stoker {
   u: number;
 }
 /** A path beads run along: points, the length up to each. */
+/** One tile of a pipe that is in use, the way it flows. */
 interface Run {
   kind: 'steam' | 'water';
-  pts: V3[];
-  at: number[];
-  /** How far above the pipe's middle the beads show. */
+  a: V3;
+  b: V3;
+  /** Heading, and how far above the pipe's middle the streaks show. */
+  turn: number;
   lift: number;
-  len: number;
-  /** The machine that decides how fast. */
-  of: number;
+  /** The machines that make it flow. */
+  of: number[];
 }
 
 export interface PlantWatch {
@@ -72,7 +73,9 @@ export class PlantStage {
   private readonly pipes: Record<'steam' | 'thick' | 'water', { hub: Swarm; arm: Swarm; cap: Swarm }>;
   private readonly posts: Swarm;
   private readonly belts: Swarm;
-  private readonly beltEnds: Swarm;
+  private readonly beltHubs: Swarm;
+  private readonly beltArms: Swarm;
+  private readonly beltSides: Swarm;
   private readonly hoppers: Swarm;
   private readonly lumps: Swarm;
   private readonly beads: Dots;
@@ -123,7 +126,9 @@ export class PlantStage {
     this.pipes = { steam: of('steam'), thick: of('thick'), water: of('water') };
     this.posts = swarm(M.post());
     this.belts = swarm(M.conveyor());
-    this.beltEnds = swarm(M.conveyorEnd());
+    this.beltHubs = swarm(M.conveyorHub());
+    this.beltArms = swarm(M.conveyorArm(), TILES * 4);
+    this.beltSides = swarm(M.conveyorSide(), TILES * 4);
     this.hoppers = swarm(M.hopper(), 40);
     this.lumps = swarm(M.lump(), 700);
     this.beads = Dots.beads(600, root);
@@ -152,7 +157,7 @@ export class PlantStage {
   }
 
   private get swarms(): Swarm[] {
-    return [...Object.values(this.pipes).flatMap((p) => [p.hub, p.arm, p.cap]), this.posts, this.belts, this.beltEnds, this.hoppers];
+    return [...Object.values(this.pipes).flatMap((p) => [p.hub, p.arm, p.cap]), this.posts, this.belts, this.beltHubs, this.beltArms, this.beltSides, this.hoppers];
   }
 
   dispose(): void {
@@ -175,7 +180,10 @@ export class PlantStage {
     const ghost = (g: Geoms, x: number, z: number, a: number) => this.ghost.add(ghostModel(g, [x, 0.02, z], a, ok));
     for (const p of ps) {
       const [x, z] = midOf(p);
-      if (p.kind === 'belt') ghost(M.conveyorEnd(), x, z, 0);
+      if (p.kind === 'belt') {
+        ghost(M.conveyorHub(), x, z, 0);
+        for (const r of [0, 1, 2, 3]) ghost(M.conveyorSide(), x, z, turnOf(r));
+      }
       else if (isLine(p.kind)) {
         const g = M.PIPE()[p.kind as 'steam' | 'thick' | 'water'];
         ghost(g.hub, x, z, 0);
@@ -260,9 +268,12 @@ export class PlantStage {
       const [x, z] = midOf(p), k = p.kind as LineKind;
       if (k === 'belt') {
         const along = [0, 1, 2, 3].filter((r) => beltAt.has(`${p.x + DIRS[r][0]},${p.z + DIRS[r][1]}`) || this.bunkerSide(p, r));
-        const straight = along.length > 0 && along.every((r) => r % 2 === along[0] % 2);
+        const straight = along.length === 2 && along.every((r) => r % 2 === along[0] % 2);
         if (straight) this.belts.put(x, 0, z, turnOf(along[0]));
-        else this.beltEnds.put(x, 0, z);
+        else {
+          this.beltHubs.put(x, 0, z);
+          for (const r of [0, 1, 2, 3]) (along.includes(r) ? this.beltArms : this.beltSides).put(x, 0, z, turnOf(r));
+        }
         continue;
       }
       const g = this.pipes[k], on = pipeEnds(parts, p) | portEnds(parts, p) | (k === 'water' ? 0 : (taps.get(`${p.x},${p.z}`) ?? 0));
@@ -335,7 +346,7 @@ export class PlantStage {
   /** The way of the beads: out of the machine, along the pipe, into the next one. */
   private trace(): void {
     this.runs.length = 0;
-    const by = new Map(this.parts.map((p) => [p.id, p]));
+    const by = new Map(this.parts.map((p) => [p.id, p])), seen = new Map<string, Run>();
     for (const f of this.plant.flows()) {
       const a = by.get(f.from), b = by.get(f.to);
       if (!a || !b || !f.path.length) continue;
@@ -345,10 +356,18 @@ export class PlantStage {
       else pts.push(fromPart(a, [a.kind === 'turbine' ? 0 : -0.5, y, 1.2]));
       pts.push(...f.path.map(tile));
       pts.push(fromPart(b, f.kind === 'water' ? [-0.95, y, 0] : [b.kind === 'turbine' ? -0.8 : -0.4, y, 0]));
-      const at = [0];
-      for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]));
-      const thick = f.kind === 'steam' && f.path.some(([x, z]) => this.plant.at(x, z, 'steam')?.kind === 'thick');
-      this.runs.push({ kind: f.kind, pts, at, lift: f.kind === 'water' ? 0.075 : thick ? 0.17 : 0.1, len: at[at.length - 1], of: f.kind === 'steam' ? f.from : f.to });
+      const thick = f.kind === 'steam' && f.path.some(([x, z]) => this.plant.at(x, z, 'steam')?.kind === 'thick'), who = f.kind === 'steam' ? f.from : f.to;
+      for (let i = 1; i < pts.length; i++) {
+        // (Where ways share a pipe it is one stream, not one over the other.)
+        const p = pts[i - 1], q = pts[i], id = [p, q].map((c) => `${c[0].toFixed(1)},${c[2].toFixed(1)}`).sort().join(f.kind), was = seen.get(id);
+        if (was) {
+          was.of.push(who);
+          continue;
+        }
+        const run: Run = { kind: f.kind, a: p, b: q, turn: Math.atan2(p[2] - q[2], q[0] - p[0]), lift: f.kind === 'water' ? 0.082 : thick ? 0.172 : 0.102, of: [who] };
+        seen.set(id, run);
+        this.runs.push(run);
+      }
     }
   }
 
@@ -393,7 +412,7 @@ export class PlantStage {
     for (const s of this.shown.values()) this.moveMachine(s, dt, w);
     this.stoke(d);
     this.coal(d, w.coal);
-    this.beadsAlong();
+    this.beadsAlong(d);
     this.smoke(run, w.report);
     this.gauge(w.report, dt);
     openHall(this.roofs, [this.front, this.right], open, P.H);
@@ -504,22 +523,22 @@ export class PlantStage {
   }
   private beltT = 0;
 
-  /** Light runs along the pipes that work: orange steam, pale water. */
-  private beadsAlong(): void {
-    const by = this.shown;
-    for (const r of this.runs) {
-      const s = by.get(r.of), run = s ? this.plant.unit(s.part).run : 0;
-      const n = Math.max(1, Math.round(r.len / 1.15)), move = r.kind === 'steam' ? this.t * 2.2 : this.t * 1.2;
-      if (run <= 0) continue;
-      for (let i = 0; i < n; i++) {
-        const at = mod((i / n) * r.len + move * (0.4 + run * 0.6), r.len);
-        let j = 1;
-        while (j < r.at.length - 1 && r.at[j] < at) j++;
-        const u = clamp((at - r.at[j - 1]) / Math.max(1e-6, r.at[j] - r.at[j - 1])), a = r.pts[j - 1], b = r.pts[j];
-        this.beads.put(mix(a[0], b[0], u), a[1] + r.lift, mix(a[2], b[2], u), r.kind === 'steam' ? 0.075 : 0.05, r.kind === 'steam' ? '#ffd9a0' : '#d6f4ff');
-      }
+  /** Streaks run along the pipes that work, one a tile, in step: orange steam, pale water. */
+  private beadsAlong(d: number): void {
+    const runOf = (id: number) => {
+      const s = this.shown.get(id);
+      return s ? this.plant.unit(s.part).run : 0;
+    };
+    const on = this.runs.filter((r) => r.of.some((id) => runOf(id) > 0));
+    for (const kind of ['steam', 'water'] as const) {
+      const all = on.filter((r) => r.kind === kind), steam = kind === 'steam';
+      if (!all.length) continue;
+      this.flowT[kind] = mod(this.flowT[kind] + d * (steam ? 1.9 : 1.1) * (0.4 + Math.max(...all.map((r) => runOf(r.of[0]))) * 0.6), 1);
+      const u = this.flowT[kind];
+      for (const { a, b, turn, lift } of all) this.beads.dash(mix(a[0], b[0], u), a[1] + lift, mix(a[2], b[2], u), turn, steam ? 0.17 : 0.15, steam ? 0.045 : 0.03, steam ? '#ffd9a0' : '#c4ecfb');
     }
   }
+  private readonly flowT = { steam: 0, water: 0 };
 
   private smoke(run: number, r: PlantReport): void {
     const { t } = this;

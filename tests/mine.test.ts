@@ -116,6 +116,42 @@ describe('a bánya', () => {
     expect(m.report().out).toBeGreaterThan(was);
   });
 
+  it('a fejtőgép robot: se csille, se levegő nem kell neki, a szalagja viszi a szenet', () => {
+    const m = new MineSim(1), f = first(m);
+    m.dig(f.side, f.row, f.a);
+    const g = m.gallery(f.side, f.row)!;
+    expect(m.add('cutter', g)).toBe(true);
+    m.raiseLift();
+    expect(m.addProblem('cart', g)).toContain('szalag');
+    expect(m.report()).toMatchObject({ state: 'work' });
+    expect(run(m, 60)).toBeGreaterThan(20);
+    // Far from the shaft too, where people need air.
+    m.buyTerritory();
+    m.buyTerritory();
+    const far = [1, 2].flatMap((t) => m.ground(t).features).find((q) => q.kind === 'seam' && q.a >= 6 && m.along(q.side, q.row)[0] === q)!;
+    m.dig(far.side, far.row, far.a, true);
+    const h = m.gallery(far.side, far.row)!;
+    expect(m.fansNeeded(h)).toBeGreaterThan(0);
+    for (let i = 0; i < 3; i++) m.add('miner', h);
+    const cut = m.galleryReport(h).cut;
+    expect(m.galleryReport({ ...h, fan: 9 }).cut).toBeGreaterThan(cut);
+    expect(m.galleryReport({ ...h, miner: 0, cutter: 1 }).cut).toBe(m.galleryReport(g).cut);
+  });
+
+  it('a fejtőgép mögül a csillék a raktárba kerülnek, régi mentésben is', () => {
+    const { m, g } = started();
+    m.add('cart', g);
+    const old = JSON.parse(JSON.stringify(m.exportState()));
+    m.remove('miner', g);
+    m.add('cutter', g);
+    expect([g.cart, m.store.cart, m.priceOf('cart')]).toEqual([0, 2, 0]);
+    old.galleries[0].cutter = 1;
+    const next = MineSim.from(old);
+    expect([next.gallery(g.side, g.row)!.cart, next.store.cart]).toEqual([0, 2]);
+    next.raiseLift();
+    expect(run(next, 30)).toBeGreaterThan(20);
+  });
+
   it('teli megállónál nem fogy a szén', () => {
     const { m, f } = started();
     run(m, 10);
@@ -345,7 +381,7 @@ describe('a bánya a játékban', () => {
         mine.dig(f.side, f.row, f.a, true);
         const g = mine.gallery(f.side, f.row)!;
         mine.add('cutter', g);
-        // (The machine is 2 cells long, a cart and its bin another one.)
+        // (The machine is 2 cells long, the bin and the way up its belt another one.)
         expect(lengthOf(mine, g)).toBeGreaterThanOrEqual(3);
         let was = 0;
         for (g.len = f.a; g.len < f.a + f.n; g.len += 0.25) {

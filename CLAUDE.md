@@ -116,7 +116,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   LÁTVÁNY: `ground.ts` (`Digs`: mi van kiásva; `rockOf`: a metszet marching squares-szel, területenként egy darab; `LightMap`: a lámpák fénye egy kis képbe számolva, az anyagok shadere olvassa — nincs pontfény),
   `models.ts` (modellek), `MineStage.ts` (egyszerre `WINDOW` 3 terület él; egy darab csak akkor épül újra, ha a `sign`-ja változik; `frame()` csak rajzol, a szimulációt nem módosítja), `MineView.tsx` (Canvas, saját
   kamera, eszközök, kártyák), `mine.css` (`.mnv` előtag — az `.mv` a modellnézőé!), `useMineSound.ts`. ~150 rajzolási hívás. A SZÉN ÚTJA (2026-12-28, a felhasználó jelezte: a csille a semmibe önt, bányász nélkül is telik, a fejtőgép lelóg): csille → tároló az aknánál (`BIN`, telítettség: `bins`) → kihúzható csúszda (`chute`) → kas; a kas a legtelibb tárolóhoz megy, bal oldalt megvárja a személykast; több csillénél a hátsók oldalra, szalagra (`cartBelt`) döntenek.
-  `manned(g)` nélkül a csille üresen áll. `lengthOf(mine, g)` (`ground.ts`): az akna melletti telepnél a járatot hosszabbra rajzolja, hogy a gép elférjen; a RAJZBAN ezt használd, ne a `g.len`-t. Közös címkék: `src/ui/Pin.tsx`. Az `InteriorStore.open(anchor)` a cella típusa
+  `manned(g)` nélkül a csille üresen áll. FEJTŐGÉP (2026-12-28, a felhasználó kérte): robot, nem kell neki se csille, se levegő: a padlón futó szalagja (`floorBelt`, a tárolóig; `BELT_RATE`) viszi a szenet; fejtőgép mellé csille nem vehető, a meglévő a `store`-ba kerül (`clear`, régi mentésnél is). A kas fent kibillen egy garatba, onnan csúszda visz a szalag tölcséréhez (`TIP` → `TIP_END`). `lengthOf(mine, g)` (`ground.ts`): az akna melletti telepnél a járatot hosszabbra rajzolja, hogy a gép elférjen; a RAJZBAN ezt használd, ne a `g.len`-t. Közös címkék: `src/ui/Pin.tsx`. Az `InteriorStore.open(anchor)` a cella típusa
   szerint nyitja a gyárat / bányát. Teszt: `tests/mine.test.ts`, a `smoke` is belép.
 - **FATELEP BELSEJE** (2026-12, látványterv után jóváhagyva; KÖTELEZŐ, üresen indul, NINCS egy gombos kész telep). SZABÁLYOK: `src/sim/mill.ts` (`MillSim`, tiszta TS): 20 parcella (`PLOTS`, az első
   kettő — egy fiatal, egy érett — ingyen: `FIRST_PLOTS`), parcellánként 24 fa (`SPOTS`); kor hónapban (`TREES[kind].ages`), 4 szakasz (`stageOf`). Parcella-beállítás: `kind` / `when` / `thin` / `mode` ('auto' | 'now' | 'rest'),
@@ -131,7 +131,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   robbanás, nincs időre nyomkodott gomb): annyit éget, amennyit a város kér (`setFire` 'eco' | 'mid' | 'full'), a nyomásmérő csak azt mutatja, mi a szűk keresztmetszet. `solve` az elrendezésből: etetés (távolság!), `PIPE_CAP`, hűlés (`COOLS`), `INTAKE`, `YIELD`. `report()`: `step` 0–5
   (`PLANT_STEPS`), `state` ('setup' | 'nocoal' | 'short' | 'ok'), `mw / need / cap / slow / days / winterNeed / outgrown / spot + why`. `settle(mw)`: csak régi mentés, bot, tesztek.
   CSÖVEK (2026-12, a felhasználó jelezte: „random kapcsolódik”): egy cső csak arra megy tovább, amerre húzták (`Part.ends` bitek; `drawPipe` dönt a végek bekötéséről; `ends` nélkül = minden szomszédhoz, csak a kész berendezéseknél). A gőzcső
-  2,2 magasan fut, ezért gőzcsőnél az egér ezt a síkot nézi (`HallScene height`), nem a padlót. Nyitott vég: piros sapka (`CAP`); csővel a kézben nyíl mutatja a bekötetlen helyeket (`setWanted`); a tartály egy csonkkal kötődik (`tankTap`).
+  2,2 magasan fut, ezért gőzcsőnél az egér ezt a síkot nézi (`HallScene height`), nem a padlót. A szalag kanyara: `conveyorHub` + oldalanként `conveyorArm` / `conveyorSide`; az áramlás mezőnként EGY csík, azonos ütemben (`beadsAlong`; a közös csőszakasz egyszer). Nyitott vég: piros sapka (`CAP`); csővel a kézben nyíl mutatja a bekötetlen helyeket (`setWanted`); a tartály egy csonkkal kötődik (`tankTap`).
   Jelzések: `plant …` kulcsok; mentés: `ProductionSave.plants`. LÁTVÁNY: `models.ts`, `hall.ts` (csarnok, udvar, a falon a nagy nyomásmérő és a VÁROS TÁBLÁJA: annyi ablak világít, ahány százalék áramot kap), `PlantStage.ts` (a `FactoryStage` segédeit használja: `Swarm`, `Worker`;
   ~50 rajzolási hívás), `PlantView.tsx` (`.fv` + `.pw-` osztályok). KÖZÖS a gyárral: `src/factory/hallView.tsx` (`HallFrame`: Canvas, kamera, egér, felső sáv, eszköztár; `useHallKeys`, `dragTo`, `Steps`) — új, rácsos csarnokhoz EZT használd, `usePlantSound.ts`. Teszt: `tests/plant.test.ts`, a `smoke` is belép.
 - **FINOMÍTÓ BELSEJE** (2026-12, látványterv után jóváhagyva; KÖTELEZŐ, üresen indul, NINCS egy gombos kész finomító). SZABÁLYOK: `src/sim/refinery.ts` (`RefinerySim`, tiszta TS): 18×12-es csarnok, az olaj a bal falnál jön be (`INLET`), a benzin jobb oldalt megy ki (`OUTLET`):
@@ -202,7 +202,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   `FactoryStage.ts` (a jelenet: `frame()` rajzolja, amit a szimuláció mutat; áruk, szalagok, por instancolva; a rakodó — robot / munkás → raklap →
   targonca / kézi emelő → teherautó — csak játssza a `shipped` számlálót), `FactoryView.tsx` (Canvas, eszközök, panelek, billentyűk, `GameClock`, mert
   közben a térkép Canvasa áll), `useFactorySound.ts`. Megnyitás: Kijelölés → gyár → „Belépés a gyárba” (`InteriorStore.open`). Szünet / T bent is megy, a térkép
-  többi billentyűje nem. Teszt: `tests/factory.test.ts`, a `smoke` is belép. A bányáé, a fatelepé és az erőműé is kész.
+  többi billentyűje nem. Teszt: `tests/factory.test.ts`, a `smoke` is belép.
+  ÁRUK NEM ÉRNEK EGYMÁSBA (2026-12-28, a felhasználó jelezte): a szabály mezőnként számol, a `FactoryFloor.draw()` viszont hátulról előre haladva helyet hagy (`roomTo`, `spaceOf`, kanyarban `turns`), a `FactoryStage.glide` simít; a gépek előtt egy darab vár (`BUF` 1). Új árunál a `HALF` / `ACROSS` méret is kell. A bányáé, a fatelepé és az erőműé is kész.
 - Járatok (`transport.ts`): teherautó $1500, 20 egység, sebesség 3. Fizetés:
   egység × érték × (1 + táv/25) × `timeFactor` (MENETIDŐ: várt idő = táv / PAY_SPEED 1,2 + 12 s;
   lassabbnál arányosan kevesebb, min. 0,4). A rakomány betöltési ideje `since` (TransportSim `clock`,
@@ -282,7 +283,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   3 cellával kijjebb találkoznak (13 egyenes, sík cella kell); Q: a régi 1 mezős. CSOMÓPONT (L, `interchange`, ~$1600): mindkét oldal + aluljáró a pálya alatt
   (rombusz). A felhajtó sima útcella, a pályához ÁTLÓS kapcsolat köti: az irányt a `roadStep` adja (le: előre-jobbra, fel: jobbról 45°-ban) → egyirányú; `slipCells`
   (cella → irány), bontáskor az ág egyben megy (`slipOf`). Besorolás: `mergeWait`. Előzés ívben nincs (`straight` a `steerLane`-ben). Rajz: `render/hwMesh.ts`
-  (pályánként egy szalag, szalagkorlát a két pálya közt, `mouth` a felhajtónál; a régi `highwayCell` megszűnt), előnézet `buildHighwayHologram`. HEGYEN a két pálya
+  (2026-12-28, a felhasználó kérte: a két irány EGY vastag út: közös aszfalt a közepéig, egyetlen alacsony elválasztó, az előnézet is (`middles`), a két híd is egybeér: `Structures.tsx` `twinOf`; `mouth` a felhajtónál; a régi `highwayCell` megszűnt), előnézet `buildHighwayHologram`. HEGYEN a két pálya
   csak együtt mehet alagútba (`force` a `highwayPlan`-ben: az egyik alagút megemelné a talajt a másik mellett). KORLÁT: átlós pálya alatt nem mehet aluljáró.
   RÉGI HIBA javítva: hídon / aluljáróban sorban álló kamionok egymásba csúsztak (`otherLevel` dönt a szintről pontonként, ne a `pose.deck`). Teszt (scratchpad `t/`): `mw.ts`
   (full / half / old, 8–32 kamion: ütközés 0), `hwed.ts` (véletlen pályák + csomópontok + bontás valódi térképen: 0 hiba), böngésző `hwm.cjs`, `hwk.cjs`.
@@ -826,7 +827,8 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Mergelve (#134): A VÁROS SZINTJEI + „Közlekedés” fül + fizetős városi utcák.
 - Mergelve (#135): mentés fájlba, városkártya mérete, automatikus grafika, a város új külseje, bérek az adó helyett.
 - Mergelve (#136): a bánya apró hibái (a szén útja, fejtőgép, hibajelentő képe).
-- Folyamatban: gyorsabb kiadás (a merge utáni második ellenőrzés kivéve).
+- Mergelve (#137): gyorsabb kiadás (a merge utáni második ellenőrzés kivéve).
+- Folyamatban: a hibanapló 10 pontja (cica, kanári, kas, fejtőgép szalagja, erőmű szalagja és csövei, gyári áruk) + az autópálya egy vastag út.
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.

@@ -346,12 +346,27 @@ export const conveyor = lazy(() =>
     }
   }),
 );
-export const conveyorEnd = lazy(() =>
+/**
+ * A bend, a junction or an end of the coal belt: its middle, and for each side
+ * (towards +X) either the way on, its rails joining the next tile's, or a rail
+ * across it.
+ */
+export const conveyorHub = lazy(() =>
   kit((k) => {
-    k.box('#2f3238', [0, Y_BELT - 0.03, 0], [0.62, 0.06, 0.62]);
-    for (const x of [-1, 1]) for (const z of [-1, 1]) k.bar(TEAL_D, [x * 0.29, T, z * 0.29], [x * 0.29, Y_BELT + 0.05, z * 0.29], 0.07);
+    k.box('#2f3238', [0, Y_BELT - 0.03, 0], [0.56, 0.06, 0.56]);
+    for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      k.box(TEAL, [x * 0.3, Y_BELT - 0.02, z * 0.3], [0.06, 0.16, 0.06]);
+      k.bar(TEAL_D, [x * 0.3, T, z * 0.3], [x * 0.3, Y_BELT - 0.08, z * 0.3], 0.06);
+    }
   }),
 );
+export const conveyorArm = lazy(() =>
+  kit((k) => {
+    k.box('#2f3238', [0.39, Y_BELT - 0.03, 0], [0.24, 0.06, 0.54]);
+    for (const s of [-1, 1]) k.box(TEAL, [0.415, Y_BELT - 0.02, s * 0.3], [0.17, 0.16, 0.06]);
+  }),
+);
+export const conveyorSide = lazy(() => kit((k) => k.box(TEAL, [0.3, Y_BELT - 0.02, 0], [0.06, 0.16, 0.54])));
 export const lump = lazy(() => kit((k) => k.add(new THREE.IcosahedronGeometry(0.11, 0).scale(1.2, 0.8, 1), '#2f3036')));
 export const spade = lazy(() =>
   kit((k) => {

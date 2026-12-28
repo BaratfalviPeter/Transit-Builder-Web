@@ -17,7 +17,7 @@ import * as M from './models';
 import { BACK, CH, Digs, LightMap, S, SHAFT, WINDOW, X0, X1, ZB, clamp, dirOf, ease, faceLumps, faceZ, floorOf, mix, mod, moleHome, rockOf, lengthOf, xAt } from './ground';
 
 const { RZ, SK, CG, HEAD } = M;
-const TOP = 2.2;
+const TOP = 4.05;
 const flat = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
 const CELL = { ok: flat('#5fe0b8', 0.5), bad: flat('#ff6b57', 0.5), find: flat('#ffd25e', 0.55) };
 const LINE = new THREE.LineBasicMaterial({ color: '#fff3d6', transparent: true, opacity: 0.28 });
@@ -93,7 +93,8 @@ class Crew {
   engine: THREE.Group;
   driver: Man;
   cutter = new THREE.Group();
-  tail: THREE.Group;
+  readonly feed: THREE.Group;
+  readonly feedFlat: THREE.Group;
   boom: THREE.Group;
   drum: THREE.Group;
   fans: THREE.Group[] = [];
@@ -106,7 +107,9 @@ class Crew {
     this.engine = model(mat, M.engine(), this.o);
     this.driver = new Man(mat, this.o, seed + 3, false, '#f1ede2');
     model(mat, M.cutter(), this.cutter);
-    this.tail = model(mat, M.cutterTail(), this.cutter);
+    this.feed = model(mat, M.floorBeltEnd(), this.o);
+    this.feedFlat = model(mat, M.floorBelt(), this.feed);
+    this.feedFlat.position.x = M.FLOOR_BELT.x;
     this.boom = model(mat, M.boom(), this.cutter);
     this.boom.position.set(...M.BOOM_AT);
     this.drum = model(mat, M.drum(), this.boom);
@@ -253,7 +256,7 @@ export class MineStage {
     this.bird = model(mat, M.birdCage(), this.resting);
     this.bird.position.set(-10.95, -2.05, -0.8);
     this.kitty = model(mat, cat(), this.resting);
-    this.kitty.position.set(-13.75, -2.52, BACK + 0.66);
+    this.kitty.position.set(-13.75, -2.47, BACK + 0.66);
     this.resters = [new Man(mat, this.resting, 1, false, '#f1ede2'), new Man(mat, this.resting, 3)];
     root.add(this.resting);
     this.mole = model(mat, M.mole(), root);
@@ -321,7 +324,7 @@ export class MineStage {
   }
   /** Is coal cut and taken away there? (Without miners the carts wait, empty.) */
   private manned(g: Gallery): boolean {
-    return this.mine.face(g) !== null && g.cart > 0 && g.miner + g.cutter - g.broken.cutter > 0 && !this.mine.flooded(g);
+    return this.mine.face(g) !== null && (g.cutter > g.broken.cutter || (g.cart > 0 && g.miner > 0)) && !this.mine.flooded(g);
   }
 
   private window(viewY: number): void {
@@ -428,7 +431,7 @@ export class MineStage {
       const h = b - a, m = (a + b) / 2;
       for (const x of [-4.4, -3, -1.6]) k.box('#7a5236', [x, m, BACK + 0.2], [0.14, h, 0.14]);
       for (let y = Math.ceil(a / 1.5) * 1.5 + 0.4; y < Math.min(b, -0.3); y += 1.5) k.box('#7a5236', [-3, y, BACK + 0.2], [3, 0.12, 0.12]);
-      const up = t ? b : 5;
+      const up = t ? b : 5.9;
       for (const x of [SK, CG]) for (const s of [-0.58, 0.58]) k.box('#8d939b', [x + s, (a + up) / 2, -1.9], [0.05, up - a, 0.05]);
     }
     for (const [x, y, , color] of digs.lamps) if (color === '#ffb45e' && y < y1 && y >= y0) M.hangLamp(k, x, y);
@@ -624,15 +627,18 @@ export class MineStage {
         this.busy = 14;
       }
     } else if (lift.stage === 'tip') {
-      for (let i = 0; i < 12; i++) {
-        const u = clamp(lift.at * 1.7 - rnd(i) * 0.5);
-        if (u > 0 && u < 1) this.bit(mix(SK - 0.5, -4.3, u), mix(3.4, 3.7, u) + u * (1 - u) * 1.6, mix(-1.4, -2.7, u), 0.11 + rnd(i) * 0.05, i + t * 3);
+      for (let i = 0; i < 30; i++) {
+        // Out of the leaning skip into the hopper, then along the chute into the funnel.
+        const u = clamp(lift.at * 0.85 - 0.2 - rnd(i) * 0.4), q = u / 0.22, r = (u - 0.3) / 0.7, side = rnd(i * 3) - 0.5;
+        if (u <= 0 || u >= 1) continue;
+        if (q < 1) this.bit(SK + side * 0.5, mix(TOP + 0.95, M.TIP[1] + 0.1, q * q), mix(RZ - 0.35, M.TIP[2] + 0.05, q), 0.12 + rnd(i) * 0.05, i + t * 3);
+        else if (r > 0) this.bit(mix(SK + 0.1, M.TIP_END[0], r), mix(M.TIP[1] - 0.12, M.TIP_END[1] + 0.1, r), mix(M.TIP[2], M.TIP_END[2], r) + side * 0.34, 0.1 + rnd(i) * 0.05, i + t * 3);
       }
-      if (lift.at > 1) go('idle');
+      if (lift.at > 1.9) go('idle');
     }
     this.skip.visible = this.ropes[0].visible = mine.lift > 0;
     this.skip.position.set(SK, lift.y, RZ);
-    this.skip.rotation.z = lift.stage === 'tip' ? Math.sin(clamp(lift.at) * Math.PI) * 0.35 : 0;
+    this.skip.rotation.x = lift.stage === 'tip' ? -Math.sin(clamp(lift.at / 1.3) * Math.PI) * 0.5 : 0;
     this.skipCoal.visible = (lift.stage === 'load' && lift.at > 1) || lift.stage === 'up' || (lift.stage === 'tip' && lift.at < 0.4);
 
     // The cage: down with a shift, up again; at an alarm it stays up.
@@ -690,7 +696,7 @@ export class MineStage {
     if (L > 2.3 && L < 9.6)
       for (let i = 0; i < 24; i++) {
         const u = mod(i / 24 + t * 1.6, 1);
-        this.bit(M.SILO + (rnd(i) - 0.5) * 0.3, mix(big ? 2 : 1.6, 1.15, u * u), mix(big ? -3.05 : -3.4, M.LORRY_AT[2], u), 0.07 + rnd(i) * 0.05, i + t * 4);
+        this.bit(M.SILO + (rnd(i) - 0.5) * 0.3, mix(big ? 2.1 : 1.7, 1.15, u * u), mix(big ? -2.86 : -2.98, M.LORRY_AT[2], u), 0.07 + rnd(i) * 0.05, i + t * 4);
       }
     this.yardMen[0].at(-7.2, 0.1, -1.1, -2.4).hold(0.2, L > 1 && L < 11 ? 1.6 + Math.sin(t * 3) * 0.3 : 0.2);
     this.yardMen[1].at(9.6, 0.1, -2.2, -1.3).hold(1.7 + Math.sin(t * 1.2) * 0.2);
@@ -739,8 +745,8 @@ export class MineStage {
     // (Nobody waits in the dark: until the gallery gets there, those who dig are shown.)
     const men = !crewed || g.len < 0.4 ? 0 : digging ? 2 : face ? g.miner : 0;
     // The first cart stands by the bin at the shaft (`near`); up to `end` there is room behind it.
-    const near = M.BIN[0] + M.BIN[1] + 0.45, end = len - (g.cutter ? 3 : 0);
-    const carts = face ? Math.min(g.cart, Math.max(1, Math.floor((end - near - 0.4) / 1.02))) : 0;
+    const near = M.BIN[0] + M.BIN[1] + 0.45, end = len;
+    const carts = face && !g.cutter ? Math.min(g.cart, Math.max(1, Math.floor((end - near - 0.4) / 1.02))) : 0;
     crew.fit(men, carts, face || digging ? g.fan : 0);
     const seed = g.row * 0.37, hack = (d: number, h: number, s: number, dust: string) => {
       for (let i = 0; i < 7; i++) {
@@ -794,7 +800,8 @@ export class MineStage {
       }
     const key = `${g.side}${g.row}`, bin = clamp((this.bins.get(key) ?? (manned ? 0.7 : 0)) + filled);
     if (face) this.bins.set(key, bin);
-    crew.bin.visible = carts > 0;
+    if (g.cutter && work) filled += this.step * 0.25;
+    crew.bin.visible = carts > 0 || (face && g.cutter > 0);
     crew.bin.position.set(edge, y, RZ);
     crew.bin.rotation.y = dir > 0 ? 0 : Math.PI;
     // (The left side is turned round: its belt lies on the other side of the bin's own axis.)
@@ -805,10 +812,10 @@ export class MineStage {
     crew.binCoal.visible = bin > 0.08;
     crew.binCoal.position.y = -0.2 * (1 - bin);
     // Loading them.
-    if (work && u > tipT + way && u < T - way)
+    if (work && carts && u > tipT + way && u < T - way)
       for (let i = 0; i < 6; i++) {
         const q = mod(t * 0.9 + i / 6, 1);
-        this.bit(X(mix(g.cutter ? end : len - 0.4, d + (carts - 1) * 1.02, q)), y + 0.4 + Math.sin(q * Math.PI) * 0.7 + q * 0.3, RZ, 0.075, i + t * 5);
+        this.bit(X(mix(len - 0.4, d + (carts - 1) * 1.02, q)), y + 0.4 + Math.sin(q * Math.PI) * 0.7 + q * 0.3, RZ, 0.075, i + t * 5);
       }
     const last = d + (carts - 1) * 1.02, pull = carts > 0 && crewed;
     crew.engine.visible = crew.driver.o.visible = pull && g.engine > 0 && last + 1.6 < end;
@@ -825,13 +832,16 @@ export class MineStage {
 
     // The cutting machine.
     crew.cutter.visible = face && g.cutter > 0;
+    crew.feed.visible = crew.cutter.visible;
     if (crew.cutter.visible) {
+      crew.feed.position.set(edge, y, RZ);
+      crew.feed.rotation.y = dir > 0 ? 0 : Math.PI;
+      crew.feedFlat.scale.x = Math.max(0.05, len - 2.7 - M.FLOOR_BELT.x);
       const on = work && !g.broken.cutter, cx = len - 1.95, sw = on ? Math.sin(t * 0.9) * 0.36 + 0.24 : -0.1;
       crew.cutter.position.set(X(cx + (on ? Math.sin(t * 0.45) * 0.06 : 0)), y + (on ? Math.abs(Math.sin(t * 24)) * 0.012 : 0), -1.2);
       crew.cutter.rotation.y = dir > 0 ? 0 : Math.PI;
       crew.boom.rotation.z = sw;
       if (on) crew.drum.rotation.z = -t * 9;
-      crew.tail.visible = len > 6.2;
       if (on) {
         const bd = cx + 0.6 + Math.cos(sw) * 1.15 + 0.3, by = y + 0.72 + Math.sin(sw) * 1.15;
         for (let i = 0; i < 22; i++) {
@@ -842,11 +852,12 @@ export class MineStage {
           const q = mod(t * 0.5 + i / 10, 1);
           this.puff(X(bd - 0.1 - q * 0.9), by + q * 0.5, -1.2 + (rnd(i) - 0.5) * 1.3, 0.12 * Math.sin(q * Math.PI), '#c99468');
         }
-        if (crew.tail.visible)
-          for (let i = 0; i < 14; i++) {
-            const v = mod(t * 0.5 + i / 14, 1) * 3.15;
-            this.bit(X(cx - 0.8 - v), y + (v < 1 ? 0.7 + v * 0.85 : 1.58), -1.2 - dir * 0.1 + (rnd(i) - 0.5) * 0.2, 0.085, i);
-          }
+        // Under the machine and along its belt, up over the bin's rim.
+        const { x: foot, y: low, top } = M.FLOOR_BELT, from = cx - 0.7, to = M.BIN[0] + M.BIN[1] - 0.25, n = Math.min(60, Math.round((from - to) * 4));
+        for (let i = 0; i < n; i++) {
+          const v = from - mod(t * 0.75 + (i / n) * (from - to), from - to);
+          this.bit(X(v), y + (v > foot ? low : mix(top, low, clamp((v - to) / (foot - to)))) + 0.08, RZ + (rnd(i) - 0.5) * 0.24, 0.07 + rnd(i * 3) * 0.035, i);
+        }
       }
     }
     crew.fans.forEach((f, i) => {

@@ -70,7 +70,7 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 - **A telepek elfogynak** (kiírja, mennyi szén van még, és a tényleges elszállítással kb. hány hónapra elég; 🔔 előre szól). Amit nem visznek el, az a földben marad. Lefelé nincs vége: területenként lehet tovább venni, a föld véletlenszerű.
 - Amit egyszer megvettél, az a raktárba kerül, és **ingyen újra lerakható**.
 - **Víz és kockázat:** mélyebben több szivattyú kell. Az ismeretlen üregben (❓) kristály, őslény, víz vagy semmi lehet; a próbafúrás megmondja az esélyeket. Vízbetöréskor áll a munka, amíg ki nem szivattyúzzák.
-- Távoli járatba szellőző kell. A bányászok havi bért kapnak, a gépek is havonta kerülnek pénzbe; a pihenő 10%-kal gyorsítja a munkát. Később jöhet mozdony, fejtőgép és egy tapasztalt csapat (+15%).
+- Távoli járatba szellőző kell. A bányászok havi bért kapnak, a gépek is havonta kerülnek pénzbe; a pihenő 10%-kal gyorsítja a munkát. Később jöhet mozdony, fejtőgép (robot: se csille, se levegő nem kell neki, a szenet saját szalag viszi) és egy tapasztalt csapat (+15%).
 - Kész berendezés nincs, minden bányát neked kell kiépítened. Csak régi mentésben kapnak ilyet a már használt bányák.
 
 ### A fatelep belseje
@@ -169,7 +169,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
   | Autópálya | $40 | 1,5× | csak felhajtóval vagy csomóponttal csatlakozik |
 
 - Az utak **átlósan és ívben** is mehetnek; az úttervező kikerüli az akadályokat, a víz fölé magától hidat, az autópálya alá aluljárót tesz.
-- **Autópálya:** két egyirányú pálya előzéssel, felhajtókkal és kész csomóponttal.
+- **Autópálya:** egy széles út, két egyirányú pályával és előzéssel, felhajtókkal és kész csomóponttal.
 - **Csomópontok:** ferde becsatlakozás, kis és nagy körforgalom, lámpa, elsőbbségadás és STOP tábla.
 - A kamionok követési távolságot tartanak, elsőbbséget adnak, kanyar előtt fékeznek.
 - **A sor nem áll bele a kereszteződésbe:** aki túl rajta nem férne el, az előtte vár, így a kikanyarodó kifér.

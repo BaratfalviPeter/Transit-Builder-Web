@@ -2,7 +2,7 @@
 
 Ez a [részletes terv](../megyek.md) képes változata (2026-12-27). **A játékban ebből még semmi nincs meg**, a képek egy külön jelenetből készültek, a játék saját modelljeivel és új tervekkel.
 
-Ami a tervben már eldőlt (gombnyomásra növő város, ünnep, bányamenedzser, beállt megye, térkép köddel), azt a képek csak megmutatják. **A megyék témái, nevei, számai és a sorrend javaslatok**, bármelyik cserélhető.
+Ami a tervben már eldőlt (gombnyomásra növő város, ünnep, bányamenedzser, beállt megye, térkép köddel), azt a képek csak megmutatják. **A tíz megye témája a felhasználónak tetszik, maradhat**; a számok és a sorrend még javaslatok. A megyék szélén futó kész sín csak illusztráció: a terv szerint a játékos maga húzza a sínt a határon át is.
 
 ## 1. Az ország
 
@@ -132,7 +132,7 @@ Ugyanaz a hely 2000 és 10 000 lakossal:
 
 ## 7. Mit érdemes először megnézni
 
-1. Melyik megye témája tetszik, és melyik nem? Bármelyik cserélhető.
+1. ✅ A témák: mind a tíz maradhat.
 2. Maradjon-e a **rakéta** a végső cél? Ez válaszolna a terv 10. kérdésére.
 3. A **Tudásliget** jó hely-e az emberek szállításának, úgy, hogy máshol nem kell vele foglalkozni?
 4. Tetszik-e a szabadabb sorrend (4–6. közül választasz), vagy legyen egyenes út?

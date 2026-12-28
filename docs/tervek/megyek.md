@@ -2,7 +2,7 @@
 
 Állapot: **terv, kód még nincs hozzá** (2026-12-27). A nagy ötlet a felhasználóé, a részleteket közösen beszéltük meg.
 
-**Képekben: [látványterv](megyek/README.md)** (40 kép, tíz megye témája, a város lépcsői, az ünnep, a sorrend). A témák 💡 javaslatok, a felhasználó még nem döntött róluk.
+**Képekben: [látványterv](megyek/README.md)** (40 kép, tíz megye témája, a város lépcsői, az ünnep, a sorrend). ✅ A felhasználónak nagyon tetszik, mind a tíz megye maradhat (a számok és a sorrend még 💡 javaslatok).
 
 Jelölések, hogy később is látszódjon, mi honnan jön:
 
@@ -216,7 +216,13 @@ A megye kártyáján jelvény mutatja: **„✔ Beállt”**, vagy azt, hogy mi 
 
 💡 Részletek:
 
-- **Határállomás:** minden megye szélén, ahol a vasút átmegy. Van raktára, ez köti össze a két megye havi lapját.
+- **Saját sín a megyék között** (a felhasználó ötlete, 2026-12-28): ne legyen kész vasút a megyék szélén, a játékos maga húzza a sínt, ahol akarja, a határon át is. A látványterv képein a széleken futó sín csak illusztráció. 💡 Hogyan működne:
+  - A sín bárhol átlépheti a két **nyitott** megye határát; zárolt megyébe nem lehet építeni.
+  - A vonat egyenesen a gyártól a másik megye városáig mehet, átrakás nélkül, és egy harmadik megyén át is utazhat.
+  - Kötelező határállomás nem kell, a játékos ott tesz raktárat, ahol jónak látja. A lenti határállomás és a 6. pont „határállomás raktára” helyett ilyenkor a megállók készlete számít.
+  - Ahol a játékos épp van, ott igazi vonat jár; a távoli megyékben a lerakott sín hosszából számolt menetidővel halad, a nagy térképen látszik.
+  - ❓ A nehéz rész: ha egy távoli megyében sok vonat osztozik egy vágányon, a havi számnak ezt is tudnia kell (vágányonként legfeljebb ennyi vonat / hó).
+- **Határállomás** (a régi javaslat, a fenti váltaná ki): minden megye szélén, ahol a vasút átmegy. Van raktára, ez köti össze a két megye havi lapját.
 - **Miért vonat:** a kamion a megyehatáron nem megy át, így a vasút végre nélkülözhetetlen.
 - **Hosszabb vonatok:** 📏 most legfeljebb 6 kocsi, kocsinként 30 egység. Távolra 10–16 kocsi kellhet.
 - **Út közben:** a látható megyében a vonat igazi vonat. Azon kívül csak menetideje van, és a nagy térképen mozog.

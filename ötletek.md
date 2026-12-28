@@ -28,7 +28,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 ## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; terv, még nincs elkezdve)
 
-**A részletes terv külön dokumentumban van: [`docs/tervek/megyek.md`](docs/tervek/megyek.md).** Képekben, tíz megye témájával: [látványterv](docs/tervek/megyek/README.md) (a felhasználó még nem döntött róla). Röviden:
+**A részletes terv külön dokumentumban van: [`docs/tervek/megyek.md`](docs/tervek/megyek.md).** Képekben, tíz megye témájával: [látványterv](docs/tervek/megyek/README.md) (mind a tíz téma maradhat). Röviden:
 
 - A mostani térkép egy nagy ország egyik **megyéje**. Minden megye teljesen új épületeket, belsőket, árukat hoz; egyenként, bármikor bővíthető.
 - A fejlett városoknak már más megyék áruja is kell, ezt **vonat** hozza (később hajó, repülő).

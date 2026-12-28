@@ -48,6 +48,8 @@ export interface PartDef {
   max?: number;
   hint: string;
 }
+/** Its people's wages by what they look after ($ a month each; wages.ts). */
+export const REFINERY_WAGES: Partial<Record<PartKind, number>> = { furnace: 40, tower: 50, mixer: 30, cracker: 50, lab: 40 };
 export const PIPE_COST = 20;
 const pipe = (label: string, icon: string): PartDef => ({ label, icon, cost: PIPE_COST, size: [1, 1], hint: 'Csővezeték: kattints rá a Bontással, ha nem kell.' });
 export const PARTS: Record<PartKind, PartDef> = {
@@ -793,6 +795,9 @@ export class RefinerySim extends LaidOut<Placed, Part> {
   tank(id: number): { stuff: Cut | 'cracked'; full: number } | null {
     const n = this.work(), stuff = n.tanks.get(id);
     return stuff ? { stuff, full: Math.min(1, this.stock[stuff] / n.holds[stuff]) } : null;
+  }
+  wages(): number {
+    return this.list.reduce((a, p) => a + (REFINERY_WAGES[p.kind] ?? 0), 0);
   }
   flows(): readonly Flow[] {
     return this.work().flows;

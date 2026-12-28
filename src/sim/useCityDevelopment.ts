@@ -18,6 +18,7 @@ import type { Side4 } from './town';
 import { useGame } from './useGameState';
 import { useInteriorStore } from './useInterior';
 import { useTerrainMap, useTerrainStore } from './useTerrain';
+import { wageRate } from './wages';
 
 const Ctx = createContext<CityDevelopment | null>(null);
 
@@ -40,6 +41,9 @@ export function useCitySnapshot(): CitySnapshot {
     () => c.getSnapshot(),
   );
 }
+
+/** How many times the village's wages people ask for now (wages.ts). */
+export const useWageRate = (): number => wageRate(useCitySnapshot().level);
 
 const DAY_MS = 86_400_000;
 /** More days than this at once is a jump (load / new game), not the clock running. */

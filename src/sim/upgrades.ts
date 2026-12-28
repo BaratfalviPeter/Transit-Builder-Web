@@ -19,8 +19,8 @@ export const MILL_UPGRADES = {
   skill: { label: 'Gyakorlott emberek', icon: '⭐', cost: 4000, hint: 'Képzés: mindenki 15%-kal gyorsabban dolgozik.' },
 } as const satisfies Record<string, Upgrade>;
 export const FACTORY_UPGRADES = {
-  robots: { label: 'Robotok', icon: '🤖', cost: 4000, hint: 'Az összeszerelés 1,5× olyan gyors.' },
-  forklift: { label: 'Targonca', icon: '🚜', cost: 3000, hint: 'Minden gép 25%-kal gyorsabb.' },
+  robots: { label: 'Robotok', icon: '🤖', cost: 4000, hint: 'Az összeszerelés 1,5× olyan gyors, és nem kell hozzá munkás (nincs bére).' },
+  forklift: { label: 'Targonca', icon: '🚜', cost: 3000, hint: 'Minden gép 25%-kal gyorsabb, és nem kell külön rakodómunkás.' },
 } as const satisfies Record<string, Upgrade>;
 export const PLANT_UPGRADES = {
   burners: { label: 'Új égők', icon: '🔥', cost: 6000, hint: 'A kazánok 25%-kal többet bírnak. (Akkor segít, ha a gépek is elbírják a több gőzt.)' },

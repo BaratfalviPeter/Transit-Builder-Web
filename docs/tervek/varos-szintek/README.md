@@ -95,4 +95,4 @@ A 6. szint látszik, de zárva van. A városod nem áll le, és semmi nem romlik
 2. ✅ **Régi mentés:** a lakosszám marad, a város a neki megfelelő szintre kerül, és a következő szint lesz a célja (6600 lakos → 3. szint, cél a 4.).
 3. ✅ A **80% odaér** már a 2. szinthez is kell (a felhasználó kérése), és onnantól végig.
 4. ✅ A szintek ára és a havi mennyiségek: a bottal kimérve, lásd a README táblázatát.
-5. ❓ A **nyereségadó**: később, külön beszéljük meg.
+5. ✅ A **nyereségadó** megszűnt (2026-12-28), helyette a bérek nőnek a város szintjével.

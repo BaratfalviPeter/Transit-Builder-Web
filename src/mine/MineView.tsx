@@ -38,6 +38,7 @@ import {
   type MineSim,
   type PlacedKind,
   type Theme,
+  useWageRate,
 } from '../sim';
 import { play } from '../audio/engine';
 import { CAMERA_KEYS } from '../factory/hallView';
@@ -657,6 +658,7 @@ const STEPS = [
 ] as const;
 
 function Report({ r, mine, hasStops }: { r: MineReport; mine: MineSim; hasStops: boolean }) {
+  const rate = useWageRate();
   const [open, setOpen] = useState(true);
   const bars = [
     ['cut', '👷 Fejtés', r.cut],
@@ -697,8 +699,8 @@ function Report({ r, mine, hasStops }: { r: MineReport; mine: MineSim; hasStops:
                 </div>
               ))}
               <div className="fv-sum">
-                <span>
-                  💵 bér, gépek: {money(r.wages)} / hó
+                <span title="A bér a város szintjével nő">
+                  💵 bér, gépek: {money(r.wages * rate)} / hó
                 </span>
                 <b title="Ennyit tud most a bánya, ha mind elviszed">🪨 {Math.round(r.out)} / hó</b>
               </div>

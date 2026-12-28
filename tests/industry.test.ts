@@ -138,19 +138,30 @@ describe('pénz', () => {
     expect(g.getSpeed()).toBe(0);
   });
 
-  it('nagy haszon után adó jár: kicsi után nincs, amit beruház, az után sem', () => {
-    const month = (income: number, build = 0, learning = false) => {
-      const g = new GameState(1e6);
-      g.earn(income, 1);
-      if (build) g.spend(build);
-      g.closeMonth({ ...costs, upkeep: 1000, learning });
-      return g.getSnapshot().lastMonth!.cat.tax;
-    };
-    expect(month(5000)).toBe(0);
-    expect(month(9000)).toBe(1200);
-    expect(month(21_000)).toBe(1800 + 5000);
-    expect(month(21_000, 16_000)).toBe(0);
-    expect(month(21_000, 0, true)).toBe(0);
+  it('a haszon után nincs adó; a régi mentés adós hónapjai megmaradnak', () => {
+    const g = new GameState(1e6);
+    g.earn(50_000, 1);
+    g.closeMonth({ ...costs, upkeep: 1000 });
+    expect(g.getMoney()).toBe(1e6 + 49_000);
+    const s = g.exportState();
+    s.lastMonth!.cat.tax = 700;
+    const h = new GameState(0);
+    h.importState(s);
+    expect(h.getSnapshot().lastMonth!.cat.tax).toBe(700);
+  });
+
+  it('a bér a város szintjével nő, és a gyárban, finomítóban is jár', () => {
+    const p = new ProductionSim();
+    expect(p.wages(5)).toBe(0);
+    p.floor([4, 4]).settle(16);
+    p.refine(7).settle(1);
+    // (Saw, assembler, packer, loader; a furnace and a tower.)
+    expect(p.wageList(1)).toEqual({ mine: 0, mill: 0, factory: 100, plant: 0, refinery: 90 });
+    expect([0, 1, 2, 3, 4, 5].map((l) => p.wages(l))).toEqual([190, 190, 285, 380, 475, 570]);
+    // Machines instead of people.
+    p.floor([4, 4]).buyUpgrade('robots');
+    p.floor([4, 4]).buyUpgrade('forklift');
+    expect(p.wageList(1).factory).toBe(50);
   });
 
   it('szünetben áll az óra, háromszoros sebességnél háromszor annyit megy', () => {

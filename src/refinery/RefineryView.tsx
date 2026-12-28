@@ -26,6 +26,7 @@ import {
   type RefinerySim,
   type Rot,
   type Station,
+  useWageRate,
 } from '../sim';
 import {
   CUTS,
@@ -425,6 +426,7 @@ const STEPS = [
 ] as const;
 
 function Report({ r, plant, oil, fuel, at }: { r: RefineryReport; plant: RefinerySim; oil: number; fuel: number; at: Tool }) {
+  const rate = useWageRate();
   const [open, setOpen] = useState(true);
   const ready = r.step >= REFINERY_STEPS;
   const o = r.outcome, price = ITEMS.fuel.value;
@@ -451,6 +453,7 @@ function Report({ r, plant, oil, fuel, at }: { r: RefineryReport; plant: Refiner
               <span title="Ennyi olajat dolgoz fel most / ennyit bírna">
                 {Math.round(r.oil)} olajból · {Math.round(r.cap)}-ot bírna
               </span>
+              <span title="A bér a város szintjével nő">💵 bér: {money(plant.wages() * rate)} / hó</span>
             </div>
           </div>
           <div className="rf-tanks">

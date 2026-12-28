@@ -14,7 +14,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 | a nagy térkép új tája: hegyek, vizek, ligetek, virágos rétek | | |
 | új felület: csoportos eszköztár, járattáblázat, ☰ menü | | |
 | az első 30 perc: négy fejezet, jutalmakkal | | |
-| busz, villamos, metró: előbb a megállók, aztán a vonalak; nyereségadó | | |
+| busz, villamos, metró: előbb a megállók, aztán a vonalak | | |
 | a város szintjei: alapítás üres telekről, 5 szint gombnyomásra, ünnep, ízelítő a megyékből | | |
 | hibanapló (🐞): kép, hely, megjegyzés egy fájlban | | |
 
@@ -23,14 +23,13 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 - A **város belseje az MVP része** („úgy a kerek”). Utána csiszolás és külső tesztelők, csak azután új tartalom.
 - **A város szintjei + ünnep: KÉSZ** (2026-12-28, kipróbálásra vár). Üres telek (0. szint), amit deszkából és áruból a játékos alapít meg, aztán 5 szint gombnyomásra; mind elérhető másik megye nélkül. A végén kis ízelítő a többi megyéből.
   Terv képekben: [`docs/tervek/varos-szintek/`](docs/tervek/varos-szintek/README.md).
-- **Utána a tesztelőknek:** mentés fájlba, automatikus grafikai fokozat, a városkártya nem takarja a menüt: KÉSZ. Hátravan: pénz hangolása.
-- **❗ BESZÉLNÜNK KELL RÓLA: a nyereségadó** (a felhasználó kérte, hogy jegyezzük fel). Most: havi $4000-ig 0, fölötte 30%, $10 000 fölött 50%.
-  Megbeszéltük (2026-12-28): a felhasználó szerint csak bünteti a játékost. Ha túl sok pénz gyűlik össze, inkább a szállítások fizessenek kevesebbet. Még NINCS kivéve: a pénz hangolásánál, a felhasználó szavára.
+- **Utána a tesztelőknek:** mentés fájlba, automatikus grafikai fokozat, a városkártya nem takarja a menüt: KÉSZ. Pénz hangolása: 1. kör kész.
+- **Pénz hangolása, 1. kör: KÉSZ** (2026-12-28): a nyereségadó megszűnt, helyette a bérek nőnek a város szintjével, és a gyárban, a finomítóban is van bér. A tesztek után még finomítjuk.
 - **Az első 20–30 perc kritikus:** egy új játékosnak se legyen túl nehéz és túl sok egyszerre.
   KÉSZ (kipróbálásra vár): 4 fejezet lakatokkal, egyszerre egy feladat, jutalom és „Gratulálunk!” ablak, „Mindent nyiss meg”. A részletek a README-ben és a `CLAUDE.md`-ben.
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.
-- **Pénz hangolása (később):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
-  A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. Nyereségadó: KÉSZ. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
+- **Pénz hangolása (a háttere):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
+  A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
 - **A város kívülről**: KÉSZ: [`docs/tervek/varos-kivulrol`](docs/tervek/varos-kivulrol/README.md) (utcák, főtér, háztömbök, öt szint).
 

@@ -17,6 +17,7 @@ import {
   useProductionVersion,
   useTerrainStore,
   type GameSpeed,
+  useWageRate,
 } from '../sim';
 import {
   BRIDGE,
@@ -200,6 +201,7 @@ function Scene({ stage, look, pins, keys, fetched, onPlot }: SceneProps) {
 // ---------------------------------------------------------------- the view
 
 function Inside({ anchor }: { anchor: readonly [number, number] }) {
+  const rate = useWageRate();
   const store = useInteriorStore();
   const prod = store.production;
   const map = useTerrainStore().getMap();
@@ -290,7 +292,7 @@ function Inside({ anchor }: { anchor: readonly [number, number] }) {
       icon: CREW[k].icon,
       label: mill.crew[k] ? `${CREW[k].label} (${mill.crew[k]})` : CREW[k].label,
       cost: mill.store[k] ? 'visszahívod' : money(CREW[k].cost),
-      hint: `${CREW[k].hint} Bére ${money(CREW[k].wage)} / hó.`,
+      hint: `${CREW[k].hint} Bére ${money(CREW[k].wage * rate)} / hó.`,
       act: () => void pay(mill.hirePrice(k), () => mill.hire(k), 'clack'),
     })),
     { id: 'machines', tool: 'machines', icon: '⚙️', label: 'Gépek', cost: 'fűrészsor', hint: 'A fűrészsor négy gépe: megveszed, később nagyobbra cseréled' },
@@ -649,6 +651,7 @@ const STEPS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 function Report({ r, mill, hasStops, onDismiss }: { r: MillReport; mill: MillSim; hasStops: boolean; onDismiss: (k: CrewKind) => void }) {
+  const rate = useWageRate();
   const [open, setOpen] = useState(true);
   const floats = r.haul >= 999, top = Math.max(r.cut, floats ? 0 : r.haul, r.line, r.grow, 1);
   const setup = r.state === 'setup' && r.step < 4;
@@ -679,7 +682,7 @@ function Report({ r, mill, hasStops, onDismiss }: { r: MillReport; mill: MillSim
               {floats ? <p className="fv-dim">🌊 Minden rönk a folyón úszik le.</p> : <Bar name="🐎 Szállítás bírja" n={r.haul} top={top} tone={r.slow === 'haul' ? 'is-slow' : ''} />}
               <Bar name="⚙️ Fűrészsor bírja" n={r.line} top={top} tone={r.slow === 'line' ? 'is-slow' : ''} />
               <div className="fv-sum">
-                <span>💵 bér: {money(r.wages)} / hó</span>
+                <span title="A bér a város szintjével nő">💵 bér: {money(r.wages * rate)} / hó</span>
                 <b>🪵 {Math.round(mill.lately)} deszka / hó</b>
               </div>
               <Advice r={r} mill={mill} />
@@ -688,7 +691,7 @@ function Report({ r, mill, hasStops, onDismiss }: { r: MillReport; mill: MillSim
           {people.length > 0 && (
             <div className="mlv-crew">
               {people.map((k) => (
-                <span key={k} title={`${CREW[k].label}: ${money(CREW[k].wage)} / hó`}>
+                <span key={k} title={`${CREW[k].label}: ${money(CREW[k].wage * rate)} / hó`}>
                   {CREW[k].icon} {mill.crew[k]}
                   <button type="button" title={`Eggyel kevesebb ${CREW[k].label.toLowerCase()} (később ingyen visszahívod)`} onClick={() => onDismiss(k)}>
                     −

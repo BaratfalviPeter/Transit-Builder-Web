@@ -78,3 +78,4 @@ export {
   oilToWorld,
 } from './oilDepot';
 export * from './upgrades';
+export * from './wages';

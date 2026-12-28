@@ -36,9 +36,10 @@ function shoot(): Promise<HTMLCanvasElement | null> {
       const g = to.getContext('2d');
       if (!g) return done(null);
       g.drawImage(from, 0, 0, to.width, to.height);
-      // Nothing was drawn in this round: the next one.
-      const middle = g.getImageData(to.width >> 1, to.height >> 1, 1, 1).data;
-      if (middle[3] === 0) return invalidate();
+      // Nothing was drawn in this round: the next one. (An inside is see-through where there is only sky: look all over.)
+      const small = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      small?.drawImage(to, 0, 0, 24, 24);
+      if (!small?.getImageData(0, 0, 24, 24).data.some((v, i) => i % 4 === 3 && v > 0)) return invalidate();
       done(to);
     });
     const timer = setTimeout(() => done(null), PATIENCE);
@@ -60,21 +61,28 @@ function styles(): string {
   return `${css}*,*::before,*::after{animation:none!important;transition:none!important}`;
 }
 
-/** The page with the 3D view as a plain image in it, as an SVG. */
-function page(scene: string): string {
+const depth = (e: Element) => Number.parseInt(getComputedStyle(e).zIndex, 10) || 0;
+
+/**
+ * The page without the 3D view, as an SVG: what is behind it (`under`: the backgrounds only) or what is over it.
+ * The view itself is drawn between the two: an image inside the SVG would stay empty in Safari.
+ */
+function page(css: string, under: boolean): string {
   const root = document.getElementById('root');
   if (!root) throw new Error('nincs #root');
   const copy = root.cloneNode(true) as HTMLElement;
   const seen = Array.from(root.querySelectorAll<HTMLElement>('*')), made = Array.from(copy.querySelectorAll<HTMLElement>('*'));
   const shown = view();
+  const twin = (e: HTMLElement) => made[seen.indexOf(e)];
+  // From the view up to the page: these lie behind it, and what is beside them behind or before.
+  for (let e: HTMLElement | null = shown; e && e !== root; e = e.parentElement) {
+    if (!under) twin(e).style.background = 'none';
+    for (const o of Array.from(e.parentElement!.children)) if (o instanceof HTMLElement && o !== e && (under || depth(o) < depth(e))) twin(o).style.display = 'none';
+  }
   seen.forEach((from, i) => {
     const to = made[i];
-    if (from instanceof HTMLCanvasElement) {
-      const img = document.createElement('img');
-      if (from === shown) img.src = scene;
-      img.style.cssText = `${from.style.cssText};display:block;width:${from.clientWidth}px;height:${from.clientHeight}px`;
-      to.replaceWith(img);
-    } else if (from instanceof HTMLInputElement) {
+    if (from instanceof HTMLCanvasElement) to.style.visibility = 'hidden';
+    else if (from instanceof HTMLInputElement) {
       to.setAttribute('value', from.value);
       if (from.checked) to.setAttribute('checked', '');
     }
@@ -85,7 +93,7 @@ function page(scene: string): string {
   const w = window.innerWidth, h = window.innerHeight;
   copy.style.cssText = `position:relative;width:${w}px;height:${h}px;overflow:hidden;color-scheme:dark;font:16px serif;${document.documentElement.style.cssText}`;
   const style = document.createElement('style');
-  style.textContent = styles();
+  style.textContent = css;
   copy.prepend(style);
   const body = new XMLSerializer().serializeToString(copy);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject width="100%" height="100%">${body}</foreignObject></svg>`;
@@ -104,15 +112,18 @@ export async function takePicture(): Promise<string> {
   const scene = await shoot();
   const bare = scene?.toDataURL('image/jpeg', 0.85) ?? '';
   try {
-    // (WebP: where the view is see-through, the page's own background shows.)
-    const img = await loaded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(page(scene?.toDataURL('image/webp', 0.9) ?? ''))}`);
+    const css = styles(), layer = (under: boolean) => loaded(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(page(css, under))}`);
+    const box = view()?.getBoundingClientRect();
+    const [back, front] = await Promise.all([layer(true), layer(false)]);
     const k = Math.min(window.devicePixelRatio || 1, WIDTH / window.innerWidth);
     const to = document.createElement('canvas');
     to.width = Math.round(window.innerWidth * k);
     to.height = Math.round(window.innerHeight * k);
     const g = to.getContext('2d');
     if (!g) return bare;
-    g.drawImage(img, 0, 0, to.width, to.height);
+    g.drawImage(back, 0, 0, to.width, to.height);
+    if (scene && box) g.drawImage(scene, box.left * k, box.top * k, box.width * k, box.height * k);
+    g.drawImage(front, 0, 0, to.width, to.height);
     return to.toDataURL('image/jpeg', 0.82);
   } catch {
     return bare;

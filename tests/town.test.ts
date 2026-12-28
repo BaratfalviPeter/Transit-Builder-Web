@@ -311,3 +311,36 @@ describe('a big town', () => {
     expect(t.waysOver(cell(40, 25))).toBeNull();
   });
 });
+
+describe('a place with few homes of its colour', () => {
+  it('draws no more people than their cars can bring: on a good road it never shuts', () => {
+    for (const long of [10, 16, 22]) {
+      const t = town(), z = 14;
+      // Bare land: a cinema, a straight road, two purple homes at its end; nothing else turns up.
+      t.land.fill(Land.Grass);
+      t.arms.fill(0);
+      t.homes = [];
+      t.places = [];
+      t.gates = [];
+      const raw = t as unknown as { built: Int32Array; pieces: number; spawn: () => void; changed: () => void; addPlace: (k: string, x: number, z: number, r: number) => TownSim['places'][number]; addHome: (at: number, k: string) => { at: number } };
+      raw.built.fill(0);
+      raw.pieces = 999;
+      raw.spawn = () => undefined;
+      const p = raw.addPlace('cinema', 3, z, 0);
+      raw.changed();
+      const out = [0, 1, 2, 3, 4, 5, 6, 7].map((d) => t.to(p.at, d)).find((c) => c >= 0 && !raw.built[c] && (cellX(c) === cellX(p.at) || cellZ(c) === cellZ(p.at)))!;
+      const road = [p.at, ...Array.from({ length: long }, (_, i) => out + i)], end = road[road.length - 1];
+      for (const h of [raw.addHome(end + 1, 'cinema'), raw.addHome(end + TW, 'cinema')]) expect(t.link(end, h.at)).toBe(true);
+      for (let i = 1; i < road.length; i++) expect(t.link(road[i - 1], road[i])).toBe(true);
+      t.setOutside(6640, 1);
+      let shut = 0;
+      for (let i = 0; i < 9000; i++) {
+        t.tick(0.1);
+        if (p.shut !== null) shut++;
+      }
+      expect([long, shut]).toEqual([long, 0]);
+      expect(t.trips).toBeGreaterThan(100);
+      expect(t.flow).toBeGreaterThan(0.9);
+    }
+  });
+});

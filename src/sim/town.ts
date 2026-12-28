@@ -84,6 +84,12 @@ const HEAT_UP = 45, COOL_DOWN = 25, SHUT = 45;
 export const TRIP_PAY = 25;
 /** Cars of a home. */
 export const carsOf = (level: number) => level + 2;
+/**
+ * A place draws no more people than the cars of its colour can bring on good roads (`able`), so it never shuts for having
+ * too few homes. A visit: days for getting out, parking and turning, days per cell there and back; of a car's day only
+ * this share. A way round longer than this many times the bee line is the player's doing: it doesn't count as an excuse.
+ */
+const TRIP_FIXED = 4.4, TRIP_CELL = 0.8, CAR_SHARE = 0.75, ROUNDABOUT_WAY = 1.6;
 /** Goods: a market's shelves, a van's load; vans of a gate at first. */
 export const SHELF = 20, VAN_LOAD = 8, VANS = 2;
 /** Fewer of the people than this get where they want: jammed. */
@@ -1014,6 +1020,32 @@ export class TownSim {
     }
   }
 
+  /** Visits a day the cars of its colour can make to each place (by id); worked out every few days. */
+  private readonly can = new Map<number, number>();
+  private canAt = -Infinity;
+  private canRoads = -1;
+  /** Visits a day the homes' cars can make to a place, whatever the jams. */
+  able(p: Place): number {
+    if (this.day - this.canAt > 4 || this.canRoads !== this.roads || !this.can.has(p.id)) {
+      this.canAt = this.day;
+      this.canRoads = this.roads;
+      this.can.clear();
+      const pull = (q: Place) => 0.35 + 0.65 * q.size;
+      for (const q of this.places) {
+        // (Homes with several places of their colour share their cars among them.)
+        const share = pull(q) / this.places.reduce((n, o) => n + (o.kind === q.kind ? pull(o) : 0), 0), dist = this.traffic.field(q.at).dist;
+        let n = 0;
+        for (const h of this.homes) {
+          if (h.kind !== q.kind) continue;
+          const far = Math.hypot(cellX(h.at) - cellX(q.at), cellZ(h.at) - cellZ(q.at));
+          n += carsOf(h.level) / (TRIP_FIXED + TRIP_CELL * Math.min(dist[h.at], far * ROUNDABOUT_WAY));
+        }
+        this.can.set(q.id, n * share * CAR_SHARE);
+      }
+    }
+    return this.can.get(p.id)!;
+  }
+
   /** Vans of a gate: more as the town grows. */
   fleet = VANS;
   private live(dt: number): void {
@@ -1025,7 +1057,7 @@ export class TownSim {
     const grown = 1 + Math.max(0, this.people - USUAL) / 12_000;
     let need = 0;
     for (const p of this.places) {
-      const rate = PINS_A_DAY * (0.35 + 0.65 * p.size) * grown * Math.min(1, (this.day - this.woke) / WAKING);
+      const rate = Math.min(PINS_A_DAY * (0.35 + 0.65 * p.size) * grown, this.able(p)) * Math.min(1, (this.day - this.woke) / WAKING);
       if (p.kind === 'market') need += rate;
       if (p.shut !== null) {
         this.made += rate * dt;

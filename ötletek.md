@@ -40,7 +40,10 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 - 💡 **Buszsáv** (a próbavárosban KÉSZ, a sugárút közepén; a rendes játékban nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
 
-## A város újratervezése (a felhasználó ötlete, 2026-12-29; KÉSZ, kipróbálásra vár)
+## A város újratervezése (a felhasználó ötlete, 2026-12-29; csak a PRÓBAVÁROSBAN él)
+
+- **VISSZAVONVA a rendes játékból** (2026-12-29, a felhasználó döntése: „még bonyolultabb lett, semmivel nem élvezetesebb”): a rendes város megint a régi, magától növő; se szünnapos tervezés, se sugárút. A próbavárosban minden maradt, „majd egyszer lesz vele valami”.
+- Ha visszatérünk rá: a mostani, színes városból induljunk, elvenni kell belőle, nem hozzátenni; egyszerre egy változás, mindegyiket kipróbálja a felhasználó. Két ismert gond: a metró előtt szinte mindenki autózik; a házak össze-vissza állnak, ezért a villamos sok utat keresztez.
 
 - Szintlépéskor új, üres városrész nyílik; ünnep alatt utcát, sínt, megállót tervezel; a házak utána az utcáid köré épülnek. Új úttípus: sugárút, középen villamossal.
 - A járművek mozgásának javítása (parkolóba ugrás, oldalazó busz, hirtelen fékezés, egymásba lógó buszok) is ennek a része.

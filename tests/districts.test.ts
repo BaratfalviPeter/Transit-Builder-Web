@@ -1,4 +1,4 @@
-/** Planned towns: districts, planning in the holiday, homes along the streets, avenues. */
+/** Planned towns (the trial city, and towns saved while all of them were planned): districts, planning in the holiday, homes along the streets, avenues. */
 import { describe, expect, it } from 'vitest';
 import { CITY_LEVELS, CityDevelopment, GameState, HOLIDAY_DAYS, TerrainStore, type Item } from '../src/sim';
 import { AVENUE_MIN, GOODS, Land, TH, TW, TownSim, cell, cellX, cellZ } from '../src/sim/town';
@@ -97,11 +97,31 @@ describe('tervezés az ünnep alatt', () => {
 });
 
 describe('az ünnep vége', () => {
-  it('nem jár le magától, és csak kész tervvel lehet elindítani', () => {
-    const map = new TerrainStore({ seed: 5 }).getMap(), city = new CityDevelopment(map);
+  it('a rendes játékban nincs tervezés: a házak maguktól jönnek, az ünnep magától is véget ér', () => {
+    const city = new CityDevelopment(new TerrainStore({ seed: 5 }).getMap());
     city.setSides(['N']);
     for (const [it, n] of Object.entries(CITY_LEVELS[1].need)) city.deliver(it as Item, n);
     expect(city.rise()).toBe(true);
+    const day = (i: number) => city.advance(1, Date.UTC(1970, 0, 1) + i * 864e5);
+    day(1);
+    expect([city.town.districts, city.town.mixed, city.town.plan(), city.town.places.some((p) => p.site)]).toEqual([0, false, null, false]);
+    expect(city.town.homes.length).toBe(12);
+    expect(city.town.report()).toMatchObject({ cut: 0, cutPlaces: 0 });
+    for (let i = 2; i <= HOLIDAY_DAYS; i++) day(i);
+    expect(city.getSnapshot().holiday).toBeNull();
+    days(city.town, 60);
+    expect(city.town.homes.length).toBeGreaterThan(12);
+  });
+  it('a már tervezve elkezdett város úgy megy tovább: nem jár le magától, és csak kész tervvel lehet elindítani', () => {
+    const map = new TerrainStore({ seed: 5 }).getMap(), begun = new CityDevelopment(map), city = new CityDevelopment(map);
+    begun.setSides(['N']);
+    for (const [it, n] of Object.entries(CITY_LEVELS[1].need)) begun.deliver(it as Item, n);
+    expect(begun.rise()).toBe(true);
+    const plan = new TownSim();
+    plan.found(5, ['N'], CITY_LEVELS[1].people, true);
+    plan.rest();
+    city.importState(JSON.parse(JSON.stringify({ ...begun.exportState(), town: plan.exportState() })), map);
+    city.setSides(['N']);
     for (let i = 1; i <= HOLIDAY_DAYS + 40; i++) city.advance(1, Date.UTC(1970, 0, 1) + i * 864e5);
     expect(city.getSnapshot()).toMatchObject({ holiday: 0, level: 1 });
     // What is brought is still paid for in full.

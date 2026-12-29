@@ -103,33 +103,34 @@ const Plot = ({ x, y }: { x: number; y: number }) => (
   </g>
 );
 
+const PLAN: GuidePage = {
+  title: 'Hogyan épül az új városrész?',
+  lead: 'Szintlépéskor üres terület nyílik. Az ünnep alatt te húzod meg az utcákat, a házak utána épülnek melléjük.',
+  picture: (
+    <Pic>
+      <Road d="M20 107H470" />
+      {[60, 115, 170, 225, 280, 335].map((x) => <Plot key={x} x={x} y={66} />)}
+      {[60, 170, 280].map((x) => <Plot key={x} x={x} y={150} />)}
+      <House x={115} y={152} color={RED} k={0.8} />
+      <House x={225} y={152} color={GOLD} k={0.8} />
+      <House x={335} y={152} color={BLUE} k={0.8} />
+      <rect x={490} y={64} width={130} height={86} fill="#efe6c8" stroke={GREEN} strokeWidth={4} />
+      <rect x={552} y={14} width={4} height={92} fill="#8a7a60" />
+      <path d="M556 16H604V44H556Z" fill={GREEN} />
+      <T x={555} y={176} size={14}>🎒 ide iskola jön</T>
+    </Pic>
+  ),
+  facts: [
+    ['🚩', 'A zászló mutatja, hova épül majd a nagy épület. Mindegyikhez vezessen út.'],
+    ['🏠', 'A karók mutatják, hova épülhet ház: az utcák mellé, magától bekötve. Hogy melyik milyen színű lesz, az csak az ünnep után derül ki.'],
+    ['▶️', 'Akkor indíthatod el az életet, ha elég a házhely, és minden zászló be van kötve. Az ünnep magától nem jár le.'],
+    ['🎟️', 'Az ünnep alatt nincs jegybevétel, és a következő szint sem halad. Amit a városba viszel, azt kifizeti.'],
+    ['🌳', `Sugárút: két út, köztük szabad sáv, ${num(AVENUE_FROM)} lakostól. Utca csak ott keresztezi, ahol te átvezeted. A közepén fák nőnek, vagy villamos jár.`],
+    ['💾', 'A korábban elkezdett városokban a házak továbbra is maguktól, bárhol bukkannak fel.'],
+  ],
+};
+
 export const GUIDE: readonly GuidePage[] = [
-  {
-    title: 'Hogyan épül az új városrész?',
-    lead: 'Szintlépéskor üres terület nyílik. Az ünnep alatt te húzod meg az utcákat, a házak utána épülnek melléjük.',
-    picture: (
-      <Pic>
-        <Road d="M20 107H470" />
-        {[60, 115, 170, 225, 280, 335].map((x) => <Plot key={x} x={x} y={66} />)}
-        {[60, 170, 280].map((x) => <Plot key={x} x={x} y={150} />)}
-        <House x={115} y={152} color={RED} k={0.8} />
-        <House x={225} y={152} color={GOLD} k={0.8} />
-        <House x={335} y={152} color={BLUE} k={0.8} />
-        <rect x={490} y={64} width={130} height={86} fill="#efe6c8" stroke={GREEN} strokeWidth={4} />
-        <rect x={552} y={14} width={4} height={92} fill="#8a7a60" />
-        <path d="M556 16H604V44H556Z" fill={GREEN} />
-        <T x={555} y={176} size={14}>🎒 ide iskola jön</T>
-      </Pic>
-    ),
-    facts: [
-      ['🚩', 'A zászló mutatja, hova épül majd a nagy épület. Mindegyikhez vezessen út.'],
-      ['🏠', 'A karók mutatják, hova épülhet ház: az utcák mellé, magától bekötve. Hogy melyik milyen színű lesz, az csak az ünnep után derül ki.'],
-      ['▶️', 'Akkor indíthatod el az életet, ha elég a házhely, és minden zászló be van kötve. Az ünnep magától nem jár le.'],
-      ['🎟️', 'Az ünnep alatt nincs jegybevétel, és a következő szint sem halad. Amit a városba viszel, azt kifizeti.'],
-      ['🌳', `Sugárút: két út, köztük szabad sáv, ${num(AVENUE_FROM)} lakostól. Utca csak ott keresztezi, ahol te átvezeted. A közepén fák nőnek, vagy villamos jár.`],
-      ['💾', 'A korábban elkezdett városokban a házak továbbra is maguktól, bárhol bukkannak fel.'],
-    ],
-  },
   {
     title: 'Ki indul el, és mikor?',
     lead: 'Minden ház a saját színű helyekre küldi a lakóit: több ház, nagyobb forgalom.',
@@ -335,6 +336,9 @@ export const GUIDE: readonly GuidePage[] = [
   },
 ];
 
+/** Where the player plans the districts. */
+export const PLANNED_GUIDE: readonly GuidePage[] = [PLAN, ...GUIDE];
+
 /** The same where homes have no colour (sim/townPeople.ts): what is different there is said differently. */
 const change = (page: GuidePage, to: Partial<GuidePage>, facts: Record<string, ReactNode> = {}): GuidePage => ({ ...page, ...to, facts: page.facts.map(([icon, text]) => [icon, facts[icon] ?? text]) });
 export const MIXED_GUIDE: readonly GuidePage[] = [
@@ -370,13 +374,13 @@ export const MIXED_GUIDE: readonly GuidePage[] = [
       ['👪', `Egy autó egy ${PARTY} fős társaság. A megállóban ezért látsz helyette három embert.`],
     ],
   },
-  change(GUIDE[0], {}, {
+  change(PLAN, {}, {
     '🚩': 'Az első városrészben az épületek már állnak, de egyetlen utca sincs: azt mind te húzod, a kapuig is. Később zászló mutatja, hova épül a nagy épület.',
     '🏠': 'A karók mutatják, hova épülhet ház: az utcák mellé, magától bekötve.',
     '🌳': `Sugárút: két út, köztük szabad sáv, ${num(AVENUE_FROM)} lakostól. A közepén fák nőnek, buszsáv fut, vagy villamos jár.`,
     '💾': 'Ezek a szabályok egyelőre csak a próbavárosban élnek.',
   }),
-  change(GUIDE[2], {
+  change(GUIDE[1], {
     lead: 'Indulás előtt összevetik a kettőt, de nem mindenki ugyanúgy.',
     picture: (
       <table>
@@ -399,10 +403,10 @@ export const MIXED_GUIDE: readonly GuidePage[] = [
   }, {
     '🏠': 'Akinek nincs autója, mindig felszáll, ha van mire. Ha nincs, elvitetik magukat, és ugyanúgy egy autó megy velük.',
   }),
-  change(GUIDE[3], {}, { '🗺️': <><b>Nem oda megy a vonal:</b> oda kell vinnie, ahova épp mennének. Legfeljebb kétszer szállnak át.</> }),
-  change(GUIDE[4], {}, {
+  change(GUIDE[2], {}, { '🗺️': <><b>Nem oda megy a vonal:</b> oda kell vinnie, ahova épp mennének. Legfeljebb kétszer szállnak át.</> }),
+  change(GUIDE[3], {}, {
     '🎨': 'Ahol két nagy áramlás útja keresztezi egymást, ott várnak a legtöbbet.',
     '🚌': 'A busz ugyanebben a sorban áll. Kivéve a buszsávot egy sugárút közepén: ott csak a keresztező utcáknál kell várnia.',
   }),
-  ...GUIDE.slice(5),
+  ...GUIDE.slice(4),
 ];

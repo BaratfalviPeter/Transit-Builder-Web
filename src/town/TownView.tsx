@@ -443,7 +443,8 @@ function Inside({ town }: { town: TownSim }) {
     Object.assign(look, { x: x + Math.cos(look.az) * aside, z: z - Math.sin(look.az) * aside });
   };
   const dock: Array<{ tool: Exclude<Tool, null>; id: string; icon: string; label: string; good?: Good; cost?: string; shut?: boolean; hint: string }> = [
-    ...GOOD_KINDS.map((g) => ({ tool: (g === 'bridge' ? 'road' : g) as Exclude<Tool, null>, id: g, icon: GOODS[g].icon, label: GOODS[g].label, good: g, hint: GOODS[g].hint, ...(g === 'avenue' ? { good: undefined, shut: city.population < AVENUE_FROM, cost: city.population < AVENUE_FROM ? `${AVENUE_FROM.toLocaleString('hu-HU')} 👥` : `${money(GOODS.avenue.price + 2 * GOODS.road.price)} / mező` } : {}) })),
+    // (An avenue: only where the town is planned.)
+    ...GOOD_KINDS.filter((g) => g !== 'avenue' || town.districts > 0).map((g) => ({ tool: (g === 'bridge' ? 'road' : g) as Exclude<Tool, null>, id: g, icon: GOODS[g].icon, label: GOODS[g].label, good: g, hint: GOODS[g].hint, ...(g === 'avenue' ? { good: undefined, shut: city.population < AVENUE_FROM, cost: city.population < AVENUE_FROM ? `${AVENUE_FROM.toLocaleString('hu-HU')} 👥` : `${money(GOODS.avenue.price + 2 * GOODS.road.price)} / mező` } : {}) })),
     ...RIDE_KINDS.map((k) => ({ tool: k, id: k, icon: RIDES[k].icon, label: RIDES[k].label, cost: town.transit.lock(k) ? `${RIDES[k].from.toLocaleString('hu-HU')} 👥` : `${town.transit.lines.filter((l) => l.kind === k).length} vonal · ${town.transit.stopsOf(k).size} 🚏`, shut: town.transit.lock(k) !== null, hint: RIDES[k].hint })),
     ...(town.mixed ? [{ tool: 'lane' as const, id: 'lane', icon: '🟥', label: 'Buszsáv', shut: city.population < AVENUE_FROM, cost: city.population < AVENUE_FROM ? `${AVENUE_FROM.toLocaleString('hu-HU')} 👥` : `${money(GOODS.road.price)} / mező`, hint: HINT.lane }] : []),
     { tool: 'erase', id: 'erase', icon: '🧹', label: 'Bontás', hint: HINT.erase },
@@ -624,7 +625,7 @@ function Inside({ town }: { town: TownSim }) {
       )}
 
       {!founded ? null : ride ? <LinesCard town={town} kind={ride} acts={lineActs} poor={(n) => !game.canAfford(n)} onClose={() => setTool('road')} /> : about ? <TripsCard town={town} trips={trips} open={at} onOpen={openPlace} onGuide={() => setGuide(0)} onClose={() => setAbout(false)} /> : <Report town={town} r={report} feast={feast} trips={trips} onOpen={toggleAbout} flows={flowing} onFlows={toggleFlows} />}
-      {guide !== null && <TownGuide mixed={town.mixed} page={guide} onPage={setGuide} onClose={() => setGuide(null)} />}
+      {guide !== null && <TownGuide town={town} page={guide} onPage={setGuide} onClose={() => setGuide(null)} />}
 
       <div className="fv-bottom">
         {ride && (

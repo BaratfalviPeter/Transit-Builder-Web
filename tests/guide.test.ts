@@ -148,7 +148,7 @@ describe('fejezetek', () => {
     // What the first chapter would have built is asked for when it is needed.
     n.stop(guide.placeOf(n.terrain.getMap(), 'factory')!, guide.placeOf(n.terrain.getMap(), 'city')!);
     expect(n.look()).toBe('factory road');
-    expect(guide.getSnapshot().hint).toMatch(/előbb rakodó kell ide is: a fatelep és a város/);
+    expect(guide.getSnapshot().hint).toMatch(/előbb rakodó kell ide is: a fatelep\./);
     for (const c of CHAPTERS.slice(1)) {
       guide.pass();
       expect(guide.claim()).toBe(c.reward);
@@ -156,6 +156,42 @@ describe('fejezetek', () => {
     expect(guide.over).toBe(true);
     guide.pass();
     expect(guide.claim()).toBe(0);
+  });
+
+  it('a gyár egy másik fatelephez is köthető; hogy a városig is kell út, azt külön feladat mondja meg', () => {
+    n = new Newcomer(3);
+    const { guide, terrain, transport, production } = n, map = () => terrain.getMap();
+    const first = guide.placeOf(map(), 'mill')!, city = guide.placeOf(map(), 'city')!;
+    const mill = n.stop(first, city), gate = n.stop(city, first);
+    n.join(mill, gate);
+    production.mill(map(), mill.anchor).settle(16);
+    line(transport, 'truck', [mill, gate], 1, true);
+    guide.pass();
+    guide.claim();
+    // Another mill, never started, and the factory: a network of their own.
+    const mills = map().cells.flatMap((r, x) => r.flatMap((c, z) => (c === CellType.LumberMill && String([x, z]) !== String(first) ? [[x, z] as const] : [])));
+    const at = guide.placeOf(map(), 'factory')!, far = (a: readonly number[]) => Math.hypot(a[0] - at[0], a[1] - at[1]);
+    const other = mills.sort((a, b) => far(a) - far(b))[0];
+    const works = n.stop(at, other), second = n.stop(other, at);
+    expect(n.look()).toBe('factory road');
+    n.join(second, works);
+    expect(n.look()).toBe('factory line');
+    line(transport, 'truck', [second, works], 1, true);
+    n.days(1);
+    expect(n.look()).toBe('factory in');
+    production.floor(works.anchor).settle(16);
+    expect(n.look()).toBe('goods road');
+    expect(guide.getSnapshot().count).toEqual([4, 4, 'vég bekötve']);
+    expect(guide.getSnapshot().hint).toMatch(/a gyár és a város útjai még nem érnek össze/);
+    n.join(works, gate);
+    expect(n.look()).toBe('goods line');
+    line(transport, 'truck', [works, gate], 1, true);
+    n.days(1);
+    expect(n.look()).toBe('goods');
+    expect(guide.getSnapshot().hint).toMatch(/ahonnan a gyár a deszkát kapja, még nem termel/);
+    production.mill(map(), second.anchor).settle(16);
+    n.look();
+    expect(guide.getSnapshot().hint).toMatch(/^Amíg vársz/);
   });
 
   it('az úthoz a rakodó mindkét vége kell: a feladat megmondja, melyik hiányzik', () => {

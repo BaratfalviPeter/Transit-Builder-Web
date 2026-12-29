@@ -111,6 +111,27 @@ export function CityProgress({ city, dev }: { city: CitySnapshot; dev: CityDevel
       </div>
     );
   const checks = site?.parts ?? next?.checks;
+  if (dev.trial)
+    return (
+      <div className="cty">
+        <LevelSteps level={level} />
+        {checks?.map((c) => <CheckRow key={c.id} c={c} founded />)}
+        <p className="cty__note">🧪 Pénz, áram és áru mindig van. {next ? 'A következő szintre bármikor léphetsz.' : 'Ez a legnagyobb szint.'}</p>
+        {next && (
+          <button
+            type="button"
+            className="cty__go"
+            onClick={() => {
+              if (!dev.rise()) return;
+              dev.town.welcome();
+              play('goal');
+            }}
+          >
+            ⬆ {n0(CITY_LEVELS[next.level].people)} lakos ({next.level}. szint)
+          </button>
+        )}
+      </div>
+    );
   if (!checks)
     return (
       <div className="cty">

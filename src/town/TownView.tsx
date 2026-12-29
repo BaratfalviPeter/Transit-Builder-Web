@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { CITY_LEVELS, CellType, cityWindow, useCity, useCityWindow, useCitySnapshot, useGame, useGameSnapshot, useInteriorSnapshot, useInteriorStore, useTerrainStore, type GameSpeed } from '../sim';
+import { CITY_LEVELS, CellType, cityWindow, useCity, useCityWindow, useCitySnapshot, useGame, useGameSnapshot, useInteriorSnapshot, useCityTrial, useInteriorStore, useSave, useTerrainStore, type GameSpeed } from '../sim';
 import { PARTY, RIDES, RIDE_KINDS, type Line, type Plan, type Ride } from '../sim/transit';
 import { AVENUE_FROM, DISTRICTS, GOODS, GOOD_KINDS, KINDS, TH, TW, cell, inTown, patience, type Good, type Place, type TownReport, type TownSim } from '../sim/town';
 import { play } from '../audio/engine';
@@ -42,8 +42,9 @@ export function TownView() {
   const { open } = useInteriorSnapshot();
   const map = useTerrainStore().getMap();
   const city = useCity();
+  const trial = useCityTrial();
   useCitySnapshot();
-  return open && map.cells[open[0]][open[1]] === CellType.CityCenter ? <Inside key={`${open.join()} ${city.town.founded}`} town={city.town} /> : null;
+  return open && map.cells[open[0]][open[1]] === CellType.CityCenter ? <Inside key={`${open.join()} ${city.town.founded} ${trial}`} town={city.town} /> : null;
 }
 
 // ---------------------------------------------------------------- 3D
@@ -197,6 +198,7 @@ function Inside({ town }: { town: TownSim }) {
   const snap = useGameSnapshot();
   const city = useCitySnapshot();
   const dev = useCity();
+  const save = useSave();
   const q = useQuality();
   useSyncExternalStore(town.subscribe, town.getVersion);
   const eco = q.preset === 'eco';
@@ -237,8 +239,8 @@ function Inside({ town }: { town: TownSim }) {
 
   const close = useCallback(() => {
     setLeaving(true);
-    setTimeout(() => store.close(), 220);
-  }, [store]);
+    setTimeout(() => (dev.trial ? save.leaveTrial() : store.close()), 220);
+  }, [store, dev, save]);
   useEffect(() => {
     if (snap.bankrupt) store.close();
   }, [snap.bankrupt, store]);
@@ -543,7 +545,7 @@ function Inside({ town }: { town: TownSim }) {
 
       <div className="ui-card fv-top">
         <b>
-          {CITY_LEVELS[level].icon} {founded ? 'A város belseje' : 'A városod telke'}
+          {dev.trial ? '🧪' : CITY_LEVELS[level].icon} {dev.trial ? 'Próbaváros' : founded ? 'A város belseje' : 'A városod telke'}
         </b>
         {founded && <span>👥 {city.population.toLocaleString('hu-HU')} lakos</span>}
         <span className={`fv-money${snap.money < 0 ? ' is-minus' : ''}`}>{money(snap.money)}</span>
@@ -556,7 +558,7 @@ function Inside({ town }: { town: TownSim }) {
         </span>
       </div>
       <button type="button" className="ui-card fv-close" onClick={close} title="Esc">
-        ← Vissza a térképre
+        {dev.trial ? '← Vissza a játékodhoz' : '← Vissza a térképre'}
       </button>
 
       <div className="twn-left">
@@ -565,6 +567,11 @@ function Inside({ town }: { town: TownSim }) {
             {CITY_LEVELS[level].icon} {levelName(level)}
           </b>
           <CityProgress city={city} dev={dev} />
+          {dev.trial && (
+            <button type="button" className="twn-again" onClick={() => save.enterTrial(true)} title="Eldobja ezt a próbavárost, és egy másikkal kezdi elölről">
+              ↺ Új próbaváros
+            </button>
+          )}
         </div>
       </div>
 

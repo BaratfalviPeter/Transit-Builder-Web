@@ -93,6 +93,21 @@
   cursor: pointer;
 }
 
+/* (The trial city: start over.) */
+.twn .twn-again {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #aeb6c4;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.twn .twn-again:hover {
+  color: #fff;
+}
+
 /* ---- planning: flags, districts */
 .fv-pin.twn-site {
   color: #b2442f;

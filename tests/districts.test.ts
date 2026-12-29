@@ -1,6 +1,6 @@
 /** Planned towns: districts, planning in the holiday, homes along the streets, avenues. */
 import { describe, expect, it } from 'vitest';
-import { CITY_LEVELS, CityDevelopment, HOLIDAY_DAYS, TerrainStore, type Item } from '../src/sim';
+import { CITY_LEVELS, CityDevelopment, GameState, HOLIDAY_DAYS, TerrainStore, type Item } from '../src/sim';
 import { AVENUE_MIN, GOODS, Land, TH, TW, TownSim, cell, cellX, cellZ } from '../src/sim/town';
 import { Mayor } from './helpers/mayor';
 
@@ -110,6 +110,32 @@ describe('az ünnep vége', () => {
     expect(new Mayor(city.town).prepare()).toBe(true);
     expect(city.startLife()).toBe(true);
     expect(city.getSnapshot().holiday).toBeNull();
+  });
+});
+
+describe('próbaváros', () => {
+  it('gombnyomásra lép a következő szintre, a tervezés megmarad, és a végére ér', () => {
+    const city = new CityDevelopment(new TerrainStore({ seed: 5 }).getMap()), m = new Mayor(city.town);
+    city.startTrial(new TerrainStore({ seed: 6 }).getMap());
+    for (let level = 1; level <= 5; level++) {
+      expect(city.getSnapshot()).toMatchObject({ level, population: CITY_LEVELS[level].people, ready: false });
+      expect(city.rise()).toBe(false);
+      expect(m.prepare()).toBe(true);
+      expect(city.startLife()).toBe(true);
+      // Nothing is brought, no plant runs, and still it only asks whether people get about.
+      city.advance(1, Date.UTC(1900, 0, level));
+      expect(city.getSnapshot()).toMatchObject({ ready: level < 5, lit: true });
+      if (level < 5) expect(city.getSnapshot().next!.checks.map((c) => c.id)).toEqual(['trips']);
+      expect(city.rise()).toBe(level < 5);
+    }
+  });
+  it('a pénz nem fogy el, és a mentésbe is szám kerül', () => {
+    const g = new GameState(100);
+    g.setEndless();
+    expect(g.spend(5e6)).toBe(true);
+    g.closeMonth({ upkeep: 1e5, running: 0, lineCost: {} });
+    expect([g.getMoney(), g.canAfford(1e12), g.isBankrupt()]).toEqual([Infinity, true, false]);
+    expect(JSON.parse(JSON.stringify(g.exportState())).money).toBe(1e9);
   });
 });
 

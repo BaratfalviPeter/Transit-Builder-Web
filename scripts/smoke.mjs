@@ -378,6 +378,14 @@ async function play(name, stored, only) {
     await page.waitForTimeout(4000);
     check(/mp$/.test(was) && (await text()) !== was, `a játékidő számol (${was} → ${await text()})`);
     await page.screenshot({ path: `${out}dev.png` });
+    // The trial city: a town of its own, and the player's game waits for them.
+    const mine = () => page.evaluate(() => JSON.parse(localStorage.getItem('transit-builder:save')).map.seed), seed = await mine();
+    const bar = await page.locator('.ui-bar').first().innerText();
+    await page.getByText('Próbaváros (csak a belseje)').click();
+    check(await page.locator('.fv-top', { hasText: '∞' }).waitFor({ timeout: 60_000 }).then(() => true, () => false), 'próbaváros: végtelen pénzzel nyílik');
+    await page.getByText('Vissza a játékodhoz').click();
+    await page.locator('.fv').waitFor({ state: 'detached', timeout: 60_000 });
+    check((await mine()) === seed && (await page.locator('.ui-bar').first().innerText()).split('\n')[0].slice(0, 4) === bar.slice(0, 4), 'próbaváros után a játék ott folytatódik, ahol volt');
     await page.keyboard.press('0');
   }
   if (stored) await bug(page, 'Nagy térkép');

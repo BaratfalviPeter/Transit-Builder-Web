@@ -205,6 +205,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 - **Város:** árut, deszkát és benzint vesz. A kártyája **havonta** számol (az utolsó két hónap átlaga). Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár. 5000 lakos fölött a kereslet és az áramigény már lassabban nő.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
 - **Hangok és zene**, **grafikai fokozat** (Automatikus / Energiatakarékos / Kiegyensúlyozott / Maximum; az automatikus magától könnyebbre vált, és szól, ha tartósan akad a kép) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
+- **Próbaváros** (0 → Dev): csak a város belseje, végtelen pénzzel, árammal és áruval; gombnyomásra jön a következő szint. Külön mentése van, a játékod közben változatlanul vár.
 - **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is. Ugyanott **fájlba is mentheted**, és onnan vissza is töltheted: így másik gépen is folytathatod, vagy elküldheted valakinek.
 
 ## Vezérlés

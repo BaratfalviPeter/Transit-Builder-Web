@@ -10,6 +10,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useTransport, type TerrainMap } from '../sim';
 import { flowNet, flowValues, valueAt, type FlowNet, type Pt } from './trafficFlow';
+import { roadRise } from './crossings';
 import { groundAtGrid } from './railGeometry';
 
 /** Colour by the share of the time the vehicles stand there. */
@@ -49,7 +50,7 @@ function ribbon(net: FlowNet, map: TerrainMap, cellSize: number, width: number, 
     pos.push((x - half) * cellSize, y, (z - half) * cellSize);
     src.push({ chain, at, side });
   };
-  const yAt = ([x, z]: Pt) => (groundAtGrid(map, x, z) + LIFT) * cellSize;
+  const yAt = ([x, z]: Pt) => (groundAtGrid(map, x, z) + roadRise(map, x, z) + LIFT) * cellSize;
   net.chains.forEach((c, ci) => {
     const n = c.pts.length;
     const loop = c.nodes[0] === c.nodes[c.nodes.length - 1];

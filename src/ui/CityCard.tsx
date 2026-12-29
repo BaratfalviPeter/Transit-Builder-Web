@@ -19,7 +19,7 @@ export function formatPower(mw: number): string {
 
 const CHECK = {
   power: { icon: '⚡', label: 'Áram', title: 'Az áramnak, amit a város kér, legalább ennyi részét adják az erőművek' },
-  trips: { icon: '🚗', label: 'Odaérnek', title: 'Akik bent el akarnak jutni valahova, azoknak legalább ennyi része odaér: ezen a bent épített utak és vonalak segítenek' },
+  trips: { icon: '🚗', label: 'Odaérnek', title: 'Akik bent el akarnak jutni valahova, azoknak legalább ennyi része odaér. Akinek a háza nincs bekötve, az sehova nem ér oda' },
 } as const;
 
 /** One thing the next level asks for: "🛒 Áru ▓▓▓░ 42 / 50". (`now` is rounded down: what looks enough is enough.) */

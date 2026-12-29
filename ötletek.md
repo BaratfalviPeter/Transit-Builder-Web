@@ -30,12 +30,17 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.
 - **Pénz hangolása (a háttere):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
+- **Tesztelői csomag: KÉSZ** (2026-12-29): egyetlen link (`/teszt/`): indítás, 🐞, nyolc kérdés. Az átküldhető üzenet: `docs/tesztelok.md`. Következik: 2–3 ember kipróbálja.
 - **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
 - **A város kívülről**: KÉSZ: [`docs/tervek/varos-kivulrol`](docs/tervek/varos-kivulrol/README.md) (utcák, főtér, háztömbök, öt szint).
 
 ## A város közlekedése (a „Közlekedés” fül kész, 2026-12-28: [`docs/tervek/varos-kozlekedes`](docs/tervek/varos-kozlekedes/README.md))
 
 - 💡 **Buszsáv** (ötlet, nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
+
+## „Odaérnek” 98% rossz úthálózattal is: KÉSZ (2026-12-29, a felhasználóval megbeszélve, kipróbálásra vár)
+
+Az embereket most a házak küldik (nem a hely kéri a lakosság szerint), és a bekötetlen ház lakói „nem értek oda”-nak számítanak; a forgalom kicsit nagyobb. A felhasználó 6640 lakosú városa: 98% helyett 400 nap alatt 80% alá esik; csak bekötve minden házat ~76%, okosabb utakkal vagy új vonalakkal ~90%.
 
 ## A NAGY CÉL: megyék (a felhasználó ötlete, 2026-12-27; terv, még nincs elkezdve)
 

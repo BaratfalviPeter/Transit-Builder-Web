@@ -36,6 +36,7 @@ import {
   type Line,
   type TerrainMap,
 } from '../sim';
+import { roadRise } from './crossings';
 import { groundAtGrid } from './railGeometry';
 import { DECK_LIFT, GHOST } from './Structures';
 import { CELL_STYLE } from './terrainStyle';
@@ -132,7 +133,7 @@ function TruckView({ id, colors, home, map, cellSize }: { id: number; colors: Tr
     tr.visible = tl.visible = true;
     const deck = span ? (span.kind === 'bridge' ? FLAT_TOP + span.level + DECK_LIFT + 0.008 : FLAT_TOP + floorOf(map, span) + ROAD_TOP) : null;
     // On an oil depot's lot the trucks drive on its asphalt (a hair above the road's).
-    const ground = (x: number, z: number) => deck ?? groundAtGrid(map, x, z) + (oilLot.has(Math.round(x) * map.size + Math.round(z)) ? OIL_SLAB : ROAD_TOP);
+    const ground = (x: number, z: number) => deck ?? groundAtGrid(map, x, z) + (oilLot.has(Math.round(x) * map.size + Math.round(z)) ? OIL_SLAB : ROAD_TOP + roadRise(map, x, z));
     const gh = ground(p.x, p.z);
     const ty = trailerYaw(drag, p, t.depot?.phase === 'back');
     const ax = p.x - Math.cos(ty) * TRAILER_AXLE, az = p.z + Math.sin(ty) * TRAILER_AXLE;

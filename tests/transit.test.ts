@@ -209,3 +209,20 @@ describe('a big city', () => {
     }
   });
 });
+
+describe('a bus stop', () => {
+  it('goes on a straight street only; one that is there already stays', () => {
+    const t = town(), T = t.transit, spot = cell(4, 4), c = (x: number, z: number) => spot + (cell(x, z) - cell(0, 0));
+    // An L of five cells on free grass.
+    const legs = [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]].map(([x, z]) => c(x, z));
+    for (const at of legs) t.land[at] = Land.Grass;
+    for (let i = 1; i < legs.length; i++) expect(t.link(legs[i - 1], legs[i])).toBe(true);
+    expect(T.stopProblem('bus', legs[1])).toBeNull();
+    expect(T.stopProblem('bus', legs[2])).toMatch(/egyenes/);
+    expect(T.stopProblem('bus', legs[0])).toMatch(/egyenes/);
+    expect(T.place('bus', legs[1])).toBe(true);
+    t.erase(legs[0]);
+    expect(T.stopAt('bus', legs[1])).not.toBeNull();
+    expect(T.stopProblem('bus', legs[1])).toBeNull();
+  });
+});

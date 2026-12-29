@@ -26,6 +26,8 @@ npm run bot -- 3 1500 15000 guide # ugyanez, az első négy fejezettel, ahogy eg
 A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egyszer:
 `npx playwright install chromium`.
 
+**Tesztelőknek:** a játék oldalán a `/teszt/` cím (`public/teszt/`) mutatja, hogyan induljanak és mit küldjenek vissza; az átküldhető üzenet: [`docs/tesztelok.md`](docs/tesztelok.md).
+
 ## Első lépések a játékban
 
 A játék 1970-ben indul, egy nap egy másodperc. Új játéknál választhatsz:
@@ -92,7 +94,7 @@ A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban
 
 ### Az erőmű belseje
 
-- Kijelölés → erőműre kattintva **„Belépés az erőműbe”**. Üresen indul, és amíg nem raktad össze, a városnak nincs árama: **kazán → gőzcső → gőzgép → generátor**, a gép oldalától pedig **vízcső** vissza a kazánhoz. A szenet **fűtők** lapátolják. Kész erőmű nincs, a kártya lépésenként segít.
+- Kijelölés → erőműre kattintva **„Belépés az erőműbe”**. Üresen indul, és amíg nem raktad össze, a városnak nincs árama: **kazán → gőzcső → gőzgép → generátor**, a gép oldalától pedig **vízcső** vissza a kazánhoz. A szenet **fűtők** lapátolják, később **szénszalag** hozza, és robotkar rakja a tűzre. Kész erőmű nincs, a kártya lépésenként segít.
 - **Magától szabályoz:** annyi szenet éget, amennyi áramot a város kér. A nyomásmérőt nem kell figyelni, semmi nem robban fel; ha kevés az áram vagy a szén, a 🔔 szól, és megmutatja, hol a baj.
 - **Csövek:** csak ott kapcsolódnak, ahová húzod őket, egymás mellett is elférnek. Csővel a kézben nyíl mutatja, hol hiányzik még; a piros sapka nyitott véget jelent.
 - **Számít az elrendezés:** a szénhez közel gyorsabban etetnek, a hosszú gőzcső kihűl, egy cső pedig csak egy kazán gőzét viszi el. A kártya megmondja, mi a szűk keresztmetszet.
@@ -145,7 +147,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 
 - **Egyre több az autó.** Ha valahová túl sokan várnak hiába, megtelik a piros kör, és egy időre bezár. Segít a második út, a lámpa, a körforgalom és a házak fölött futó gyorsút.
 - **Ki hova megy?** Minden ház a tetője színének megfelelő helyre jár, és amelyik helyen várnak, oda mindig a legközelebbi szabad autó indul. Vidd az egeret egy házra vagy helyre: kirajzolja az útjukat. Jó szabály: a színek minél kevesebb közös úton menjenek.
-- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
+- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (buszmegálló csak egyenes utcára kerülhet; villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
 
   | | Mikortól | Férőhely | Jellemzője |
   |---|---|---|---|
@@ -156,7 +158,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 - **Az emberek maguk döntenek:** ha a vonallal gyorsabb (a sétát és a várakozást is számolva), otthon hagyják az autót. Átszállni is tudnak. A jegyek a fenntartásnak csak egy részét hozzák vissza: a haszon a kevesebb dugó.
 - **📊 Közlekedés** (K): ki mivel jár, helyenként mennyi idő odaérni autóval és tömegközlekedéssel, miből áll össze, és miért. Az okot megmondja, a megoldást neked kell kitalálni. A „Hogyan működik?” hét rövid oldalon leírja a szabályokat.
 - **Az árut furgonok hordják** a kapuktól a piacokra. Kapu ott van, ahol kint megálló áll a város oldalán.
-- **Visszahat a térképre:** a következő szinthez az emberek 80%-ának oda kell érnie, ahova menne, és ne legyen sok bekötetlen ház. A lakók utazásai pénzt is hoznak.
+- **Visszahat a térképre:** a következő szinthez az emberek 80%-ának oda kell érnie, ahova menne. Az embereket a házak küldik: több ház, nagyobb forgalom, és akinek a háza nincs bekötve, az sehova nem ér oda. A lakók utazásai pénzt is hoznak.
 
 ### Utak
 

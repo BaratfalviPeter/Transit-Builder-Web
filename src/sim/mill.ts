@@ -115,8 +115,8 @@ export const LANE_A = 3.55;
 export const LANE_B = -12.4;
 export const CROSS_L = -12.7;
 export const CROSS_R = 20.2;
-const COLS: ReadonlyArray<readonly [number, number]> = [[-11.6, -4.2], [-21.2, -13.8], [-29.2, -21.8], [3.8, 11.2], [11.8, 19.2], [21.2, 28.6]];
-const ROWS: ReadonlyArray<readonly [number, number]> = [[5, 11.6], [-4.3, 2.1], [-11.1, -4.9], [-19.9, -13.7]];
+const COLS: ReadonlyArray<readonly [number, number]> = [[-10.8, -4.2], [-21.6, -14.9], [-29.3, -22.2], [3.8, 11.2], [11.8, 19.2], [21.2, 28.6]];
+const ROWS: ReadonlyArray<readonly [number, number]> = [[6.1, 12.1], [-4.4, 1.3], [-10, -4.9], [-20.3, -14.9]];
 const LAND: ReadonlyArray<readonly [PlotType, number, number]> = [
   ['near', 0, 0], ['near', 0, 1], ['river', 0, 2], ['river', 0, 3],
   ['near', 1, 0], ['near', 1, 1], ['near', 1, 2], ['oak', 1, 3],
@@ -174,8 +174,10 @@ export type Tip = 'pond' | 'left' | 'right';
 export const TIPS: Record<Tip, XZ> = { pond: [-3.6, LANE_A], left: [-3.6, LANE_B], right: [2.9, LANE_B] };
 export const tipOf = (p: PlotDef): Tip => (isFarBank(p) ? 'right' : p.row <= 1 ? 'pond' : 'left');
 /** The way from a plot's landing to the water (points along the lanes). */
-export function wayOf(p: PlotDef): XZ[] {
-  const [mx, mz] = middle(p);
+export function wayOf(p: PlotDef, kind: 'horse' | 'truck' = 'horse'): XZ[] {
+  const [, mz] = middle(p);
+  // (Trucks load farther from the water: another one has room to turn there.)
+  const mx = kind === 'truck' && p.col === 0 ? p.x0 + 1 : middle(p)[0];
   if (p.col === 5 && p.row <= 1) return [[CROSS_R, mz], [CROSS_R, LANE_B], TIPS.right];
   return [[mx, p.row <= 1 ? LANE_A : LANE_B], TIPS[tipOf(p)]];
 }
@@ -205,6 +207,26 @@ export function along(pts: readonly XZ[], d: number): { x: number; z: number; dx
   return { x: pts[0][0], z: pts[0][1], dx: 1, dz: 0 };
 }
 
+// Horses have a path of their own beside the trucks' road, each with its own
+// bridge and tipping place: they meet only where a road turns across a path.
+
+type Kind = 'horse' | 'truck';
+/** How far the road / the path is from the lane's middle (the horses are on the inner side of the round). */
+export const APART = 1.43;
+const APART_X = 1;
+/** They keep to the right: this far from the middle of their road. */
+export const KEEP: Record<Kind, number> = { horse: 0.46, truck: 0.62 };
+const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+/** The same way, on the road of the trucks / the path of the horses. */
+export function roadFor(kind: Kind, pts: readonly XZ[]): XZ[] {
+  const s = kind === 'truck' ? 1 : -1;
+  return pts.map(([x, z]) => {
+    const a = same(z, LANE_A), b = same(z, LANE_B);
+    const pond = a && same(x, TIPS.pond[0]) && kind === 'horse';
+    return [pond ? -2.3 : same(x, CROSS_L) ? x - s * APART_X : x, z + (Number(a) - Number(b)) * s * APART];
+  });
+}
+
 // ---------------------------------------------------------------- people, vehicles, machines
 
 export type CrewKind = 'cutter' | 'planter' | 'horse' | 'truck';
@@ -221,6 +243,17 @@ export const HAUL: Record<'horse' | 'truck', { load: number; speed: number; stan
   horse: { load: 4, speed: 2.2, stand: 1.5, reach: 16 },
   truck: { load: 16, speed: 4.4, stand: 3, reach: Infinity },
 };
+/** The logs' own trips, one for every horse and truck: only these count, always in the same time. What is seen on the road (`Hauler`) merely acts them out. */
+export interface Trip {
+  kind: 'horse' | 'truck';
+  phase: 'idle' | 'go' | 'load' | 'back' | 'tip';
+  t: number;
+  T: number;
+  tip: Tip;
+  plot: number;
+  /** Logs on it. */
+  n: number;
+}
 const FELL = 4.2;
 const PLANT = 2.2;
 const WALK = 3;
@@ -299,17 +332,87 @@ export interface Worker {
   plot: number;
   spot: number;
 }
+/** A horse or a truck as it is seen: it waits for the others, but brings in nothing (see `Trip`). */
 export interface Hauler {
   id: number;
   kind: 'horse' | 'truck';
   phase: 'idle' | 'go' | 'load' | 'back' | 'tip';
+  /** Seconds of standing (loading, tipping), and of how many. */
   t: number;
   T: number;
+  /** How far it is along `way` (idle: how far it moved up from the water). */
+  d: number;
+  /** It came to its landing from beyond it: it need not turn there. */
+  faces: boolean;
+  /** Seconds it has been waiting for somebody in its way. */
+  held: number;
   tip: Tip;
   plot: number;
-  /** Logs on it. */
+  /** Logs on it, and how many it goes for. */
   n: number;
+  takes: number;
   way: XZ[];
+}
+/** Seconds of turning round: after it arrives at a landing, and after it has tipped. */
+const TURN: Record<Kind, number> = { horse: 0.6, truck: 1.1 };
+/** From its middle to its front (the horse: to the one who leads it) and its back (with logs behind it), half its width. */
+const BODY: Record<Kind, { front: number; back: number; logs: number; r: number }> = {
+  horse: { front: 1.2, back: 0.75, logs: 3.3, r: 0.4 },
+  truck: { front: 1.95, back: 1.85, logs: 1.85, r: 0.55 },
+};
+/** Seconds it is seen loading / tipping (with the turning it takes about as long as its trip). */
+const STAND: Record<Kind, number> = { horse: 1.1, truck: 2.6 };
+/** Where the ones without work stand along the road: never where others load (more than four go home, off the picture). */
+const ROW = [0, 10.4, 19, 23.2];
+const rowOf = (n: number) => ROW[n] ?? ROW[3] + (n - 3) * 8;
+/** Nobody waits for ever: after so many seconds they squeeze past. */
+const PATIENCE = 2.5;
+
+export interface HaulerPose {
+  x: number;
+  z: number;
+  /** Where it heads (a rotation round Y; 0: +X). */
+  turn: number;
+  turning: boolean;
+}
+/** Where a hauler is, `ahead` further on. */
+export function haulerPose(h: Hauler, ahead = 0): HaulerPose {
+  const len = wayLength(h.way), k = KEEP[h.kind], T = TURN[h.kind];
+  const on = (d: number, back: boolean, u = 0): HaulerPose => {
+    const p = along(h.way, Math.min(len, Math.max(0, d))), s = back ? -1 : 1, side = k * (1 - 2 * u), a = Math.atan2(-p.dz * s, p.dx * s);
+    return { x: p.x - p.dz * s * side, z: p.z + p.dx * s * side, turn: a + Math.PI * u, turning: u > 0 && u < 1 };
+  };
+  if (h.phase === 'go' || h.phase === 'back') return on(h.d + ahead, false);
+  // (It turns on the spot: at the landing first, at the water when it is empty.)
+  if (h.phase === 'load') return on(h.d, false, h.faces ? 0 : Math.min(1, h.t / T));
+  if (h.phase === 'tip') return on(h.d, false, Math.min(1, Math.max(0, (h.t - (h.T - T)) / T)));
+  return on(len - h.d - ahead, true);
+}
+/** Where those without work stand: along the road from the water. */
+const rowAt = (kind: Kind, tip: Tip): XZ[] => {
+  const [[x, z]] = roadFor(kind, [TIPS[tip]]);
+  return [[x + (tip === 'right' ? 90 : -90), z], [x, z]];
+};
+/** The ground a hauler takes up: a line with a width. */
+interface Body { ax: number; az: number; bx: number; bz: number; r: number }
+export function haulerBody(h: Hauler, ahead = 0): Body {
+  const p = haulerPose(h, ahead), b = BODY[h.kind], c = Math.cos(p.turn), s = -Math.sin(p.turn), f = b.front - b.r, q = (h.phase === 'load' ? h.t >= TURN[h.kind] : h.n > 0) ? b.logs - b.r : b.back - b.r;
+  return { ax: p.x + c * f, az: p.z + s * f, bx: p.x - c * q, bz: p.z - s * q, r: b.r };
+}
+/** Free space between two bodies (below 0: they are in each other). */
+export function gapOf(a: Body, b: Body): number {
+  let best = Infinity;
+  const to = (x: number, z: number, o: Body) => {
+    const dx = o.bx - o.ax, dz = o.bz - o.az, l = dx * dx + dz * dz, u = l ? Math.min(1, Math.max(0, ((x - o.ax) * dx + (z - o.az) * dz) / l)) : 0;
+    best = Math.min(best, Math.hypot(x - o.ax - dx * u, z - o.az - dz * u));
+  };
+  to(a.ax, a.az, b);
+  to(a.bx, a.bz, b);
+  to(b.ax, b.az, a);
+  to(b.bx, b.bz, a);
+  const side = (px: number, pz: number, qx: number, qz: number, x: number, z: number) => Math.sign((qx - px) * (z - pz) - (qz - pz) * (x - px));
+  if (side(a.ax, a.az, a.bx, a.bz, b.ax, b.az) !== side(a.ax, a.az, a.bx, a.bz, b.bx, b.bz) && side(b.ax, b.az, b.bx, b.bz, a.ax, a.az) !== side(b.ax, b.az, b.bx, b.bz, a.bx, a.bz)) best = 0;
+  return best - a.r - b.r;
 }
 export interface Raft {
   id: number;
@@ -419,6 +522,10 @@ export class MillSim {
   machines: Record<MachineId, number> = { lift: 0, peel: 0, saw: 0, tie: 0 };
   workers: Worker[] = [];
   haulers: Hauler[] = [];
+  /** What really brings the logs in. */
+  trips: Trip[] = [];
+  /** Trips that have begun and nobody was seen leaving for yet. */
+  private shown: Array<{ kind: Kind; plot: number; n: number }> = [];
   /** Logs floating down to the pond. */
   rafts: Raft[] = [];
   pond = 0;
@@ -564,11 +671,15 @@ export class MillSim {
     }
     for (const kind of ['horse', 'truck'] as const) {
       const have = this.haulers.filter((h) => h.kind === kind);
-      for (let i = have.length; i < this.crew[kind]; i++) this.haulers.push({ id: this.nextId++, kind, phase: 'idle', t: 0, T: 0.5, tip: 'pond', plot: -1, n: 0, way: [TIPS.pond] });
-      for (const h of have.slice(this.crew[kind])) {
+      for (let i = have.length; i < this.crew[kind]; i++)
+        this.haulers.push({ id: this.nextId++, kind, phase: 'idle', t: 0, T: 0.5, d: rowOf(this.crew[kind] - 1 - i), faces: false, held: 0, tip: 'pond', plot: -1, n: 0, takes: 0, way: rowAt(kind, 'pond') });
+      for (const h of have.slice(this.crew[kind])) this.haulers.splice(this.haulers.indexOf(h), 1);
+      const trips = this.trips.filter((t) => t.kind === kind);
+      for (let i = trips.length; i < this.crew[kind]; i++) this.trips.push({ kind, phase: 'idle', t: 0, T: 0.5, tip: 'pond', plot: -1, n: 0 });
+      for (const t of trips.slice(this.crew[kind])) {
         // (What it carried is not lost.)
-        if (h.n > 0 && h.plot >= 0) this.plots[h.plot].logs += h.n;
-        this.haulers.splice(this.haulers.indexOf(h), 1);
+        if (t.n > 0 && t.plot >= 0) this.plots[t.plot].logs += t.n;
+        this.trips.splice(this.trips.indexOf(t), 1);
       }
     }
   }
@@ -668,7 +779,7 @@ export class MillSim {
     // (While the stops are full nothing is sawn: only what is taken away counts.)
     const short = can > 0 ? this.runsShort(can * (1 - this.idle), plant > 0) : null;
     const step = !crew.cutter ? 0 : haul <= 0 ? 1 : line <= 0 ? 2 : !crew.planter ? 3 : 4;
-    const waiting = this.pond >= 1 || this.rafts.length > 0 || mine.some((p) => p.logs >= 1 && this.reached(p)) || this.haulers.some((h) => h.n > 0);
+    const waiting = this.pond >= 1 || this.rafts.length > 0 || mine.some((p) => p.logs >= 1 && this.reached(p)) || this.trips.some((t) => t.n > 0);
     return {
       state: step < 3 || (step < 4 && this.sawn < 30) ? 'setup' : !this.stops ? 'nostop' : !this.room ? 'full' : ripe < 1 && !waiting ? 'dry' : 'work',
       step,
@@ -752,7 +863,8 @@ export class MillSim {
       this.slowT = 0;
     }
     for (const w of this.workers) this.tickWorker(w, dt);
-    for (const h of this.haulers) this.tickHauler(h, dt);
+    for (const t of this.trips) this.tickTrip(t, dt);
+    for (const h of [...this.haulers]) this.tickHauler(h, dt);
     for (const r of this.rafts) r.t += dt;
     if (this.rafts.some((r) => r.t >= r.T)) {
       for (const r of this.rafts) if (r.t >= r.T) this.pond += r.n;
@@ -929,7 +1041,27 @@ export class MillSim {
     return n;
   }
 
-  private tickHauler(h: Hauler, dt: number): void {
+  /** Is somebody in its way, if it goes `step` on (or turns round where it is)? */
+  private inTheWay(h: Hauler, step: number): Hauler | null {
+    const p = haulerPose(h), c = Math.cos(p.turn), w = -Math.sin(p.turn), disc = (o: Hauler, q: HaulerPose): Body => ({ ax: q.x, az: q.z, bx: q.x, bz: q.z, r: BODY[o.kind].front });
+    const now = haulerBody(h), next = step > 0 ? haulerBody(h, step + 0.12) : disc(h, p);
+    for (const o of this.haulers) {
+      if (o === h) continue;
+      const q = haulerPose(o), same = Math.cos(q.turn - p.turn) > 0.9, body = q.turning ? disc(o, q) : haulerBody(o);
+      if (step <= 0) {
+        // (Two that wait for each other: the first one turns.)
+        if (gapOf(next, body) < 0 && !((o.phase === 'load' || o.phase === 'tip') && !q.turning && o.held > h.held)) return o;
+        continue;
+      }
+      if ((q.x - p.x) * c + (q.z - p.z) * w <= 0) continue;
+      // Behind another: room is left for it to turn round.
+      const gap = Math.min(gapOf(next, body), same ? gapOf(next, disc(o, q)) : Infinity);
+      if (gap < 0.08 && (same || gap < gapOf(now, body))) return o;
+    }
+    return null;
+  }
+
+  private tickTrip(h: Trip, dt: number): void {
     h.t += dt * (h.phase === 'load' || h.phase === 'tip' ? this.skill() : 1);
     if (h.t < h.T) return;
     const spec = HAUL[h.kind];
@@ -937,48 +1069,129 @@ export class MillSim {
     if (h.phase === 'go') {
       h.phase = 'load';
       h.T = spec.stand;
-    } else if (h.phase === 'load') {
+      return;
+    }
+    if (h.phase === 'load') {
       const p = this.plots[h.plot];
       h.n = Math.min(spec.load, p.logs);
       p.logs -= h.n;
       h.tip = tipOf(p.def);
-      h.way = wayOf(p.def);
       h.phase = 'back';
-      h.T = wayLength(h.way) / spec.speed;
-    } else if (h.phase === 'back') {
+      h.T = wayLength(wayOf(p.def)) / spec.speed;
+      return;
+    }
+    if (h.phase === 'back') {
       h.phase = 'tip';
       h.T = spec.stand;
-    } else {
-      if (h.phase === 'tip') {
-        if (h.tip === 'pond') this.pond += h.n;
-        else this.float(LANE_B, h.n);
-        h.n = 0;
-      }
-      h.phase = 'idle';
-      h.T = 0.8;
-      h.plot = -1;
-      if (this.pond > POND) return;
-      let best: Plot | null = null, high = 0;
-      for (const p of this.plots) {
-        if (!p.owned || p.def.type === 'river' || wayLength(wayOf(p.def)) > spec.reach) continue;
-        let left = p.logs;
-        for (const o of this.haulers) if (o !== h && o.plot === p.def.id && (o.phase === 'go' || o.phase === 'load')) left -= HAUL[o.kind].load;
-        // A full load, or what is there when nobody fells more.
-        const least = this.workers.some((w) => w.kind === 'cutter' && w.plot === p.def.id) ? Math.min(spec.load, 8) : 0.5;
-        if (left < least) continue;
-        // (A truck leaves the near ones to the horses while there is something farther.)
-        const score = Math.min(left, spec.load) + (h.kind === 'truck' && this.crew.horse > 0 && wayLength(wayOf(p.def)) > HAUL.horse.reach ? 20 : 0);
-        if (score > high) {
-          high = score;
-          best = p;
-        }
-      }
-      if (!best) return;
-      h.plot = best.def.id;
-      h.way = [...between(h.tip, tipOf(best.def)), ...[...wayOf(best.def)].reverse().slice(1)];
-      h.phase = 'go';
-      h.T = wayLength(h.way) / spec.speed;
+      return;
     }
+    if (h.phase === 'tip') {
+      if (h.tip === 'pond') this.pond += h.n;
+      else this.float(LANE_B, h.n);
+      h.n = 0;
+    }
+    h.phase = 'idle';
+    h.T = 0.8;
+    h.plot = -1;
+    if (this.pond > POND) return;
+    let best: Plot | null = null, high = 0, there = 0;
+    for (const p of this.plots) {
+      if (!p.owned || p.def.type === 'river' || wayLength(wayOf(p.def)) > spec.reach) continue;
+      let left = p.logs;
+      for (const o of this.trips) if (o !== h && o.plot === p.def.id && (o.phase === 'go' || o.phase === 'load')) left -= HAUL[o.kind].load;
+      // A full load, or what is there when nobody fells more.
+      const least = this.workers.some((w) => w.kind === 'cutter' && w.plot === p.def.id) ? Math.min(spec.load, 8) : 0.5;
+      if (left < least) continue;
+      // (A truck leaves the near ones to the horses while there is something farther.)
+      const score = Math.min(left, spec.load) + (h.kind === 'truck' && this.crew.horse > 0 && wayLength(wayOf(p.def)) > HAUL.horse.reach ? 20 : 0);
+      if (score > high) {
+        high = score;
+        best = p;
+        there = left;
+      }
+    }
+    if (!best) return;
+    h.plot = best.def.id;
+    h.phase = 'go';
+    h.T = wayLength([...between(h.tip, tipOf(best.def)), ...[...wayOf(best.def)].reverse().slice(1)]) / spec.speed;
+    // (Those on the road may be late: they leave out the oldest ones.)
+    const mine = this.shown.filter((q) => q.kind === h.kind);
+    if (mine.length >= this.crew[h.kind]) this.shown.splice(this.shown.indexOf(mine[0]), 1);
+    this.shown.push({ kind: h.kind, plot: h.plot, n: Math.min(spec.load, there) });
+  }
+
+  private tickHauler(h: Hauler, dt: number): void {
+    const spec = HAUL[h.kind], turn = TURN[h.kind];
+    /** May it, or has it waited long enough? */
+    const free = (o: Hauler | null) => {
+      h.held = o ? h.held + dt : 0;
+      return !o || h.held > PATIENCE;
+    };
+    if (h.phase === 'go' || h.phase === 'back') {
+      const left = wayLength(h.way) - h.d, step = Math.min(left, spec.speed * dt), o = this.inTheWay(h, step);
+      // (Behind one that is loading at the same landing it loads where it is.)
+      const beside = h.kind === 'truck' && h.phase === 'go' && o?.phase === 'load' && o.plot === h.plot && o.kind === h.kind && left < 4.3 && h.d > 5;
+      if (!beside && !free(o)) return;
+      if (!beside) h.d += step;
+      if (!beside && left > step) return;
+      h.phase = h.phase === 'go' ? 'load' : 'tip';
+      h.t = h.held = 0;
+      h.T = STAND[h.kind];
+      return;
+    }
+    if (h.phase === 'load') {
+      if (h.t === 0 && !h.faces && !free(this.inTheWay(h, 0))) return;
+      h.t += dt * this.skill();
+      if (h.t < h.T) return;
+      const p = this.plots[h.plot], left = wayLength(h.way) - h.d;
+      h.n = h.takes;
+      h.tip = tipOf(p.def);
+      h.way = roadFor(h.kind, wayOf(p.def, h.kind));
+      h.d = left;
+      h.phase = 'back';
+      return;
+    }
+    if (h.phase === 'tip') {
+      const to = h.t + dt * this.skill();
+      if (to >= h.T - turn) h.n = 0;
+      if (h.t < h.T - turn && to >= h.T - turn && !free(this.inTheWay(h, 0))) return;
+      h.t = to;
+      if (h.t < h.T) return;
+      h.phase = 'idle';
+      h.way = rowAt(h.kind, h.tip);
+      h.d = 0;
+      h.plot = -1;
+      h.t = h.T;
+      // (The last one here: the others had moved up.)
+      this.haulers.splice(this.haulers.indexOf(h), 1);
+      this.haulers = [...this.haulers, h];
+    }
+    // Idle: it makes room for those that come after it, and the first of the row takes the next load.
+    const same = this.haulers.filter((o) => o.kind === h.kind && o.tip === h.tip), me = same.indexOf(h);
+    const room = rowOf(same.filter((o, i) => (o.phase === 'idle' && i > me) || o.phase === 'tip').length);
+    if (h.d < room) h.d = Math.min(room, h.d + spec.speed * dt);
+    h.t += dt;
+    if (h.t < h.T) return;
+    h.t = 0;
+    h.T = 0.2;
+    const idle = same.filter((o) => o.phase === 'idle');
+    const ride = this.shown.find((q) => {
+      if (q.kind !== h.kind) return false;
+      // (The one that stands nearest before it goes; else the first one beyond it.)
+      const { def } = this.plots[q.plot], far = tipOf(def) === h.tip ? wayLength(roadFor(h.kind, wayOf(def, h.kind))) : Infinity;
+      return idle.reduce((a, o) => ((o.d <= far) !== (a.d <= far) ? o.d <= far : o.d <= far ? o.d > a.d : o.d < a.d) ? o : a, h) === h;
+    });
+    if (!ride) return;
+    this.shown.splice(this.shown.indexOf(ride), 1);
+    const best = this.plots[ride.plot];
+    h.takes = ride.n;
+    const at = along(h.way, wayLength(h.way) - h.d);
+    h.plot = best.def.id;
+    h.way = [[at.x, at.z], ...roadFor(h.kind, [...between(h.tip, tipOf(best.def)), ...[...wayOf(best.def, h.kind)].reverse().slice(1)]).slice(1)];
+    h.phase = 'go';
+    h.d = h.held = 0;
+    const end = along(h.way, wayLength(h.way)), home = along(roadFor(h.kind, wayOf(best.def, h.kind)), 0);
+    h.faces = end.dx * home.dx + end.dz * home.dz > 0.5;
   }
 
   private tell(e: MillEvent): void {
@@ -1060,7 +1273,7 @@ export class MillSim {
         thin: p.thin,
         mode: p.mode,
         // Loads on the road are put back.
-        logs: r2(p.logs + this.haulers.reduce((a, h) => a + (h.plot === p.def.id ? h.n : 0), 0)),
+        logs: r2(p.logs + this.trips.reduce((a, t) => a + (t.plot === p.def.id ? t.n : 0), 0)),
         giant: p.giant,
         cut: r2(p.cut),
         trees: p.trees.flatMap((t) => [t.kind ? TREE_KINDS.indexOf(t.kind) + 1 : 0, r2(t.age), (t.big ? 1 : 0) + (t.hold ? 2 : 0), r2(t.down)]),

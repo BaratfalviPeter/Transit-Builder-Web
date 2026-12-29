@@ -29,11 +29,16 @@ const RED = '#b5402f';
 const ROAD_Z = -2.6;
 /** The coal store, and the belt from the headframe to it (small store / big one). */
 export const SILO = -10.6;
-export const BELT_A: V3 = [-4.5, 3.05, -2.9];
+export const BELT_A: V3 = [-4.5, 3.05, -3.5];
 export const beltEnd = (big: boolean): V3 => (big ? [SILO + 0.4, 5.35, -4.4] : [SILO + 0.4, 2.95, -4.6]);
-/** Where the skip is emptied (middle of the hopper), and where the chute from there ends, over the belt's funnel. */
-export const TIP: V3 = [SK, 4.75, -2.5];
-export const TIP_END: V3 = [-4.2, 4.02, -2.7];
+/**
+ * The coal's way at the top: the skip is emptied into a tray (TIP) that takes it
+ * out through the back of the tower into the hopper (HOPPER), and from there a
+ * chute runs down behind the tower's legs into the belt's funnel (TIP_END).
+ */
+export const TIP: V3 = [SK, 5.08, -1.95];
+export const HOPPER: V3 = [SK, 4.4, -3.5];
+export const TIP_END: V3 = [-4.2, 3.68, -3.5];
 export const LORRY_AT: V3 = [SILO + 1.35, 0.1, ROAD_Z];
 
 // ---------------------------------------------------------------- the yard
@@ -147,15 +152,22 @@ export const headframe = lazy(() =>
     );
     for (const z of [-0.75, -2.05]) k.box(RED, [-3, HEAD + 0.2, z], [2.6, 0.16, 0.14]);
     gable(k, -3, HEAD + 1.45, -1.4, [3, 0.12, 2.1], 0.55, { wall: '#efe6cf', roof: '#4d535c', rib: '#41464e', trim: RED }, 0.15);
-    // The skip is emptied into this hopper; a chute takes the coal behind the shaft to the belt's funnel.
-    const [hx, hy, hz] = TIP;
+    // The skip is emptied into the tray; behind the tower the hopper, and its chute to the belt's funnel.
+    const [hx, hy, hz] = HOPPER, [tx, ty, tz] = TIP;
+    k.bar('#6b727c', TIP, [tx, hy + 0.3, hz + 0.3], 0.62, 0.05);
+    for (const s of [-1, 1]) k.bar('#d9a23a', [tx + s * 0.32, ty + 0.1, tz], [tx + s * 0.32, hy + 0.4, hz + 0.3], 0.05, 0.24);
+    // (The way through the lattice, framed.)
+    for (const s of [-1, 1]) k.box(RED, [tx + s * 0.42, 4.95, -2.68], [0.09, 0.8, 0.12]);
+    for (const y of [4.56, 5.34]) k.box(RED, [tx, y, -2.68], [0.93, 0.09, 0.12]);
     k.as('metal', () => {
       k.add(new THREE.CylinderGeometry(0.72, 0.4, 0.5, 4).rotateY(Math.PI / 4).translate(hx, hy, hz), '#d9a23a');
       k.box('#26282d', [hx, hy + 0.251, hz], [0.9, 0.01, 0.9]);
     });
     k.bar('#6b727c', [hx + 0.2, hy - 0.22, hz], TIP_END, 0.5, 0.05);
     for (const s of [-1, 1]) k.bar('#d9a23a', [hx + 0.2, hy - 0.14, hz + s * 0.26], [TIP_END[0], TIP_END[1] + 0.08, TIP_END[2] + s * 0.26], 0.05, 0.22);
-    for (const x of [hx + 0.3, hx - 1.1]) k.bar(RED, [x, 0.1, hz - 0.12], [x, hy - 0.3 - (hx - x > 0 ? 0.25 : 0), hz - 0.12], 0.1);
+    // Its stand, and the funnel's, clear of the tower.
+    for (const [x, y] of [[hx + 0.42, hy], [hx - 0.42, hy], [-4.72, 3.3], [-4.0, 3.3]] as const) for (const s of [-1, 1]) k.bar(RED, [x, 0.1, hz + s * 0.52], [x, y, hz + s * 0.42], 0.09);
+    for (const x of [hx, -4.36]) for (const s of [-1, 1]) for (const y of [1.2, 2.5]) k.bar(RED, [x - 0.42, y, hz + s * (0.52 - y * 0.024)], [x + 0.42, y + 0.7, hz + s * (0.52 - y * 0.024)], 0.05);
     for (const x of [-4.3, -1.7]) for (const z of [-0.5, -2.3]) k.box(RED, [x, HEAD + 0.6, z], [0.12, 1.9, 0.12]);
   }),
 );
@@ -189,9 +201,9 @@ export const bigStore = lazy(() =>
     girder(k, '#7d828b', [a.x, a.y - 0.25, a.z], [b.x, b.y - 0.25, b.z], 0.26, 9, 0.07, 0.04);
     k.bar('#4a4a50', BELT_A, beltEnd(true), 0.5, 0.06);
     for (const s of [-1, 1]) k.bar('#efe6cf', [a.x, a.y + 0.05, a.z + s * 0.29], [b.x, b.y + 0.05, b.z + s * 0.29], 0.07, 0.14);
-    k.bar(RED, [-7, 0, -3.75], [-7, 3.8, -3.75], 0.13);
-    k.bar(RED, [-7.7, 0, -3.95], [-7, 3.8, -3.75], 0.1);
-    k.as('metal', () => k.add(new THREE.CylinderGeometry(0.62, 0.3, 0.8, 4).rotateY(Math.PI / 4).translate(-4.35, 3.5, -2.7), '#d9a23a'));
+    k.bar(RED, [-7, 0, -3.9], [-7, 3.8, -3.9], 0.13);
+    k.bar(RED, [-7.7, 0, -4.1], [-7, 3.8, -3.9], 0.1);
+    k.as('metal', () => k.add(new THREE.CylinderGeometry(0.6, 0.3, 0.55, 4).rotateY(Math.PI / 4).translate(-4.36, 3.36, -3.5), '#d9a23a'));
   }),
 );
 
@@ -206,8 +218,8 @@ export const smallStore = lazy(() =>
       b = beltEnd(false);
     k.bar('#6d4a33', a, b, 0.5, 0.08);
     for (const s of [-1, 1]) k.bar('#a5764a', [a[0], a[1] + 0.05, a[2] + s * 0.29], [b[0], b[1] + 0.05, b[2] + s * 0.29], 0.07, 0.14);
-    k.bar('#6d4a33', [-7, 0, -3.8], [-7, 2.9, -3.8], 0.13);
-    k.as('metal', () => k.add(new THREE.CylinderGeometry(0.62, 0.3, 0.8, 4).rotateY(Math.PI / 4).translate(-4.35, 3.5, -2.7), '#d9a23a'));
+    k.bar('#6d4a33', [-7, 0, -3.95], [-7, 2.9, -3.95], 0.13);
+    k.as('metal', () => k.add(new THREE.CylinderGeometry(0.6, 0.3, 0.55, 4).rotateY(Math.PI / 4).translate(-4.36, 3.36, -3.5), '#d9a23a'));
   }),
 );
 
@@ -582,6 +594,8 @@ export const skeleton = (k: Kit) => {
   }
 };
 
+/** The hook of the canary's cage. */
+export const BIRD: V3 = [-10.95, -1.35, -0.8];
 export const restRoom = lazy(() =>
   kit((k) => {
     const y = -3,
@@ -619,6 +633,13 @@ export const restRoom = lazy(() =>
     k.box('#8a5a38', [-12.5, y + 1.15, z + 0.3], [1, 0.05, 0.24]);
     pot(k, -12.8, y + 1.18, z + 0.32, 0.6, 4);
     for (let i = 0; i < 4; i++) k.box(['#d9674a', '#efb83a', '#4b8b86', '#5b86a8'][i], [-12.45 + i * 0.08, y + 1.29, z + 0.3], [0.06, 0.22, 0.15]);
+    // The stand the canary's cage hangs on.
+    const [bx, by, bz] = BIRD;
+    k.box('#7a4a2e', [bx, y + 0.05, bz - 0.42], [0.46, 0.08, 0.34]);
+    k.bar('#8a5a38', [bx, y, bz - 0.42], [bx, by + 0.2, bz - 0.42], 0.09);
+    k.bar('#8a5a38', [bx, by + 0.1, bz - 0.46], [bx, by + 0.1, bz + 0.12], 0.08);
+    k.bar('#7a4a2e', [bx, by - 0.24, bz - 0.4], [bx, by + 0.08, bz - 0.1], 0.06);
+    k.ring('#3a332e', [bx, by + 0.03, bz], 0.045, 0.014, 10);
     // String of lights.
     let a: V3 = [-14.8, y + 1.75, -0.35];
     for (let i = 1; i <= 14; i++) {
@@ -631,9 +652,9 @@ export const restRoom = lazy(() =>
   }),
 );
 
-/** The canary's cage. */
+/** The canary's cage, hanging from the origin (the hook of its stand). */
 export const birdCage = lazy(() =>
-  kit((k) => {
+  kit((k) => k.at([0, -0.7, 0], 0, () => {
     k.ring('#d9a23a', [0, 0, 0], 0.17, 0.014, 14);
     k.ring('#d9a23a', [0, 0.28, 0], 0.15, 0.012, 14);
     for (let i = 0; i < 9; i++) {
@@ -652,7 +673,7 @@ export const birdCage = lazy(() =>
     k.add(new THREE.SphereGeometry(0.037, 11, 8).translate(0.045, 0.216, 0), '#ffdb57');
     for (const z of [-1, 1]) k.add(new THREE.SphereGeometry(0.008, 7, 5).translate(0.063, 0.226, z * 0.03), '#23252b');
     k.add(new THREE.ConeGeometry(0.013, 0.035, 6).rotateZ(-Math.PI / 2).translate(0.092, 0.213, 0), '#e8762c');
-  }),
+  })),
 );
 
 /** Crystals, mushrooms and dripstones for a cave from x0 to x1 (its floor at y, `h` high). */

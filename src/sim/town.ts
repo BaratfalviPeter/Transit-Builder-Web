@@ -71,8 +71,8 @@ export const HOME_LEVELS = 4, PLACE_SIZES = 3;
 const SPAWN_GAP = 5, PARTY_GAP = 1.2;
 /** Visits wanted lately before their share means anything; days until life is as it was after a holiday. */
 const ENOUGH = 4, WAKING = 10;
-/** People a place of size 1 draws, per day; more in a bigger town. */
-const PINS_A_DAY = 0.28;
+/** Visits a day per level of a home; this many people more make it twice as many. */
+const VISITS = 0.055, BUSIER = 16_000;
 /** Days a new place waits before its first visitor. */
 const QUIET = 20;
 /** Waiting people a place bears; days it takes to shut then / to calm; days shut. */
@@ -84,9 +84,9 @@ export const TRIP_PAY = 25;
 /** Cars of a home. */
 export const carsOf = (level: number) => level + 2;
 /**
- * A place draws no more people than the cars of its colour can bring on good roads (`able`), so it never shuts for having
- * too few homes. A visit: days for getting out, parking and turning, days per cell there and back; of a car's day only
- * this share. A way round longer than this many times the bee line is the player's doing: it doesn't count as an excuse.
+ * A home asks for no more visits than its cars can make on good roads. A visit: days for getting out, parking and
+ * turning, days per cell there and back; of a car's day only this share. A way round longer than this many times the
+ * bee line is the player's doing: it doesn't count as an excuse.
  */
 const TRIP_FIXED = 4.4, TRIP_CELL = 0.8, CAR_SHARE = 0.75, ROUNDABOUT_WAY = 1.6;
 /** Goods: a market's shelves, a van's load; vans of a gate at first. */
@@ -194,7 +194,7 @@ export interface TownReport {
   /** Markets with empty shelves; can vans reach them at all? */
   bare: number;
   noVans: boolean;
-  /** 0–1: how many of those who want to get there do. */
+  /** 0–1: how many of those who want to go somewhere get there (the people of a home without a way never do). */
   flow: number;
   state: 'cut' | 'jam' | 'busy' | 'good';
   /** The worst jam: where, seconds stood there lately. */
@@ -658,6 +658,11 @@ export class TownSim {
     for (let d = 0; d < 8; d++) if (m & (1 << d) && !this.homeAt(this.to(c, d))) n++;
     return n;
   }
+  /** A street that runs straight through a cell (homes' drives don't count). */
+  straight(c: number): boolean {
+    const m = this.allArms(c), dirs = [0, 1, 2, 3, 4, 5, 6, 7].filter((d) => m & (1 << d) && !this.homeAt(this.to(c, d)));
+    return dirs.length === 2 && (dirs[0] ^ 4) === dirs[1];
+  }
   /** Put a light up, or take it down. */
   light(c: number): boolean {
     if (!this.lights.delete(c)) {
@@ -1020,30 +1025,41 @@ export class TownSim {
     }
   }
 
-  /** Visits a day the cars of its colour can make to each place (by id); worked out every few days. */
-  private readonly can = new Map<number, number>();
-  private canAt = -Infinity;
-  private canRoads = -1;
-  /** Visits a day the homes' cars can make to a place, whatever the jams. */
-  able(p: Place): number {
-    if (this.day - this.canAt > 4 || this.canRoads !== this.roads || !this.can.has(p.id)) {
-      this.canAt = this.day;
-      this.canRoads = this.roads;
-      this.can.clear();
-      const pull = (q: Place) => 0.35 + 0.65 * q.size;
-      for (const q of this.places) {
-        // (Homes with several places of their colour share their cars among them.)
-        const share = pull(q) / this.places.reduce((n, o) => n + (o.kind === q.kind ? pull(o) : 0), 0), dist = this.traffic.field(q.at).dist;
-        let n = 0;
-        for (const h of this.homes) {
-          if (h.kind !== q.kind) continue;
-          const far = Math.hypot(cellX(h.at) - cellX(q.at), cellZ(h.at) - cellZ(q.at));
-          n += carsOf(h.level) / (TRIP_FIXED + TRIP_CELL * Math.min(dist[h.at], far * ROUNDABOUT_WAY));
-        }
-        this.can.set(q.id, n * share * CAR_SHARE);
+  /** Visits a day each place (by id) is asked for by the homes that have a way to it, and those of homes without one. */
+  private readonly asked = new Map<number, number>();
+  private lost = 0;
+  private askedAt = -Infinity;
+  private askedRoads = -1;
+  /**
+   * Every home sends its people to the places of its colour, more to a bigger one; no more than its cars can bring.
+   * A home without a way there still wants to go: those people never arrive (`lost`).
+   */
+  private ask(): void {
+    if (this.day - this.askedAt < 4 && this.askedRoads === this.roads) return;
+    this.askedAt = this.day;
+    this.askedRoads = this.roads;
+    this.asked.clear();
+    this.lost = 0;
+    const pull = (q: Place) => 0.35 + 0.65 * q.size, each = VISITS * (1 + Math.max(0, this.people - USUAL) / BUSIER);
+    for (const p of this.places) {
+      const share = pull(p) / this.places.reduce((n, o) => n + (o.kind === p.kind ? pull(o) : 0), 0), { dist } = this.traffic.field(p.at);
+      let n = 0;
+      for (const h of this.homes) {
+        if (h.kind !== p.kind) continue;
+        const far = Math.hypot(cellX(h.at) - cellX(p.at), cellZ(h.at) - cellZ(p.at));
+        const cars = (carsOf(h.level) * CAR_SHARE) / (TRIP_FIXED + TRIP_CELL * Math.min(dist[h.at], far * ROUNDABOUT_WAY));
+        const go = share * Math.min(h.level * each, cars);
+        if (dist[h.at] < Infinity || this.transit.route(h, p)) n += go;
+        // (There is time to join what is new.)
+        else if (this.day - Math.max(h.born, p.born) >= QUIET) this.lost += go;
       }
+      this.asked.set(p.id, n);
     }
-    return this.can.get(p.id)!;
+  }
+  /** Visits a day a place is asked for. */
+  asks(p: Place): number {
+    this.ask();
+    return this.asked.get(p.id) ?? 0;
   }
 
   /** Vans of a gate: more as the town grows. */
@@ -1054,10 +1070,12 @@ export class TownSim {
       for (const g of this.gates) g.vans += fleet - this.fleet;
       this.fleet = fleet;
     }
-    const grown = 1 + Math.max(0, this.people - USUAL) / 12_000;
+    const awake = Math.min(1, (this.day - this.woke) / WAKING);
     let need = 0;
+    this.ask();
+    this.made += this.lost * awake * dt;
     for (const p of this.places) {
-      const rate = Math.min(PINS_A_DAY * (0.35 + 0.65 * p.size) * grown, this.able(p)) * Math.min(1, (this.day - this.woke) / WAKING);
+      const rate = this.asks(p) * awake;
       if (p.kind === 'market') need += rate;
       if (p.shut !== null) {
         this.made += rate * dt;

@@ -99,7 +99,7 @@ const row = (name: string, f: (r: (typeof RIDES)['bus']) => ReactNode) => (
 export const GUIDE: readonly GuidePage[] = [
   {
     title: 'Ki indul el, és mikor?',
-    lead: 'Nem a ház küld embereket, hanem a hely vár látogatót.',
+    lead: 'Minden ház a saját színű helyekre küldi a lakóit: több ház, nagyobb forgalom.',
     picture: (
       <Pic>
         <Road d="M150 150H470" />
@@ -118,6 +118,8 @@ export const GUIDE: readonly GuidePage[] = [
     ),
     facts: [
       ['🎨', <span key="k" className="gdp-kinds">{PLACE_KINDS.map((k) => <span key={k}><i style={{ background: KINDS[k].color }} />{KINDS[k].roof} tető → {KINDS[k].icon} {KINDS[k].label.toLowerCase()}</span>)}</span>],
+      ['🏠', 'Nagyobb házból többen mennek. Ha több ilyen színű hely is van, elosztják, és a nagyobbra többen jutnak.'],
+      ['❗', 'Akinek a háza nincs bekötve, az is menne, de nem ér oda: ez is rontja az „Odaérnek” százalékot.'],
       ['🚗', `A legközelebbi olyan házból indul autó, ahol áll szabad. Egy ház ${small} autóval kezd, a legnagyobbnak ${big} van.`],
       ['👪', `Egy autó egy ${PARTY} fős társaság. A megállóban ezért látsz helyette három embert.`],
       ['🔁', 'Az autó leparkol, aztán hazamegy. Amíg úton van, abból a házból eggyel kevesebb tud indulni.'],

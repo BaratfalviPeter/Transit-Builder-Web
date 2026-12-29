@@ -5,9 +5,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { CellType, DIR8, isJunction, TransportSim, type Lane, type TerrainMap, type TruckPose } from '../src/sim';
+import { roadRise } from '../src/render/crossings';
 import { buildRoads } from '../src/render/roadMesh';
 import { trailerYaw, type Drag } from '../src/render/trailerDrag';
-import { flatWorld, type P } from './helpers/world';
+import { flatWorld, rail, road, type P } from './helpers/world';
 
 /** This much (cells) nobody sees: the truck is 0.22 wide. */
 const SLACK = 0.03;
@@ -110,5 +111,23 @@ describe('a kamion és a pótkocsi az úton marad', () => {
     store.buildPath(cells(path), 'main', []);
     expect(drive(store.getMap(), path)).toEqual([]);
     expect(drive(store.getMap(), [...path].reverse())).toEqual([]);
+  });
+});
+
+describe('sínátjáró', () => {
+  it('az út egyenletesen emelkedik a sínig, és vissza', () => {
+    const store = flatWorld(48);
+    road(store, [10, 24], [38, 24]);
+    rail(store, [24, 10], [24, 38]);
+    const map = store.getMap(), at = (x: number) => roadRise(map, x, 24);
+    expect(at(24)).toBeGreaterThan(0.05);
+    for (const x of [10, 20, 28, 38]) expect(at(x)).toBe(0);
+    // Both sides the same, no step anywhere, and never down again on the way up.
+    for (let x = 21; x < 24; x += 0.05) {
+      const rise = at(x + 0.05) - at(x);
+      expect(rise).toBeGreaterThan(-1e-6);
+      expect(rise).toBeLessThan(0.012);
+      expect(at(48 - x)).toBeCloseTo(at(x), 2);
+    }
   });
 });

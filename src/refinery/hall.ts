@@ -82,9 +82,11 @@ function oil(k: Kit): void {
     tor(k, RED, [X0 - 0.55, Y.crude + 0.36, IN_Z], 0.18, 0.035, 'y', 16);
   });
   // Rails and the tank car.
-  const rx = X0 - 3.8, zc = 2.4;
-  for (let i = 0; i < 16; i++) k.box('#6d4a33', [rx, 0.04, -1.3 + i * 0.54], [1.6, 0.08, 0.2]);
-  for (const s of [-1, 1]) k.box('#8f979e', [rx + s * 0.5, 0.13, 2.8], [0.09, 0.1, 8.6]);
+  // (They come in from the edge of the yard, on their own bed, and end at the buffer.)
+  const rx = X0 - 3.8, zc = 2.4, edge = Z1 + 3.8;
+  k.box('#8d8172', [rx, -0.02, (edge - 1.7) / 2], [2, 0.09, edge + 1.7]);
+  for (let z = -1.3; z < edge - 0.1; z += 0.54) k.box('#6d4a33', [rx, 0.05, z], [1.6, 0.08, 0.2]);
+  for (const s of [-1, 1]) k.box('#8f979e', [rx + s * 0.5, 0.13, (edge - 1.5) / 2], [0.09, 0.1, edge + 1.5]);
   k.box(RED, [rx, 0.62, -1.5], [1.6, 0.2, 0.2]);
   for (const s of [-0.6, 0.6]) k.box(IRON_D, [rx + s, 0.35, -1.5], [0.14, 0.6, 0.2]);
   k.box(IRON_D, [rx, 0.55, zc], [1.0, 0.16, 5]);
@@ -172,30 +174,17 @@ function walls(k: Kit): void {
     k.box('#a86f50', [(a + b) / 2, 0.12, Z1 + 0.13], [b - a, 0.18, 0.26]);
     k.box(C.cream, [(a + b) / 2, 0.24, Z1 + 0.13], [b - a + 0.06, 0.07, 0.34]);
   }
-  for (const [x, i] of [[X0 + 5.4, 4], [X1 - 5.6, 5]] as const) pot(k, x, 1, Z0 + 0.02, 0.5, i);
+  // (On the windows' sills.)
+  for (const [x, i] of [[X0 + BACK[0][0] + 0.5, 4], [X0 + BACK[2][0] - 0.4, 5]] as const) pot(k, x, 1, Z0 + 0.02, 0.5, i);
 }
 
 export const LAMPS: V3[] = [[-6, 2.8, -5.3], [0, 2.8, -5.3], [6, 2.8, -5.3]];
-
-/** The flame of the flare (scaled by how much burns), its foot at the origin. */
-export const flame = (): Geoms =>
-  kit((k) =>
-    k.as('glow', () => {
-      const f = (r: number, h: number, dx: number, dz: number, c: string) => k.add(new THREE.ConeGeometry(r, h, 7).rotateZ(-0.3).translate(dx + h * 0.15, h * 0.48, dz), c);
-      f(0.34, 1.5, 0, 0, '#ff7a26');
-      f(0.2, 0.9, 0.12, 0.12, '#ff8f35');
-      f(0.2, 0.8, -0.12, 0.12, '#ff8a2e');
-      f(0.22, 0.95, 0.02, 0.24, '#ffc64a');
-      f(0.12, 0.55, 0.03, 0.36, '#fff2b5');
-    }),
-  );
 
 export interface RefineryHall {
   still: Geoms;
   /** (Only when the petrol is on its way.) */
   lorry: Geoms;
   lamps: Geoms;
-  roof: Geoms;
   front: Geoms;
   right: Geoms;
 }
@@ -204,7 +193,6 @@ const RISE = 1.35;
 let cache: RefineryHall | null = null;
 export function refineryHall(): RefineryHall {
   if (cache) return cache;
-  const bay = HALL_W / ROOFS;
   return (cache = {
     still: kit((k) => {
       yard(k);
@@ -234,17 +222,52 @@ export function refineryHall(): RefineryHall {
       line([X0 + 0.12, H + 0.1, Z1], [X0 + 0.12, H + 0.1, 0], 0.35, 11);
       line([X0 + 0.12, H + 0.1, 0], [X0 + 0.12, H + 0.1, Z0 + 0.1], 0.35, 11);
     }),
-    roof: kit((k) => {
-      const D = HALL_D + 0.7, tilt = Math.atan2(RISE, bay), hyp = Math.hypot(RISE, bay);
-      k.box('#5d6b72', [bay / 2, RISE / 2, 0], [hyp + 0.05, 0.1, D], [0, 0, tilt]);
-      for (let i = 0; i <= 18; i++) k.box('#4f5c63', [bay / 2 - 0.03, RISE / 2 + 0.07, -D / 2 + 0.08 + (i * (D - 0.16)) / 18], [hyp, 0.05, 0.07], [0, 0, tilt]);
-      for (const s of [-1, 1]) k.plate(C.brick, [[0.1, 0], [bay - 0.05, 0], [bay - 0.05, RISE - 0.05]], 0.16, [0, 0, s * (D / 2 - 0.35)]);
-      k.as('glow', () => {
-        for (let i = 0; i < 16; i++) k.box(rnd(i) > 0.4 ? '#ffd68a' : '#eeb260', [bay, 0.62, -D / 2 + 0.5 + (i * (D - 1)) / 15], [0.04, 0.95, (D - 1) / 15 - 0.06]);
-      });
-      k.box(TEAL_D, [bay, RISE + 0.04, 0], [0.2, 0.1, D + 0.05]);
-    }),
     front: kit((k) => k.at([X0, 0.03, Z1 + 0.26], 0, () => brickWall(k, HALL_W, FRONT, true))),
     right: kit((k) => k.at([X1 + 0.26, 0.03, Z1], Math.PI / 2, () => brickWall(k, HALL_D, RIGHT, true))),
   });
 }
+
+/** A place where something tall goes through the roof (the hall's coordinates). */
+export interface Gap { x0: number; x1: number; z0: number; z1: number }
+/** One bay of the saw-tooth roof, with openings; round each a brick curb with a flashing on top. */
+export const roofBay = (bayAt: number, gaps: readonly Gap[]): Geoms =>
+  kit((k) => {
+    const bay = HALL_W / ROOFS, D = HALL_D + 0.7, tilt = Math.atan2(RISE, bay), from = X0 + bayAt * bay;
+    // In the bay's own frame, only what reaches into it.
+    const mine = gaps.map((g) => ({ ...g, x0: g.x0 - from, x1: g.x1 - from })).filter((g) => g.x1 > 0.02 && g.x0 < bay - 0.02);
+    /** The stretches of [a, b] along Z that are left at x0…x1. */
+    const left = (x0: number, x1: number, a = -D / 2, b = D / 2) => {
+      let out: Array<[number, number]> = [[a, b]];
+      for (const g of mine) if (g.x0 < x1 - 0.001 && g.x1 > x0 + 0.001) out = out.flatMap(([p, q]): Array<[number, number]> => [[p, Math.min(q, g.z0)], [Math.max(p, g.z1), q]]).filter(([p, q]) => q - p > 0.02);
+      return out;
+    };
+    const cuts = [0, bay, ...mine.flatMap((g) => [g.x0, g.x1])].filter((x) => x >= 0 && x <= bay).sort((a, b) => a - b), long = 1 / Math.cos(tilt);
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const [a, b] = [cuts[i], cuts[i + 1]], m = (a + b) / 2, w = b - a;
+      if (w < 0.01) continue;
+      for (const [p, q] of left(a, b)) k.box('#5d6b72', [m, (m / bay) * RISE, (p + q) / 2], [w * long + (mine.length ? 0 : 0.05), 0.1, q - p], [0, 0, tilt]);
+      for (let j = 0; j <= 18; j++) {
+        const z = -D / 2 + 0.08 + (j * (D - 0.16)) / 18;
+        if (left(a, b).some(([p, q]) => z > p && z < q)) k.box('#4f5c63', [m - 0.03, (m / bay) * RISE + 0.07, z], [w * long, 0.05, 0.07], [0, 0, tilt]);
+      }
+    }
+    for (const s of [-1, 1]) k.plate(C.brick, [[0.1, 0], [bay - 0.05, 0], [bay - 0.05, RISE - 0.05]], 0.16, [0, 0, s * (D / 2 - 0.35)]);
+    k.as('glow', () => {
+      for (let i = 0; i < 16; i++) {
+        const w = (D - 1) / 15, z = -D / 2 + 0.5 + i * w;
+        if (left(bay - 0.05, bay).some(([p, q]) => z > p && z < q)) k.box(rnd(i) > 0.4 ? '#ffd68a' : '#eeb260', [bay, 0.62, z], [0.04, 0.95, w - 0.06]);
+      }
+    });
+    for (const [p, q] of left(bay - 0.1, bay)) k.box(TEAL_D, [bay, RISE + 0.04, (p + q) / 2], [0.2, 0.1, q - p + 0.05]);
+    // The curbs: from the ceiling to just over the ridge.
+    const high = RISE + 0.22;
+    for (const g of mine) {
+      const a = Math.max(0, g.x0), b = Math.min(bay, g.x1), side = (p: V3, size: V3) => {
+        k.box('#a86f50', [p[0], high / 2 - 0.1, p[2]], [size[0], high + 0.2, size[2]]);
+        k.box(TEAL, [p[0], high + 0.04, p[2]], [size[0] + 0.12, 0.09, size[2] + 0.12]);
+      };
+      for (const z of [g.z0, g.z1]) side([(a + b) / 2, 0, z], [b - a, 1, 0.14]);
+      if (g.x0 >= 0) side([g.x0, 0, (g.z0 + g.z1) / 2], [0.14, 1, g.z1 - g.z0 + 0.14]);
+      if (g.x1 <= bay) side([g.x1, 0, (g.z0 + g.z1) / 2], [0.14, 1, g.z1 - g.z0 + 0.14]);
+    }
+  });

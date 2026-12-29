@@ -13,6 +13,7 @@ import { rnd, type Geoms, type V3 } from '../render/modelKit';
 import { ARROW, ARROW_G, BOX, LAMP_G, SIGNAL, Swarm, TILE, Worker, clamp, ease, mix, mod, model, turnOf } from '../factory/FactoryStage';
 import { Dots, floorGrid, ghostModel, landing, openHall, places, sunlight } from '../factory/hallStage';
 import { CAT_AT, cat } from '../factory/pieces';
+import { FeedArm } from './arm';
 import * as P from './hall';
 import * as M from './models';
 
@@ -76,7 +77,8 @@ export class PlantStage {
   private readonly beltHubs: Swarm;
   private readonly beltArms: Swarm;
   private readonly beltSides: Swarm;
-  private readonly hoppers: Swarm;
+  /** One at every boiler a belt feeds, by the boiler. */
+  private readonly arms = new Map<number, { arm: FeedArm; sign: string; part: Part }>();
   private readonly lumps: Swarm;
   private readonly beads: Dots;
   private readonly puffs: Dots;
@@ -129,7 +131,6 @@ export class PlantStage {
     this.beltHubs = swarm(M.conveyorHub());
     this.beltArms = swarm(M.conveyorArm(), TILES * 4);
     this.beltSides = swarm(M.conveyorSide(), TILES * 4);
-    this.hoppers = swarm(M.hopper(), 40);
     this.lumps = swarm(M.lump(), 700);
     this.beads = Dots.beads(600, root);
     this.puffs = Dots.puffs(PUFFS, root);
@@ -157,7 +158,7 @@ export class PlantStage {
   }
 
   private get swarms(): Swarm[] {
-    return [...Object.values(this.pipes).flatMap((p) => [p.hub, p.arm, p.cap]), this.posts, this.belts, this.beltHubs, this.beltArms, this.beltSides, this.hoppers];
+    return [...Object.values(this.pipes).flatMap((p) => [p.hub, p.arm, p.cap]), this.posts, this.belts, this.beltHubs, this.beltArms, this.beltSides];
   }
 
   dispose(): void {
@@ -287,14 +288,7 @@ export class PlantStage {
       if (bend) g.hub.put(x, 0, z);
       if (k !== 'water' && (bend || (p.x + p.z) % 3 === 0) && !beltAt.has(`${p.x},${p.z}`) && !wetAt.has(`${p.x},${p.z}`) && !taken.has(`${p.x},${p.z}`)) this.posts.put(x, 0, z);
     }
-    // The belt's chutes, over the boilers it feeds.
-    for (const p of parts) {
-      if (p.kind !== 'boiler') continue;
-      const by = this.beside(p, beltAt);
-      if (!by) continue;
-      const [mx, mz] = midOf(p), bx = X0 + by[0] + 0.5, bz = Z0 + by[1] + 0.5;
-      this.hoppers.put(mix(bx, mx, 0.32), M.Y_BELT + 0.12, mix(bz, mz, 0.32));
-    }
+    this.makeArms(beltAt);
     for (const s of this.swarms) s.done();
     this.trace();
     this.crew();
@@ -303,10 +297,39 @@ export class PlantStage {
     const x = p.x + DIRS[r][0], z = p.z + DIRS[r][1];
     return x >= BUNKER[0] && x <= BUNKER[2] && z >= BUNKER[1] && z <= BUNKER[3];
   }
+  /** The tile of `tiles` along a part's side that is nearest to its fire door. */
   private beside(p: Placed, tiles: ReadonlySet<string>): [number, number] | null {
-    const [w, d] = partSize(p.kind, p.rot);
-    for (let i = -1; i <= w; i++) for (let j = -1; j <= d; j++) if ((i < 0 || i === w) !== (j < 0 || j === d) && tiles.has(`${p.x + i},${p.z + j}`)) return [p.x + i, p.z + j];
-    return null;
+    const [w, d] = partSize(p.kind, p.rot), [dx, , dz] = fromPart(p, M.DOOR);
+    let best: [number, number] | null = null, near = Infinity;
+    for (let i = -1; i <= w; i++) for (let j = -1; j <= d; j++) {
+      if ((i < 0 || i === w) === (j < 0 || j === d) || !tiles.has(`${p.x + i},${p.z + j}`)) continue;
+      const far = Math.hypot(X0 + p.x + i + 0.5 - dx, Z0 + p.z + j + 0.5 - dz);
+      if (far < near) [best, near] = [[p.x + i, p.z + j], far];
+    }
+    return best;
+  }
+  /** The arms from the belt into the fires: before the boiler, on the side the belt is. */
+  private makeArms(beltAt: ReadonlySet<string>): void {
+    const gone = new Set(this.arms.keys());
+    for (const p of this.parts) {
+      const by = p.kind === 'boiler' ? this.beside(p, beltAt) : null;
+      if (!by) continue;
+      gone.delete(p.id);
+      const sign = [p.x, p.z, p.rot, ...by].join(), was = this.arms.get(p.id);
+      if (was?.sign === sign) {
+        was.part = p;
+        continue;
+      }
+      was?.arm.dispose();
+      const belt: V3 = [X0 + by[0] + 0.5, M.Y_BELT, Z0 + by[1] + 0.5], [mx, mz] = midOf(p);
+      const feet = [-1, 1].map((s) => fromPart(p, [s * 0.8, 0, 1.2])), far = (q: V3) => Math.hypot(q[0] - belt[0], q[2] - belt[2]);
+      const at = far(feet[0]) <= far(feet[1]) ? feet[0] : feet[1];
+      this.arms.set(p.id, { arm: new FeedArm(this.root, at, belt, fromPart(p, [M.DOOR[0], M.DOOR[1], M.DOOR[2] + 0.3]), [mx, 0, mz]), sign, part: p });
+    }
+    for (const id of gone) {
+      this.arms.get(id)?.arm.dispose();
+      this.arms.delete(id);
+    }
   }
 
   private make(p: Part, still: boolean): Shown {
@@ -412,6 +435,7 @@ export class PlantStage {
     for (const s of this.shown.values()) this.moveMachine(s, dt, w);
     this.stoke(d);
     this.coal(d, w.coal);
+    this.feed(d, w.coal);
     this.beadsAlong(d);
     this.smoke(run, w.report);
     this.gauge(w.report, dt);
@@ -494,6 +518,18 @@ export class PlantStage {
       m.coal.visible = u > 0.08 && u < 0.56;
       m.spade.rotation.z = dig ? -0.35 + Math.sin((u / 0.14) * Math.PI) * 0.4 : throws ? Math.sin(((u - 0.48) / 0.16) * Math.PI) * 0.35 : 0;
     });
+  }
+
+  /** The arms at work, and the coal on its way out of a scoop into the fire. */
+  private feed(d: number, coal: number): void {
+    for (const { arm, part } of this.arms.values()) {
+      const u = this.plant.unit(part), q = arm.frame(d, coal < 1 || u.state === 'broken' ? 0 : u.run);
+      if (q === null) continue;
+      for (let i = 0; i < 3; i++) {
+        const e = clamp(q * 1.35 - i * 0.12), side = (i - 1) * 0.08, [x, , z] = fromPart(part, [M.DOOR[0] + side, 0, M.DOOR[2] + 0.22 - e * 0.36]);
+        if (e > 0 && e < 1) this.lumps.put(x, M.DOOR[1] + 0.16 - e * e * 0.2, z, i * 2 + e * 3, 0.9);
+      }
+    }
   }
 
   private coal(d: number, coal: number): void {

@@ -18,6 +18,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CellType, EMPTY_NET, railIndex, roadCrossingAxis, useTransport, type TerrainMap } from '../sim';
 import { box, buildParts, cyl, FIXED_MAT, type Part } from './lowPoly';
+import { roadRise } from './crossings';
 import { groundAtGrid } from './railGeometry';
 
 /** Road coat top above the ground (cells), where the posts stand. */
@@ -146,7 +147,7 @@ function barriersOf(map: TerrainMap): Barrier[] {
       }
       const [x, z] = place(b);
       // Local +X (the boom) towards the road centre: −right = (dz, −dx).
-      out.push({ cell: k, cells: run, x, z, y: groundAtGrid(map, x, z) + ROAD_TOP, yaw: Math.atan2(dx, dz) });
+      out.push({ cell: k, cells: run, x, z, y: groundAtGrid(map, x, z) + roadRise(map, x, z) + ROAD_TOP, yaw: Math.atan2(dx, dz) });
     }
   }
   return out;

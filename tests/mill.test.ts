@@ -16,6 +16,8 @@ import {
   TREE_KINDS,
   bank,
   between,
+  gapOf,
+  haulerBody,
   isFarBank,
   logsOf,
   stageOf,
@@ -200,7 +202,7 @@ describe('a munka', () => {
       m.tick(0.1, true, true);
       if (m.felled > n) m.plots.forEach((p, k) => p.trees.forEach((t, j) => (felled += !t.kind && before[k][j].kind && before[k][j].down < ROT - 1 ? logsOf(before[k][j].kind!, before[k][j].age, before[k][j].big) : 0)));
     }
-    const there = m.pond + m.rafts.reduce((a, r) => a + r.n, 0) + m.haulers.reduce((a, h) => a + h.n, 0) + m.plots.reduce((a, p) => a + p.logs, 0);
+    const there = m.pond + m.rafts.reduce((a, r) => a + r.n, 0) + m.trips.reduce((a, t) => a + t.n, 0) + m.plots.reduce((a, p) => a + p.logs, 0);
     expect(Math.abs(m.sawn + there - felled)).toBeLessThan(2);
     expect(m.sawn).toBeGreaterThan(500);
   });
@@ -348,5 +350,48 @@ describe('a fatelep a játékban', () => {
     fresh.importState(prod.exportState());
     go(fresh, store, 90);
     expect(fresh.stationTotal(s.id)).toBe(0);
+  });
+});
+
+describe('a ló és az autó az úton', () => {
+  /** Logs a month with as much felled as they can carry; seconds in which two of them stand in each other. */
+  const haul = (horses: number, trucks: number, seen = true) => {
+    const m = new MillSim(7), days = 200;
+    m.settle(24, true);
+    Object.assign(m.crew, { horse: horses, truck: trucks, cutter: 0 });
+    (m as unknown as { staff(): void }).staff();
+    if (!seen) m.haulers = [];
+    let over = 0, brought = 0, left = 0;
+    const gone = new Map<number, string>();
+    for (let i = 0; i < days * 20; i++) {
+      for (const p of m.plots) if (p.owned) p.logs = LANDING;
+      const was = m.pond;
+      m.tick(0.05, true, true);
+      brought += Math.max(0, m.pond - was);
+      m.pond = 5;
+      const hs = m.haulers;
+      for (const h of hs) {
+        if (h.phase === 'tip' && gone.get(h.id) !== 'tip') left++;
+        gone.set(h.id, h.phase);
+      }
+      for (let a = 0; a < hs.length; a++) for (let b = a + 1; b < hs.length; b++) if (gapOf(haulerBody(hs[a]), haulerBody(hs[b])) < -0.03) over++;
+    }
+    return { month: (brought / days) * MONTH, said: m.report().haul, over: over / 20, left };
+  };
+  it.each([[1, 0], [0, 1], [2, 0], [0, 2], [1, 1], [2, 2]])('nem mennek egymásba (%i ló, %i autó)', (horses, trucks) => {
+    const r = haul(horses, trucks);
+    // (At the very start they may stand in one another.)
+    expect(r.over).toBeLessThan(3);
+    expect(r.left).toBeGreaterThan(10);
+  });
+  it('ami az úton látszik, az csak látvány: a szállítás tőle független, és minden jármű ugyanannyit hoz', () => {
+    const one = haul(1, 0).month, truck = haul(0, 1).month;
+    for (const [h, t] of [[6, 0], [0, 4], [3, 3]]) {
+      const r = haul(h, t);
+      expect(r.month).toBe(haul(h, t, false).month);
+      expect(r.month / (h * one + t * truck)).toBeGreaterThan(0.95);
+      expect(r.month / r.said).toBeGreaterThan(0.9);
+      expect(r.month / r.said).toBeLessThan(1.05);
+    }
   });
 });

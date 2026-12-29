@@ -27,6 +27,8 @@ export interface CurveCell {
   x: number;
   z: number;
   dirt: boolean;
+  /** It climbs over a track nearby (crossings.ts): finer slices. */
+  lifted?: boolean;
   town: boolean;
   /** Paint and posts (not in a yard …). */
   bare: boolean;
@@ -209,7 +211,7 @@ function ribbon(S: RoadSheets, D: Drape, c: CurveCell, color: ColorName, cs: num
   const ss = new Set<number>(line.cum);
   if (in0.some(Boolean)) NEAR.forEach((v) => ss.add(v));
   if (in1.some(Boolean)) NEAR.forEach((v) => ss.add(L - v));
-  if (c.dirt) for (let i = 1; i < 6; i++) ss.add((L * i) / 6);
+  if (c.dirt || c.lifted) for (let i = 1; i < 6; i++) ss.add((L * i) / 6);
   const ws = wedgesAt(net, x, z);
   const top = ws.length && c.dirt ? Y_TOP - 0.004 : Y_TOP; // (under the asphalt it runs into)
   if (ws.length || c.over) for (let i = 1; i < 20; i++) ss.add((L * i) / 20);

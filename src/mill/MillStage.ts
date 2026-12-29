@@ -9,8 +9,8 @@
  */
 
 import * as THREE from 'three';
-import { LANE_B, MACHINES, PLOTS, SPOTS, TREES, along, bank, middle, riverAt, stageOf, wayLength, type Hauler, type MachineId, type MillSim, type Tree, type TreeStage, type Worker } from '../sim/mill';
-import { COATS, arm, body, cat, forklift, forks } from '../factory/pieces';
+import { LANE_B, MACHINES, PLOTS, SPOTS, TREES, bank, haulerPose, middle, riverAt, stageOf, type Hauler, type MachineId, type MillSim, type Tree, type TreeStage, type Worker } from '../sim/mill';
+import { COATS, arm, body, cat } from '../factory/pieces';
 import { rnd, type Geoms, type Slot, type V3 } from '../render/modelKit';
 import * as M from './models';
 import { BEND, BEND_R, FLOOR, FRONT, WATER, X0, X1, Z0, Z1, bridge, clamp, decor, ease, fence, floorOf, ground, landGeometry, landing, lanesOf, mix, paintLand, roadY, waterGeometry, waterfall } from './land';
@@ -123,7 +123,8 @@ class Mover {
   z = NaN;
   turn = 0;
   moved = 0;
-  to(x: number, z: number, turn: number, dt: number): void {
+  /** `exact`: it turns by itself (no easing of the turn). */
+  to(x: number, z: number, turn: number, dt: number, exact = false): void {
     if (Number.isNaN(this.x) || Math.hypot(x - this.x, z - this.z) > 6) {
       this.x = x;
       this.z = z;
@@ -134,7 +135,7 @@ class Mover {
     this.x += dx;
     this.z += dz;
     this.moved = Math.hypot(dx, dz) / Math.max(1e-4, dt);
-    this.turn = turnTo(this.turn, turn, 1 - Math.exp(-dt * 7));
+    this.turn = turnTo(this.turn, turn, 1 - Math.exp(-dt * (exact ? 20 : 7)));
   }
 }
 
@@ -167,6 +168,12 @@ const FROM = 3.2;
 const TO = 17.3;
 const YARD: V3[] = [0, 1].flatMap((l) => [12.2, 14.05, 15.9].map((x): V3 => [x, FLOOR + l * 0.62, 7.75]));
 const DOCK = 12.6;
+/** The lorry's size; where the bundles stand on it (its own units); a bundle's height, and where the crane takes one off the line. */
+const LORRY = 0.85, BUNDLE_H = 0.62;
+const ON_LORRY: V3[] = [0, 1].flatMap((l) => [-1.55, 0.24].map((x): V3 => [x, 0.58 + (l * 0.62) / LORRY, 0]));
+const PICK: V3 = [17, M.BELT, M.LINE];
+/** How high the bundle's foot is while the crane carries it. */
+const HIGH = FLOOR + 1.95;
 const WAY_OUT = BEND - DOCK + (Math.PI / 2) * BEND_R;
 
 /** Where the logs of the pond lie: the nearest to the chain first. */
@@ -217,17 +224,21 @@ export class MillStage {
   private readonly fly: THREE.Group;
   private readonly wheel: THREE.Group;
   private readonly items: Array<Record<'bark' | 'bare' | 'slices' | 'boards' | 'bundle', THREE.Group>> = [];
+  private readonly rope = new THREE.MeshStandardMaterial({ color: '#3a3f45', roughness: 0.7 });
   private clock = 0;
   private lineV = 0;
   private readonly staff: Man[];
   private readonly rafter: Man;
   private readonly yard: THREE.Group[];
   private readonly lorry = new THREE.Group();
-  private readonly lorryLoad: THREE.Group;
+  private readonly lorryLoad: THREE.Group[];
+  /** Bundles on the lorry. */
+  private onLorry = 0;
   private lorryAt: { phase: 'away' | 'come' | 'load' | 'go'; t: number } = { phase: 'away', t: 0 };
-  private readonly fork = new THREE.Group();
-  private readonly forkLoad: THREE.Group;
-  private carry = 1;
+  private readonly crane: { bridge: THREE.Group; trolley: THREE.Group; ropes: THREE.Mesh[]; grip: THREE.Group; load: THREE.Group };
+  /** Where its hook is, and what it does: it takes a bundle from one place to another. */
+  private readonly hook = { x: 15, z: 7, y: HIGH };
+  private job: { from: V3; to: V3; x: number; z: number; t: number; onto: 'yard' | 'lorry' } | null = null;
   /** Bundles made since the opening, and those already in the yard. */
   private bundles: number;
   private inYard = 0;
@@ -289,7 +300,8 @@ export class MillStage {
         const [x, y, z] = M.LAMP_AT[id];
         this.lamps.push({ o: model(mat, M.lampOf(true), root, [x + (k - 2.5) * 0.19, y, z]), id, k });
       }
-    this.wheel = model(mat, M.millWheel(), root, M.MILL_WHEEL);
+    this.wheel = model(mat, M.millWheel(), root, M.MILL_WHEEL, Math.PI / 2);
+    this.wheel.rotation.order = 'YXZ';
     model(mat, M.axle(), root);
     for (let i = 0; i * GAP < TO - FROM; i++)
       this.items.push({
@@ -303,12 +315,27 @@ export class MillStage {
     this.rafter = new Man(mat, root, 2, 'pole');
     this.yard = YARD.map((p) => model(mat, M.bundle(), root, p));
     model(mat, M.truck('#d9674a', 'planks'), this.lorry);
-    this.lorryLoad = model(mat, M.truckPlanks(), this.lorry);
+    this.lorryLoad = ON_LORRY.map((p) => {
+      const o = model(mat, M.bundle(), this.lorry, p);
+      o.scale.setScalar(1 / LORRY);
+      return o;
+    });
     root.add(this.lorry);
-    model(mat, forklift(), this.fork);
-    const lift = model(mat, forks(), this.fork);
-    this.forkLoad = model(mat, M.bundle(), lift, [0.95, 0.06, 0], Math.PI / 2);
-    root.add(this.fork);
+    model(mat, M.craneway(), root);
+    const over = model(mat, M.craneBridge(), root), trolley = model(mat, M.craneTrolley(), over), grip = model(mat, M.craneGrip(), root);
+    const rope = new THREE.CylinderGeometry(0.018, 0.018, 1, 5).translate(0, 0.5, 0);
+    this.crane = {
+      bridge: over,
+      trolley,
+      grip,
+      load: model(mat, M.bundle(), grip, [0, -BUNDLE_H, 0]),
+      ropes: [-1, 1].map((q) => {
+        const o = new THREE.Mesh(rope, this.rope);
+        o.userData.side = q;
+        root.add(o);
+        return o;
+      }),
+    };
     this.bundles = Math.floor(mill.sawn / 4);
     this.inYard = Math.min(3, this.bundles);
     model(mat, cat(), root, [10.4, FLOOR + 0.02, 7.9], 0.9);
@@ -328,7 +355,8 @@ export class MillStage {
     this.land.g.dispose();
     this.water.geometry.dispose();
     for (const g of this.rings.values()) g.dispose();
-    for (const m of [...Object.values(this.mat), this.water.material as THREE.Material, this.bits.material as THREE.Material]) m.dispose();
+    this.crane.ropes[0].geometry.dispose();
+    for (const m of [...Object.values(this.mat), this.water.material as THREE.Material, this.rope, this.bits.material as THREE.Material]) m.dispose();
     this.sun.shadow.map?.dispose();
   }
 
@@ -531,7 +559,7 @@ export class MillStage {
       if (!e) {
         const o = model(this.mat, h.kind === 'horse' ? M.horse() : M.truck('#4b8b86', 'logs'), this.root);
         o.rotation.order = 'YXZ';
-        o.scale.setScalar(h.kind === 'horse' ? 0.92 : 0.8);
+        o.scale.setScalar(h.kind === 'horse' ? 0.92 : 0.77);
         this.teams.set(h.id, (e = { h, o, man: h.kind === 'horse' ? new Man(this.mat, this.root, h.id, undefined, '#f1e8d2') : null, load: null, loaded: 0, at: new Mover() }));
       }
       this.drawTeam(e, h, dt);
@@ -544,12 +572,12 @@ export class MillStage {
       }
   }
   private drawTeam(e: Team, h: Hauler, dt: number): void {
-    const { bridge } = this.mill, len = wayLength(h.way), u = clamp(h.t / Math.max(0.01, h.T));
-    const p = along(h.way, h.phase === 'go' || h.phase === 'back' ? len * u : len);
-    // (They keep to the right; the ones waiting stand behind each other.)
-    const queue = h.phase === 'idle' ? this.mill.haulers.filter((o) => o.phase === 'idle' && o.tip === h.tip && o.id < h.id).length * 2.2 : 0;
-    const side = 0.36, x = p.x - p.dz * side - p.dx * queue, z = p.z + p.dx * side - p.dz * queue;
-    e.at.to(x, z, Math.atan2(-p.dz, p.dx), dt || 1e-3);
+    const { bridge } = this.mill, p = haulerPose(h);
+    e.at.to(p.x, p.z, p.turn, dt || 1e-3, p.turning);
+    // (More than four without work: they are at home, off the picture.)
+    e.o.visible = e.at.x > X0 + 2 && e.at.x < X1 - 2;
+    if (e.man) e.man.o.visible = e.o.visible;
+    if (!e.o.visible) return;
     const { turn } = e.at, c = Math.cos(turn), s = -Math.sin(turn), L = h.kind === 'horse' ? 0.6 : 1.5;
     const ya = roadY(e.at.x + c * L, e.at.z + s * L, bridge), yb = roadY(e.at.x - c * L, e.at.z - s * L, bridge);
     e.o.position.set(e.at.x, (ya + yb) / 2, e.at.z);
@@ -557,13 +585,14 @@ export class MillStage {
     const n = h.phase === 'load' ? 0 : h.n, going = e.at.moved > 0.3;
     if (h.kind === 'horse') {
       if (going) e.o.position.y += Math.abs(Math.sin(this.t * 8 + h.id)) * 0.05;
-      const mx = e.at.x + c * 0.7 - s * 0.62, mz = e.at.z + s * 0.7 + c * 0.62;
+      // (He leads it by the rein.)
+      const mx = e.at.x + c * 1.12 - s * 0.24, mz = e.at.z + s * 1.12 + c * 0.24;
       e.man!.at(mx, roadY(mx, mz, bridge), mz, turn);
       if (going) e.man!.walk(this.t + h.id);
       e.man!.hold(0.2, 0.9);
       for (let i = 0; i < Math.min(4, Math.ceil(n)); i++) {
-        const back = 2.35 + (i % 2) * 0.12, o = i < 3 ? (i - (Math.min(3, Math.ceil(n)) - 1) / 2) * 0.4 : 0, lx = e.at.x - c * back - s * o, lz = e.at.z - s * back + c * o;
-        this.logs.put(lx, roadY(lx, lz, bridge) + 0.2 + (i === 3 ? 0.33 : 0), lz, turn);
+        const back = 2.35 + (i % 2) * 0.12, o = i < 3 ? (i - (Math.min(3, Math.ceil(n)) - 1) / 2) * 0.4 : 0, q = behind(h, back), lx = q.x + Math.sin(q.turn) * o, lz = q.z + Math.cos(q.turn) * o;
+        this.logs.put(lx, roadY(lx, lz, bridge) + 0.2 + (i === 3 ? 0.33 : 0), lz, q.turn);
       }
     } else {
       const want = n > 0 ? clamp(Math.ceil(n / 2), 1, 8) : 0;
@@ -639,7 +668,7 @@ export class MillStage {
     const spin = go > 0.05 ? 1 : 0;
     this.blades.position.y = spin * Math.sin(t * 16) * 0.14;
     this.fly.rotation.z -= dt * (go > 0.05 ? 5 : 0);
-    this.wheel.rotation.z += dt * (0.25 + spin * 0.9);
+    this.wheel.rotation.z -= dt * (0.25 + spin * 0.9);
     this.items.forEach((it, i) => {
       const x = FROM + mod(this.clock + i * GAP, this.items.length * GAP), shown = all && (mill.sawn > 0 || mill.running) && x < TO;
       const what = !shown ? null : x < M.PLACE.peel ? 'bark' : x < M.PLACE.saw ? 'bare' : x < 14.3 ? 'slices' : x < M.PLACE.tie ? 'boards' : 'bundle';
@@ -664,38 +693,76 @@ export class MillStage {
     });
   }
 
-  /** Bundles taken to the yard by the forklift, and away by the lorry. */
+  /** Bundles taken to the yard and onto the lorry by the crane. */
   private drawYard(dt: number, fetched: boolean): void {
-    const n = Math.floor(this.mill.sawn / 4), full = this.inYard >= YARD.length;
+    const n = Math.floor(this.mill.sawn / 4), L = this.lorryAt;
     if (this.bundles < n - 6) this.bundles = n - 6;
-    if (this.carry >= 1 && this.bundles < n && !full && this.lorryAt.phase !== 'load') {
-      this.bundles++;
-      this.carry = 0;
-    }
-    const was = this.carry;
-    if (this.carry < 1) this.carry = Math.min(1, this.carry + dt / 2.6);
-    if (was < 0.5 && this.carry >= 0.5) this.inYard++;
-    const u = this.carry, w = u < 0.5 ? ease(u * 2) : 1 - ease(u * 2 - 1), spot = YARD[Math.min(YARD.length - 1, Math.max(0, this.inYard - (u >= 0.5 ? 1 : 0)))];
-    this.fork.position.set(mix(18.2, Math.min(18, spot[0] + 1.7), w), FLOOR, mix(6.2, 7.75, w));
-    this.fork.rotation.y = Math.PI;
-    this.fork.visible = this.mill.machines.tie > 0;
-    this.forkLoad.visible = u < 0.5;
-    const L = this.lorryAt;
     L.t += dt;
-    if (L.phase === 'away' && full && fetched) this.lorryAt = { phase: 'come', t: 0 };
+    if (L.phase === 'away' && this.inYard >= ON_LORRY.length && fetched) this.lorryAt = { phase: 'come', t: 0 };
     else if (L.phase === 'come' && L.t > 3) this.lorryAt = { phase: 'load', t: 0 };
-    else if (L.phase === 'load' && L.t > 2.6) this.lorryAt = { phase: 'go', t: 0 };
-    else if (L.phase === 'go' && L.t > 3.2) this.lorryAt = { phase: 'away', t: 0 };
+    else if (L.phase === 'load' && this.onLorry >= ON_LORRY.length && !this.job) this.lorryAt = { phase: 'go', t: 0 };
+    else if (L.phase === 'go' && L.t > 3.2) {
+      this.lorryAt = { phase: 'away', t: 0 };
+      this.onLorry = 0;
+    }
     const { phase, t } = this.lorryAt;
-    if (phase === 'load' && t > 1.2) this.inYard = 0;
+    this.drawCrane(dt, n, phase === 'load');
     this.yard.forEach((b, i) => (b.visible = i < this.inYard));
     this.lorry.visible = phase !== 'away';
-    this.lorryLoad.visible = phase === 'go' || (phase === 'load' && t > 1.2);
+    this.lorryLoad.forEach((b, i) => (b.visible = i < this.onLorry));
     const d = phase === 'come' ? WAY_OUT * (1 - ease(t / 3)) : phase === 'go' ? WAY_OUT * clamp(t / 3.2) ** 1.7 : 0;
     const straight = BEND - DOCK, a = d > straight ? (d - straight) / BEND_R : 0;
     this.lorry.position.set(a ? BEND + Math.sin(a) * BEND_R : DOCK + d, 0.02, a ? FRONT + BEND_R - Math.cos(a) * BEND_R : FRONT);
     this.lorry.rotation.y = -a;
-    this.lorry.scale.setScalar(0.85 * clamp((WAY_OUT - d) / 1.3, 0.001, 1));
+    this.lorry.scale.setScalar(LORRY * clamp((WAY_OUT - d) / 1.3, 0.001, 1));
+  }
+  /** `made`: bundles sawn so far; `loading`: the lorry waits. */
+  private drawCrane(dt: number, made: number, loading: boolean): void {
+    const { hook, crane } = this;
+    if (!this.job) {
+      const start = (from: V3, to: V3, onto: 'yard' | 'lorry') => (this.job = { from, to, x: hook.x, z: hook.z, t: 0, onto });
+      if (loading && this.onLorry < ON_LORRY.length && this.inYard > 0) {
+        const [x, y] = ON_LORRY[this.onLorry];
+        start(YARD[this.inYard - 1], [DOCK + x * LORRY, 0.02 + y * LORRY, FRONT], 'lorry');
+      } else if (this.bundles < made && this.inYard < YARD.length) {
+        this.bundles++;
+        start(PICK, YARD[this.inYard], 'yard');
+      }
+    }
+    let holds = false;
+    const { job } = this;
+    if (job) {
+      // To the bundle, down, up; over to its place, down, up.
+      const { from, to } = job, a = 0.25 + Math.hypot(from[0] - job.x, from[2] - job.z) / 7, b = 0.25 + Math.hypot(to[0] - from[0], to[2] - from[2]) / 6, D = 0.4;
+      const was = job.t, t = (job.t += dt);
+      const at = (T: number) => clamp((t - T) / D), high = Math.max(HIGH, from[1], to[1]), go = a + 2 * D, end = go + b + 2 * D;
+      if (t < go) {
+        // (Along the hall first, then in over the line; with a bundle the other way: clear of the machines.)
+        hook.x = mix(job.x, from[0], ease(t / a / 0.7));
+        hook.z = mix(job.z, from[2], ease((t / a - 0.35) / 0.65));
+        hook.y = mix(high, from[1], ease(at(a)) - ease(at(a + D)));
+      } else {
+        hook.z = mix(from[2], to[2], ease((t - go) / b / 0.6));
+        hook.x = mix(from[0], to[0], ease(((t - go) / b - 0.3) / 0.7));
+        hook.y = mix(high, to[1], ease(at(go + b)) - ease(at(go + b + D)));
+      }
+      holds = t >= a + D && t < go + b + D;
+      if (was < a + D && t >= a + D && job.onto === 'lorry') this.inYard--;
+      if (was < go + b + D && t >= go + b + D) {
+        if (job.onto === 'lorry') this.onLorry++;
+        else this.inYard++;
+      }
+      if (t >= end) this.job = null;
+    }
+    const top = hook.y + BUNDLE_H;
+    crane.bridge.position.x = hook.x;
+    crane.trolley.position.z = hook.z;
+    crane.grip.position.set(hook.x, top, hook.z);
+    crane.load.visible = holds;
+    for (const r of crane.ropes) {
+      r.position.set(hook.x + r.userData.side * 0.3, top + 0.12, hook.z);
+      r.scale.y = M.CRANE.y + 0.7 - top - 0.12;
+    }
   }
 
   // ------------------------------------------------------------ chips and dust
@@ -717,6 +784,12 @@ export class MillStage {
     this.bits.instanceMatrix.needsUpdate = true;
     if (this.bits.instanceColor) this.bits.instanceColor.needsUpdate = true;
   }
+}
+
+/** Where what a hauler pulls `back` behind itself is: it follows the same way. */
+function behind(h: Hauler, back: number): { x: number; z: number; turn: number } {
+  const p = haulerPose(h, -Math.min(back, h.phase === 'tip' ? back : h.d)), rest = h.phase === 'tip' ? 0 : Math.max(0, back - h.d);
+  return { x: p.x - Math.cos(p.turn) * rest, z: p.z + Math.sin(p.turn) * rest, turn: p.turn };
 }
 
 /** A glowing band round a plot, on the ground. */

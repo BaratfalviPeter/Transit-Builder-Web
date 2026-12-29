@@ -8,9 +8,9 @@
 
 import * as THREE from 'three';
 import { rnd } from '../render/modelKit';
-import { MAT, Swarm, clamp, ease, mix, model } from '../factory/FactoryStage';
+import { MAT, Swarm, clamp, ease, model } from '../factory/FactoryStage';
 import { DIR, HALL, HOME_LEVELS, KINDS, Land, PLACE_SIZES, TH, TW, cell, cellX, cellZ, inTown, type Home, type Place, type TownSim } from '../sim/town';
-import type { Fly } from '../sim/townTraffic';
+import { drawPose, type Fly } from '../sim/townTraffic';
 import { GRASS, OX, OZ, WATER_Y, flyLine, flySheet, landSheet, roadSheet, wx, wz } from './ground';
 import * as M from './models';
 import { TransitStage } from './TransitStage';
@@ -315,13 +315,14 @@ export class TownStage {
     for (const s of this.roofs) s.done();
   }
 
+  private readonly at = [0, 0, 0, 0];
   private putCars(): void {
     const t = this.town, u = clamp((performance.now() - t.steppedAt) / t.stepGap);
     for (const s of [this.paint, this.rest, this.vans]) s.clear();
     for (const c of t.traffic.cars) {
       if (c.bus) continue;
-      // (Into a parking place it glides, too.)
-      const x = mix(c.was[0], c.pos[0], u) + OX, y = mix(c.was[1], c.pos[1], u) + FOOT, z = mix(c.was[2], c.pos[2], u) + OZ, a = turn(c.was[3], c.pos[3], u);
+      drawPose(c, u, this.at);
+      const x = this.at[0] + OX, y = this.at[1] + FOOT, z = this.at[2] + OZ, a = this.at[3];
       if (c.gate) this.vans.put(x, y, z, a);
       else {
         this.paint.put(x, y, z, a, 1, ROOF[c.home!.kind]);

@@ -987,9 +987,11 @@ export class Transit {
       if (v.dwell <= 0) T.pullOut(c);
       return;
     }
-    if (!T.atEnd(c)) return;
     // Turning at the ends.
     const i = v.next, dir = i === 0 ? 1 : i === v.line.stops.length - 1 ? -1 : v.dir;
+    const then = T.field(v.line.stops[i + dir]).next[v.line.stops[i]];
+    c.leaves = then < 0 ? -1 : this.town.dirOf(v.line.stops[i], then);
+    if (!T.atEnd(c)) return;
     const on = T.cells(v.line.stops[i], v.line.stops[i + dir]);
     if (!on || !T.pullIn(c, on)) return;
     this.serve(v, i, c.pos[0], c.pos[2]);

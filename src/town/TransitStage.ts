@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { Swarm, clamp, mix } from '../factory/FactoryStage';
+import { drawPose } from '../sim/townTraffic';
 import { DIR, Land, cell, cellX, cellZ, inTown, type TownSim } from '../sim/town';
 import { METRO_CAR, PARTS, PARTY, TRAM_CAR, rounded, type Line, type P2, type Plan, type Ride, type Runner } from '../sim/transit';
 import { OX, OZ, Sheet } from './ground';
@@ -269,13 +270,14 @@ export class TransitStage {
     for (const s of [...this.bus, ...this.tram, ...this.train, this.pawns, this.deep]) s.done();
   }
 
+  private readonly at = [0, 0, 0, 0];
   private put(v: Runner, u: number, deep: boolean): void {
     const l = v.line;
     let head = this.heads.get(v.id);
     if (!head) this.heads.set(v.id, (head = new THREE.Vector3()));
     if (v.car) {
-      const { was, pos } = v.car, turn = Math.atan2(Math.sin(pos[3] - was[3]), Math.cos(pos[3] - was[3]));
-      const x = mix(was[0], pos[0], u) + OX, y = mix(was[1], pos[1], u) + TOP, z = mix(was[2], pos[2], u) + OZ, a = was[3] + turn * u;
+      drawPose(v.car, u, this.at);
+      const x = this.at[0] + OX, y = this.at[1] + TOP, z = this.at[2] + OZ, a = this.at[3];
       this.bus[0].put(x, y, z, a, 1, l.color);
       this.bus[1].put(x, y, z, a);
       head.set(x, y + 0.42, z);

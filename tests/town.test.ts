@@ -1,7 +1,7 @@
 /** The inside of the city: roads and what they cost, what turns up, the traffic, saving. (The city's levels: levels.test.ts.) */
 import { describe, expect, it } from 'vitest';
 import { DIR, GOODS, HALL, Land, TW, TownSim, carsOf, cell, cellX, cellZ, placeCells } from '../src/sim/town';
-import type { Car } from '../src/sim/townTraffic';
+import { drawPose, type Car } from '../src/sim/townTraffic';
 import { Pen } from '../src/town/pen';
 import { Mayor, overlaps } from './helpers/mayor';
 
@@ -203,6 +203,44 @@ describe('a busy crossing', () => {
   });
 });
 
+describe('the way things move', () => {
+  it('has no jumps: into a car park, out of it, to a bus stop, turning round there', () => {
+    const t = town(5);
+    t.setOutside(5000, 0.8);
+    const mayor = new Mayor(t);
+    mayor.purse = 1e6;
+    for (let d = 0; d < 160; d++) {
+      if (d % 4 === 0) mayor.work();
+      for (let k = 0; k < 10; k++) t.tick(0.1);
+    }
+    let far = 0, spin = 0, parked = 0, buses = 0;
+    for (let i = 0; i < 600; i++) {
+      t.tick(0.1);
+      for (const c of t.traffic.cars) {
+        far = Math.max(far, Math.hypot(c.pos[0] - c.was[0], c.pos[2] - c.was[2]));
+        if (c.slot >= 0) parked++;
+        if (c.bus) {
+          buses++;
+          spin = Math.max(spin, Math.abs(Math.atan2(Math.sin(c.pos[3] - c.was[3]), Math.cos(c.pos[3] - c.was[3]))));
+        }
+      }
+    }
+    expect(parked).toBeGreaterThan(50);
+    expect(buses).toBeGreaterThan(50);
+    expect(far).toBeLessThan(0.6);
+    expect(spin).toBeLessThan(0.7);
+  });
+  it('is drawn along the way it went, however fast the time goes', () => {
+    const c = { was: [0, 0, 0, 3], mid: [1, 0, 0, -3], pos: [1, 0, 1, -3] } as unknown as Car, at = (u: number) => drawPose(c, u, []);
+    expect(at(0)).toEqual([0, 0, 0, 3]);
+    expect(at(0.5)[0]).toBeCloseTo(1);
+    expect(at(0.5)[2]).toBeCloseTo(0);
+    expect(at(1)[2]).toBeCloseTo(1);
+    // (The short way round.)
+    expect(at(0.25)[3]).toBeCloseTo(Math.PI, 1);
+  });
+});
+
 describe('a full roundabout', () => {
   it('goes on turning, with a car before every way out', () => {
     const t = town(5);
@@ -216,7 +254,7 @@ describe('a full roundabout', () => {
     const ring = [c + TW, c + 1, c - TW, c - 1], out = [TW, 1, -TW, -1];
     T.cars = ring.map((_, i) => {
       const way = T.steps([ring[i] + out[i], ring[i], ring[(i + 1) % 4], ring[(i + 2) % 4], ring[(i + 2) % 4] + out[(i + 2) % 4]]);
-      return { id: i + 1, home: null, gate: { vans: 0 }, to: null, load: 0, slot: -1, way, i: 2, s: 0.1, v: 0, has: -1, asks: -1, since: 0, stood: 0, bus: false, bay: -1, wants: false, pos: [0, 0, 0, 0], was: [0, 0, 0, 0], came: [0, 0, 0] } as unknown as Car;
+      return { id: i + 1, home: null, gate: { vans: 0 }, to: null, load: 0, slot: -1, way, i: 2, s: 0.1, v: 0, has: -1, asks: -1, since: 0, stood: 0, bus: false, bay: -1, wants: false, pos: [0, 0, 0, 0], was: [0, 0, 0, 0], mid: [], came: [0, 0, 0] } as unknown as Car;
     });
     const cars = [...T.cars];
     for (let k = 0; k < 160; k++) T.step(0.05);

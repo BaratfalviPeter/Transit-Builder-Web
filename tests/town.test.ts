@@ -298,7 +298,8 @@ describe('a big town', () => {
     const p = add.addPlace('office', 2, 10, 0), x = p.at % TW, z = Math.floor(p.at / TW);
     Object.assign(p, { size: 3, born: -99 });
     for (let k = 0; k < far + 5; k++) T.join(cell(x + k, z), cell(x + k + 1, z));
-    for (let k = far - 1; k < far + 4; k++) for (const s of [-1, 1]) {
+    // (As many homes as a town has for a place of this size: six levels each.)
+    for (let k = far - 1; k < far + 4; k++) for (const s of [k % 2 ? -1 : 1]) {
       add.addHome(cell(x + k, z + s), 'office', 4);
       T.join(cell(x + k, z + s), cell(x + k, z));
     }
@@ -357,5 +358,40 @@ describe('a place with few homes of its colour', () => {
       expect(t.trips).toBeGreaterThan(100);
       expect(t.flow).toBeGreaterThan(0.9);
     }
+  });
+});
+
+describe('az emberek a házakból indulnak', () => {
+  /** A town on its own streets; nothing more turns up. */
+  const still = () => {
+    const t = town(5);
+    (t as unknown as { spawn: () => void }).spawn = () => undefined;
+    return t;
+  };
+  const live = (t: TownSim, days: number) => {
+    for (let i = 0; i < days * 10; i++) {
+      t.setOutside(2000, 1);
+      t.tick(0.1);
+    }
+  };
+  it('több vagy nagyobb ház: nagyobb forgalom', () => {
+    const t = still(), sum = () => t.places.reduce((a, p) => a + t.asks(p), 0), was = sum();
+    for (const h of t.homes) h.level++;
+    live(t, 5);
+    expect(sum()).toBeGreaterThan(was * 1.5);
+  });
+  it('akinek a háza nincs bekötve, az nem ér oda; bekötve megint igen', () => {
+    const t = still();
+    live(t, 200);
+    expect(t.flow).toBeGreaterThan(0.95);
+    const off = t.homes.filter((_, i) => i % 3 === 0).map((h) => ({ at: h.at, to: DIR.map((_, d) => t.to(h.at, d)).find((c) => c >= 0 && t.arms[h.at] & (1 << t.dirOf(h.at, c)))! }));
+    for (const { at: c } of off) t.erase(c);
+    expect(t.report().cut).toBe(off.length);
+    live(t, 200);
+    expect(t.flow).toBeLessThan(0.8);
+    expect(t.flow).toBeGreaterThan(0.5);
+    for (const { at: a, to } of off) expect(t.link(a, to)).toBe(true);
+    live(t, 200);
+    expect(t.flow).toBeGreaterThan(0.95);
   });
 });

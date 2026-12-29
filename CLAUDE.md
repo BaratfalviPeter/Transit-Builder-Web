@@ -187,7 +187,8 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - **10 000 LAKOS IS ELLÁTHATÓ** (2026-12-27, a felhasználó kérdezte: „lehet-e ekkora forgalmat kezelni”). Kiderült, hogy NEM lehetett: dugó nélkül (egymáson átmenő autókkal) is csak 60–77% ért oda. Két ok, javítva (`town.ts` `live`): az úton lévő autó is „hiába várónak” számított (most csak, ha dugóban áll: `Traffic.late`),
   és az egy főre jutó igény túl gyorsan nőtt (`grown` osztója 7500 → 12 000). `Mayor` 8 városon, 10 000 lakosnál: átlag 82% (63–94%) ér oda, előtte 4 városon 51%; CSAK úttal 29–41%: busz / villamos / metró kell hozzá, ez így jó. `TownSim.waysOver(c)`: egy ház / hely fölött (Út eszköz vagy semmi) kirajzolja, ki hova jár (`src/town/ways.ts` `Ways`: színes szalag az úton, a közös szakaszon vastagabb, futó pöttyökkel; a csempés változat csúnya volt a felhasználónak).
   Ha a forgalmat vagy az igényt hangolod, mérd újra dugó nélkül is (van-e elvi esély), nem csak a `Mayor`-ral.
-- KEVÉS HÁZ, SOK VÁRAKOZÓ (2026-12-28, a felhasználó jelezte: két lila háztól jó úton is bezárt a mozi): egy hely legfeljebb annyi embert vonz, amennyit a színének megfelelő házak autói el tudnak vinni (`TownSim.able`, mért menetidőből; a dugó és a nagy kerülő továbbra is a játékos dolga: `ROUNDABOUT_WAY`). 10 000 lakosnál csak úttal továbbra is 80% alatt marad (66–71%).
+- AZ EMBEREK A HÁZAKBÓL INDULNAK (2026-12-29, a felhasználó kérte: 98% volt az „Odaérnek” 5 bekötetlen házzal is; a „kevés háznál se zárjon be a mozi” korlátot is ez váltja): `TownSim.ask` / `asks(p)`: minden ház szintenként napi `VISITS` 0,055 utat indít (`BUSIER` 16 000: a lakossággal kicsit nő) a színének megfelelő helyekre, méret szerint elosztva, de legfeljebb annyit, amennyit az autói jó úton bírnak. Amelyik háztól se út, se vonal nem visz oda, annak az útjai `lost`: rontják a `flow`-t (új háznál / helynél `QUIET` 20 nap türelem).
+  Mérve (`Mayor`, 4 város, 400 nap, a régi szabállyal → most): 5500 lakos csak úttal 84 → 78%, vonalakkal 95 → 92%; 8000 vonalakkal 71 → 70%, 10 000 vonalakkal 68 → 69% (4 városnál nagy a szórás). `VISITS` 0,06 / 12 000-nél már vonalakkal is 75% az 5500: ennél feljebb ne vidd mérés nélkül.
 - Betöltés után az erőmű a mentett teljesítménnyel folytatja (`PlantSim.resume`). A `powerSat` (30 napos átlag) már csak a statisztikának kell, a szintlépés a mostani ellátást nézi.
 - **BÉREK AZ ADÓ HELYETT** (2026-12-28, a felhasználóval megbeszélve; a nyereségadó megszűnt, mert csak bünteti a játékost; régi mentésben a múltbeli adós hónapok `cat.tax`-ként megmaradnak). `src/sim/wages.ts`: az alapbér a falusi bér, a város szintjével nő (`WAGE_RATES` 1 / 1 / 1,5 / 2 / 2,5 / 3×), hogy a gépesítés egyre jobban megérje. Bér van a gyárban (`FACTORY_WAGE` 25 $ / munkás; robotnál az összeszerelő, targoncánál a rakodó nem kell) és a finomítóban is (`REFINERY_WAGES`).
   `ProductionSim.wageList(level)` telepenként (Pénzügyek: külön sorok), a belső nézetekben `useWageRate()`; új telepnél mindkettőbe kerüljön be. A szintlépés ablaka is kiírja a bért előtte → utána. NEM változott (szándékosan): a szállítások díja, a járműköltség, a város kereslete; a tömegközlekedés szolgáltatás, lehet veszteséges (robotnál a jegy a fenntartás 19–44%-a).
@@ -839,7 +840,7 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - Mergelve (#136): a bánya apró hibái (a szén útja, fejtőgép, hibajelentő képe).
 - Mergelve (#137): gyorsabb kiadás (a merge utáni második ellenőrzés kivéve).
 - Mergelve (#138): a hibanapló 10 pontja (cica, kanári, kas, fejtőgép szalagja, erőmű szalagja és csövei, gyári áruk) + az autópálya egy vastag út.
-- Folyamatban: a 29 pontos hibanapló: 24 pont kész; a 19–23. („Odaérnek” 98%) NINCS javítva, a felhasználó kérte, hogy együtt beszéljük meg (`ötletek.md`, „❓”).
+- Folyamatban: a 29 pontos hibanapló: 24 pont kész; a 19–23. („Odaérnek” 98%): megbeszélve, KÉSZ (AZ EMBEREK A HÁZAKBÓL INDULNAK), a felhasználó kipróbálja.
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
@@ -862,7 +863,6 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- ❓ „ODAÉRNEK” 98% ROSSZ ÚTHÁLÓZATTAL (hibanapló 19–23.): MEGBESZÉLÉSRE VÁR, magadtól ne javítsd; a mérések az `ötletek.md`-ben.
 - A VÁROS KÍVÜLRŐL: KÉSZ (a felhasználó kipróbálja).
 - A VÁROS SZINTJEI + ÜNNEP: KÉSZ (a felhasználó kipróbálja). Terv: `docs/tervek/varos-szintek/README.md`. A 6–10. szint és a bányamenedzser a megyékkel jön.
 - „KÖZLEKEDÉS” FÜL: KÉSZ (a felhasználó kipróbálja). Buszsáv nincs eldöntve.

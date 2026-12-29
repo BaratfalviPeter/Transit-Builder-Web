@@ -156,7 +156,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 - **Az emberek maguk döntenek:** ha a vonallal gyorsabb (a sétát és a várakozást is számolva), otthon hagyják az autót. Átszállni is tudnak. A jegyek a fenntartásnak csak egy részét hozzák vissza: a haszon a kevesebb dugó.
 - **📊 Közlekedés** (K): ki mivel jár, helyenként mennyi idő odaérni autóval és tömegközlekedéssel, miből áll össze, és miért. Az okot megmondja, a megoldást neked kell kitalálni. A „Hogyan működik?” hét rövid oldalon leírja a szabályokat.
 - **Az árut furgonok hordják** a kapuktól a piacokra. Kapu ott van, ahol kint megálló áll a város oldalán.
-- **Visszahat a térképre:** a következő szinthez az emberek 80%-ának oda kell érnie, ahova menne, és ne legyen sok bekötetlen ház. A lakók utazásai pénzt is hoznak.
+- **Visszahat a térképre:** a következő szinthez az emberek 80%-ának oda kell érnie, ahova menne. Az embereket a házak küldik: több ház, nagyobb forgalom, és akinek a háza nincs bekötve, az sehova nem ér oda. A lakók utazásai pénzt is hoznak.
 
 ### Utak
 

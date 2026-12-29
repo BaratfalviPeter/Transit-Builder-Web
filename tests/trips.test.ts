@@ -60,8 +60,8 @@ describe('how long it takes', () => {
     came = { car: 0, line: 0 };
     const before = t.places.map((p) => [p.byCar ?? 0, p.byLine ?? 0]);
     const [visited, arrived] = [t.visited.bind(t), t.arrived.bind(t)];
-    t.visited = (p) => (came.car++, visited(p));
-    t.arrived = (p) => (came.line++, arrived(p));
+    t.visited = (p, h) => (came.car++, visited(p, h));
+    t.arrived = (p, h) => (came.line++, arrived(p, h));
     for (let i = 0; i < 6000; i++) t.tick(0.1);
     expect(before.some(([a, b]) => a > 1 && b >= 0)).toBe(true);
     const all = tripsOf(t).byCar!;

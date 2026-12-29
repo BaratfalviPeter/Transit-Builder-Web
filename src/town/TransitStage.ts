@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { Swarm, clamp, mix } from '../factory/FactoryStage';
 import { drawPose } from '../sim/townTraffic';
-import { DIR, Land, cell, cellX, cellZ, inTown, type TownSim } from '../sim/town';
+import { DIR, Land, cell, cellX, cellZ, inTown, type Home, type TownSim } from '../sim/town';
 import { METRO_CAR, PARTS, PARTY, TRAM_CAR, rounded, type Line, type P2, type Plan, type Ride, type Runner } from '../sim/transit';
 import { OX, OZ, Sheet } from './ground';
 import * as M from './models';
@@ -128,7 +128,7 @@ export class TransitStage {
         });
         const off = (buses.indexOf(l) - (buses.length - 1) / 2) * 0.17;
         for (let i = 1; i < l.stops.length; i++) {
-          const way = t.traffic.cells(l.stops[i - 1], l.stops[i]);
+          const way = t.traffic.cells(l.stops[i - 1], l.stops[i], true);
           if (!way || way.length < 2) continue;
           const pts = rounded(way.map((c): P2 => [cellX(c), cellZ(c)]), 0.5).map((p, k, a): P2 => {
             const q = a[Math.min(a.length - 1, k + 1)], r = a[Math.max(0, k - 1)], n = Math.hypot(q[0] - r[0], q[1] - r[1]) || 1;
@@ -233,7 +233,7 @@ export class TransitStage {
   // ------------------------------------------------------------------ every frame
 
   /** `u`: how far between the last two steps in time. */
-  frame(dt: number, u: number, tint: (kind: string) => string): void {
+  frame(dt: number, u: number, tint: (home: Home, id: number) => string): void {
     const t = this.town, T = t.transit, k = 1 - Math.exp(-dt * 9);
     const key = `${T.version} ${t.roads}`;
     if (this.laid !== key) {
@@ -253,7 +253,7 @@ export class TransitStage {
     for (const v of T.runners) this.put(v, u, deep);
     for (const r of T.riders) {
       if (r.state === 'ride') continue;
-      const x = mix(r.wx, r.x, u), z = mix(r.wz, r.z, u), color = tint(r.home.kind);
+      const x = mix(r.wx, r.x, u), z = mix(r.wz, r.z, u), color = tint(r.home, r.id);
       const l = r.state === 'wait' ? T.lines.find((o) => o.id === r.legs[r.leg].line) : undefined;
       if (l?.kind === 'metro') {
         if (this.tubes.visible) {
@@ -310,5 +310,5 @@ export function wayOfPlan(town: TownSim, p: Pick<Plan, 'kind' | 'stops' | 'way'>
   const mid = (c: number): P2 => [cellX(c), cellZ(c)];
   if (p.kind === 'tram') return p.way.map(mid);
   if (p.kind === 'metro') return p.stops.map(mid);
-  return p.stops.flatMap((c, i) => (i ? (town.traffic.cells(p.stops[i - 1], c) ?? [c]).slice(1) : [c])).map(mid);
+  return p.stops.flatMap((c, i) => (i ? (town.traffic.cells(p.stops[i - 1], c, true) ?? [c]).slice(1) : [c])).map(mid);
 }

@@ -30,6 +30,8 @@ export class Ways {
   private readonly dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.045, 10).rotateX(-Math.PI / 2), this.white, DOTS);
   private trails: Trail[] = [];
   private since = 0;
+  /** The dots run from where the ways meet. */
+  private away = false;
 
   constructor(private readonly town: TownSim, parent: THREE.Object3D) {
     this.band.frustumCulled = this.dots.frustumCulled = false;
@@ -40,12 +42,13 @@ export class Ways {
     parent.add(this.root);
   }
 
-  /** `ways`: cells from each home to the place; they run together on the way and never part again. */
-  show(what: { color: string; ways: readonly number[][]; at: number } | null): void {
+  /** `ways`: cells from each home to the place (`out`: people go the other way, from a home to its places); they run together on the way and never part again. */
+  show(what: { color: string; ways: readonly number[][]; at: number; out?: boolean } | null): void {
     this.root.visible = what !== null;
     this.trails = [];
     if (!what) return;
     this.since = 0;
+    this.away = what.out ?? false;
     const { color, ways, at } = what, s = new Sheet(), shared = new Map<number, number>();
     for (const w of ways) for (const c of w) shared.set(c, (shared.get(c) ?? 0) + 1);
     const lines = WIDE.flatMap(([from, half]) =>
@@ -122,7 +125,7 @@ export class Ways {
       const start = left[0];
       let i = 0;
       // (Counted from the end, so they run on evenly where ways meet.)
-      const on = (this.since * RUN) % EVERY;
+      const run = (this.since * RUN) % EVERY, on = this.away ? EVERY - run : run;
       for (let k = Math.floor((start + on) / EVERY); k >= 0 && n < DOTS; k--) {
         const d = k * EVERY - on;
         if (d > start || d < left[left.length - 1]) continue;

@@ -38,12 +38,14 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 ## A város közlekedése (a „Közlekedés” fül kész, 2026-12-28: [`docs/tervek/varos-kozlekedes`](docs/tervek/varos-kozlekedes/README.md))
 
-- 💡 **Buszsáv** (ötlet, nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
+- 💡 **Buszsáv** (a próbavárosban KÉSZ, a sugárút közepén; a rendes játékban nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
 
 ## A város újratervezése (a felhasználó ötlete, 2026-12-29; KÉSZ, kipróbálásra vár)
 
 - Szintlépéskor új, üres városrész nyílik; ünnep alatt utcát, sínt, megállót tervezel; a házak utána az utcáid köré épülnek. Új úttípus: sugárút, középen villamossal.
 - A járművek mozgásának javítása (parkolóba ugrás, oldalazó busz, hirtelen fékezés, egymásba lógó buszok) is ennek a része.
+- **ÚJ SZABÁLYOK, egyelőre CSAK A PRÓBAVÁROSBAN** (2026-12-29, a felhasználóval megbeszélve; KÉSZ, kipróbálásra vár): színek nélkül, három emberfajta, jelleget kapó városrészek, igényívek, buszsáv, házbontás büntetésért, nulláról induló város. Ha beválik, utána döntünk, átvegye-e a rendes játék (a régi mentések miatt külön terv kell).
+- Elvetve (kipróbáltuk külön szimulációban): a magától növő, maga szélesedő úthálózat. A felhasználó döntése: a mostani, játékos által rajzolt várost javítjuk. Átvettük belőle: a városrészek jellegét, az emberfajtákat, a buszsávot.
 - Terv képekben és a mérések: [`docs/tervek/varos-ujratervezes`](docs/tervek/varos-ujratervezes/README.md).
 - A mentés elemzéséből, még nincs eldöntve: nagyobb (bővíthető) tároló a vasútállomáson, vonzóbb busz a metró előtt, teljes játéknapló a tesztváltozatban (minden döntés, minden hónap; a végleges játékból kivéve).
 

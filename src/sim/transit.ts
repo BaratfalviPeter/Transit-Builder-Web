@@ -15,6 +15,7 @@
 
 import { DIR, Land, TW, cellX, cellZ, inTown, type Home, type Place, type TownSim } from './town';
 import { LANE, type Car } from './townTraffic';
+import { boards, type Who } from './townPeople';
 
 export type Ride = 'bus' | 'tram' | 'metro';
 export const RIDES: Readonly<Record<Ride, { label: string; icon: string; from: number; seats: number; speed: number; stop: number; cell: number; car: number; upkeep: number; stopUpkeep: number; apart: number; colors: readonly string[]; hint: string }>> = {
@@ -410,7 +411,7 @@ export class Transit {
     const known = this.stopsOf(kind);
     for (const c of fresh) if (!known.has(c)) price += R.stop;
     if (kind === 'bus') {
-      for (let i = 1; i < stops.length; i++) if (!this.town.traffic.cells(stops[i - 1], stops[i]) || !this.town.traffic.cells(stops[i], stops[i - 1])) return 'A két megálló közt nincs út';
+      for (let i = 1; i < stops.length; i++) if (!this.town.traffic.cells(stops[i - 1], stops[i], true) || !this.town.traffic.cells(stops[i], stops[i - 1], true)) return 'A két megálló közt nincs út';
     } else if (kind === 'tram') {
       const old = longer ? (longer.front ? [...longer.line.way].reverse() : longer.line.way) : [];
       const laid = this.lay(stops, old);
@@ -610,7 +611,7 @@ export class Transit {
     for (let i = 1; i < l.stops.length; i++) {
       let far: number;
       if (l.kind === 'bus') {
-        const way = this.town.isRoad(l.stops[i - 1]) && this.town.isRoad(l.stops[i]) ? this.town.traffic.cells(l.stops[i - 1], l.stops[i]) : null;
+        const way = this.town.isRoad(l.stops[i - 1]) && this.town.isRoad(l.stops[i]) ? this.town.traffic.cells(l.stops[i - 1], l.stops[i], true) : null;
         if (!way) l.broken = true;
         far = way ? way.length * 1.35 : 99;
       } else {
@@ -745,12 +746,28 @@ export class Transit {
       if (win > won) [h, way, won] = [o, w, win];
     }
     if (!h || !way || random() > rides(won)) return false;
+    this.setOut(h, p, way.legs);
+    return true;
+  }
+  /** (Mixed towns) Somebody from a home wants to go to a place: do they ride? Then they are on their way. */
+  takes(h: Home, p: Place, who: Who, random: () => number): boolean {
+    if ((this.out.get(h.id) ?? 0) >= 4 + 3 * h.level) return false;
+    const way = this.route(h, p);
+    if (!way || random() > boards(who, this.driveTime(h, p) - way.time)) return false;
+    this.setOut(h, p, way.legs);
+    return true;
+  }
+  private setOut(h: Home, p: Place, legs: Leg[]): void {
     this.out.set(h.id, (this.out.get(h.id) ?? 0) + 1);
     const x = cellX(h.at), z = cellZ(h.at);
-    const r: Rider = { id: this.nextId++, home: h, place: p, back: false, legs: way.legs, leg: 0, state: 'walk', x, z, tx: x, tz: z, wx: x, wz: z, t: 0, slot: 0 };
+    const r: Rider = { id: this.nextId++, home: h, place: p, back: false, legs, leg: 0, state: 'walk', x, z, tx: x, tz: z, wx: x, wz: z, t: 0, slot: 0 };
     this.riders.push(r);
     this.toStop(r);
-    return true;
+  }
+  /** A home was pulled down: nobody is on the way from or to it any more. */
+  homeGone(h: Home): void {
+    for (const r of [...this.riders]) if (r.home === h) this.leave(r);
+    this.out.delete(h.id);
   }
 
   // ------------------------------------------------------------------ people
@@ -764,10 +781,10 @@ export class Transit {
     const c = l.stops[i];
     let dx = 1, dz = 0;
     if (l.kind === 'bus') {
-      const j = i + dir, way = j >= 0 && j < l.stops.length ? this.town.traffic.cells(c, l.stops[j]) : null;
+      const j = i + dir, way = j >= 0 && j < l.stops.length ? this.town.traffic.cells(c, l.stops[j], true) : null;
       if (way && way.length > 1) [dx, dz] = DIR[this.town.dirOf(c, way[1])] ?? [1, 0];
       else {
-        const back = i - dir >= 0 && i - dir < l.stops.length ? this.town.traffic.cells(l.stops[i - dir], c) : null;
+        const back = i - dir >= 0 && i - dir < l.stops.length ? this.town.traffic.cells(l.stops[i - dir], c, true) : null;
         if (back && back.length > 1) [dx, dz] = DIR[this.town.dirOf(back[back.length - 2], c)] ?? [1, 0];
       }
     } else {
@@ -816,7 +833,7 @@ export class Transit {
       this.out.set(r.home.id, Math.max(0, (this.out.get(r.home.id) ?? 1) - 1));
       return;
     }
-    this.town.arrived(r.place);
+    this.town.arrived(r.place, r.home);
     // And home again the way they came.
     r.back = true;
     r.legs = r.legs.map((l) => ({ ...l, a: l.b, b: l.a })).reverse();
@@ -947,7 +964,7 @@ export class Transit {
       if (mine.length >= l.cars || l.broken) continue;
       const v: Runner = { id: this.nextId, line: l, dir: 1, next: 0, dwell: 0, hold: 0, riders: [], car: null, s: 0, v: 0, was: 0, held: false, since: 0, last: -1 };
       if (l.kind === 'bus') {
-        const on = this.town.traffic.cells(l.stops[0], l.stops[1]);
+        const on = this.town.traffic.cells(l.stops[0], l.stops[1], true);
         if (!on || mine.some((r) => r.since < Math.min(6, this.headway(l) * 0.6) && r.last <= 0)) continue;
         v.next = 1;
         v.last = 0;
@@ -975,7 +992,7 @@ export class Transit {
 
   /** The cells from the stop a bus is at to its next one. */
   private leg(v: Runner): number[] | null {
-    return this.town.traffic.cells(v.line.stops[v.next - v.dir], v.line.stops[v.next]);
+    return this.town.traffic.cells(v.line.stops[v.next - v.dir], v.line.stops[v.next], true);
   }
   private bus(v: Runner, dt: number): void {
     const c = v.car!, T = this.town.traffic;
@@ -990,10 +1007,10 @@ export class Transit {
     }
     // Turning at the ends.
     const i = v.next, dir = i === 0 ? 1 : i === v.line.stops.length - 1 ? -1 : v.dir;
-    const then = T.field(v.line.stops[i + dir]).next[v.line.stops[i]];
+    const then = T.field(v.line.stops[i + dir], true).next[v.line.stops[i]];
     c.leaves = then < 0 ? -1 : this.town.dirOf(v.line.stops[i], then);
     if (!T.atEnd(c)) return;
-    const on = T.cells(v.line.stops[i], v.line.stops[i + dir]);
+    const on = T.cells(v.line.stops[i], v.line.stops[i + dir], true);
     if (!on || !T.pullIn(c, on)) return;
     this.serve(v, i, c.pos[0], c.pos[2]);
   }
@@ -1012,7 +1029,7 @@ export class Transit {
     if (here < 0 || !this.town.isRoad(here)) return false;
     if (next < 0) return here === to;
     if (!(this.town.arms[here] & (1 << this.town.dirOf(here, next))) || this.town.dirOf(here, next) < 0) return false;
-    const on = T.cells(next, to);
+    const on = T.cells(next, to, true);
     if (on) T.goOn(c, [here, ...on]);
     return on !== null;
   }

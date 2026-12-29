@@ -106,7 +106,7 @@ describe('ünnep', () => {
     expect(l.city.rise()).toBe(true);
     return l;
   };
-  it('a város nem kér semmit, a szállítmány ára megvár, a mérés utána folytatódik', () => {
+  it('a város nem kér semmit, a szállítmányt rögtön kifizeti, a mérés utána folytatódik', () => {
     const l = feast();
     expect(l.now).toMatchObject({ level: 2, population: 3500, holiday: HOLIDAY_DAYS });
     const { rate } = l.now;
@@ -114,14 +114,10 @@ describe('ünnep', () => {
     expect(l.city.powerDemand(true)).toBe(0);
     expect(l.now.rate).toEqual(rate);
     expect(l.now.next!.days).toBe(0);
-    expect(l.city.hold(500, 3)).toBe(true);
-    expect(l.city.hold(200, 3)).toBe(true);
-    expect(l.now.due).toBe(700);
-    expect(l.city.takeDue()).toEqual([]);
+    // In full, up to what it takes in the whole holiday.
+    expect(l.city.deliver('goods', 20)).toBe(20);
+    expect(l.city.deliver('goods', 10_000)).toBeLessThan(5000);
     l.city.startLife();
-    expect(l.city.takeDue()).toEqual([[3, 700]]);
-    expect(l.city.takeDue()).toEqual([]);
-    expect(l.city.hold(100, 3)).toBe(false);
     // Life comes back little by little.
     const all = l.city.powerDemand();
     expect(l.city.powerDemand(true)).toBeCloseTo(all / WAKE_DAYS);
@@ -130,10 +126,12 @@ describe('ünnep', () => {
   });
   it('magától is véget ér, és mentve is megmarad', () => {
     const l = feast().days(10, 0);
-    l.city.hold(500, 3);
     const again = new CityDevelopment(map);
-    again.importState(JSON.parse(JSON.stringify(l.city.exportState())), map);
-    expect(again.getSnapshot()).toMatchObject({ level: 2, holiday: HOLIDAY_DAYS - 10, due: 500 });
+    again.importState({ ...JSON.parse(JSON.stringify(l.city.exportState())), due: [[3, 500]] }, map);
+    expect(again.getSnapshot()).toMatchObject({ level: 2, holiday: HOLIDAY_DAYS - 10 });
+    // (An older save put the money aside: it comes at once now.)
+    expect(again.takeDue()).toEqual([[3, 500]]);
+    expect(again.takeDue()).toEqual([]);
     expect(l.days(HOLIDAY_DAYS - 11, 0).now.holiday).toBe(1);
     expect(l.days(1, 0).now.holiday).toBeNull();
   });

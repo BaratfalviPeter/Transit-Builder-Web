@@ -115,7 +115,7 @@ function Beacons({ cells, map, cellSize, mat }: { cells: Array<{ x: number; z: n
  * planned centre-line (same sampling/grade smoothing as the real track).
  */
 /** A flat arrow (chevron + shaft), pointing +X, 1 cell long. */
-const ARROW_GEO = (() => {
+export const ARROW_GEO = (() => {
   const sh = new THREE.Shape();
   sh.moveTo(0.5, 0);
   sh.lineTo(0.05, 0.3);
@@ -127,7 +127,7 @@ const ARROW_GEO = (() => {
   sh.closePath();
   return new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2);
 })();
-const ARROW_MAT = new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, toneMapped: false });
+export const ARROW_MAT = new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, toneMapped: false });
 
 /**
  * Where trains can go at a switch the route makes: an arrow on the existing

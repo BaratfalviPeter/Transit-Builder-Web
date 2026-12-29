@@ -4,6 +4,7 @@
  * preview of the station tool.
  */
 
+import { useMemo } from 'react';
 import { Html } from '@react-three/drei';
 import {
   CellType,
@@ -36,6 +37,7 @@ import {
   type Side,
   type StopKind,
   type TerrainMap,
+  yardEnds,
 } from '../sim';
 import { CELL_STYLE } from './terrainStyle';
 import { StationModel } from './StationModel';
@@ -44,6 +46,8 @@ import { DepotDynamic, DepotModel } from './DepotModel';
 import { OIL_GAME_SINK, OilDepotModel, oilLotShift } from './OilDepotModel';
 import { RefineryPlant } from './RefineryModel';
 import { StaticBatch } from './StaticBatch';
+import { ARROW_GEO, ARROW_MAT } from './PathPreview';
+import { groundAtGrid } from './railGeometry';
 import { useDev } from '../dev/modelEditorStore';
 import './stations.css';
 
@@ -99,7 +103,30 @@ export function Stations({ map, cellSize }: { map: TerrainMap; cellSize: number 
           </group>
         );
       })}
+      <YardSigns map={map} cellSize={cellSize} />
     </group>
+  );
+}
+
+/** At every end of a one-way yard no road gets to yet: a sign, and an arrow the way the trucks will go. */
+function YardSigns({ map, cellSize }: { map: TerrainMap; cellSize: number }) {
+  const open = useMemo(() => (map.stations ?? []).flatMap((s) => yardEnds(map, s).flatMap((e) => (e.joined ? [] : [{ ...e, key: `${s.id} ${e.way}` }]))), [map]);
+  const half = (map.size - 1) / 2;
+  return (
+    <>
+      {open.map(({ key, way, at, away }) => {
+        const [x, z] = [at[0] + away[0], at[1] + away[1]], turn = way === 'in' ? -1 : 1;
+        const y = groundAtGrid(map, at[0], at[1]);
+        return (
+          <group key={key} position={[(x - half) * cellSize, y * cellSize, (z - half) * cellSize]}>
+            <mesh geometry={ARROW_GEO} material={ARROW_MAT} position-y={0.14 * cellSize} rotation-y={Math.atan2(-away[1] * turn, away[0] * turn)} scale={cellSize * 1.6} raycast={() => null} renderOrder={12} />
+            <Html zIndexRange={[9, 0]} position={[0, cellSize * 0.9, 0]} center style={{ pointerEvents: 'none' }}>
+              <div className="station-tip is-open">{way === 'in' ? 'Behajtó: ide út kell' : 'Kihajtó: ide is út kell'}</div>
+            </Html>
+          </group>
+        );
+      })}
+    </>
   );
 }
 

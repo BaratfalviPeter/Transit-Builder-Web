@@ -19,6 +19,8 @@ import {
   TRUCK_PRICE,
   useGame,
   useGameSnapshot,
+  noWayHint,
+  type TerrainMap,
   useTerrainMap,
   useTransport,
   useTransportSnapshot,
@@ -116,7 +118,7 @@ export function LinesPanel() {
       const profit = known ? (books.lineIncome[l.id] ?? 0) - (books.lineCost[l.id] ?? 0) : null;
       const full = sim.fullMarks(l.id)[0];
       const noRoute = snap.noRoute.includes(l.id);
-      return { l, fig, profit, noRoute, state: stateOf(l, fig, profit, noRoute, snap.stalled.includes(l.id), full ? `${ITEMS[full.item].icon} ${stopName(full.stop)}` : null) };
+      return { l, fig, profit, noRoute, state: stateOf(map, l, fig, profit, noRoute, snap.stalled.includes(l.id), full ? `${ITEMS[full.item].icon} ${stopName(full.stop)}` : null) };
     })
     .sort((a, b) => Number(b.noRoute) - Number(a.noRoute) || (a.profit ?? 0) - (b.profit ?? 0) || a.l.id - b.l.id);
   const sum = rows.reduce((a, r) => a + (r.profit ?? 0), 0);
@@ -339,13 +341,13 @@ const useOf = (fig: Fig) => (fig.last && lineUse(fig.last)) ?? lineUse(fig.month
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 /** How a line does, in a word or two: the most important thing, and what to do about it. */
-function stateOf(line: Line, fig: Fig, profit: number | null, noRoute: boolean, stalled: boolean, full: string | null): LineState {
+function stateOf(map: TerrainMap, line: Line, fig: Fig, profit: number | null, noRoute: boolean, stalled: boolean, full: string | null): LineState {
   const v = VEHICLE[line.kind], use = useOf(fig);
   if (noRoute)
     return {
       tone: 'bad',
       text: 'nincs út!',
-      hint: line.kind === 'rail' ? 'Nincs sín a megállók között, vagy hiányzik a fordítóhurok.' : 'A rakodónak és a raktárnak a behajtójához és a kihajtójához is kell út.',
+      hint: line.kind === 'rail' ? 'Nincs sín a megállók között, vagy hiányzik a fordítóhurok.' : noWayHint(map, line.stops),
     };
   if (stalled) return { tone: 'bad', text: 'foglalt pálya', hint: 'A vonatok egymásra várnak: építs kitérőt vagy második vágányt.' };
   if (!line.vehicles) return { tone: 'warn', text: `nincs ${v}`, hint: 'Vegyél bele legalább egyet a + gombbal.' };

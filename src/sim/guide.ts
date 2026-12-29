@@ -21,6 +21,7 @@ import type { ToolId } from './tools';
 import type { TransportSim } from './transport';
 import type { CitySnapshot } from './CityDevelopment';
 import { CITY_LEVELS } from './cityLevels';
+import { openEnds, yardEnds } from './yardEnds';
 
 /** What the tasks are judged by. */
 export interface GuideWorld {
@@ -94,7 +95,37 @@ const served = ({ map, transport }: GuideWorld, a: GuidePlace, b: GuidePlace) =>
 const inside = (w: GuideWorld, p: GuidePlace, ready: (at: At) => boolean) => stopsAt(w.map, p).some((s) => ready(s.anchor));
 
 const LINE_HINT = 'Nyisd meg a Járatokat (J) → Új kamionjárat, és kattints sorban a két rakodóra. A kamiont magától megveszi.';
-const ROAD_HINT = 'Húzd az egeret az egyik rakodótól a másikig. A rakodó egyik végén behajtanak, a másikon ki: mindkét végéhez vezess utat.';
+const YARD_OF: Record<GuidePlace, string> = { mill: 'a fatelep', factory: 'a gyár', mine: 'a bánya', plant: 'az erőmű', city: 'a város' };
+const YARD_ADJ: Record<GuidePlace, string> = { mill: 'fatelepi', factory: 'gyári', mine: 'bányai', plant: 'erőművi', city: 'városi' };
+/** "x", "x és y", "x, y és z". */
+const listed = (l: readonly string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} és ${l[l.length - 1]}` : (l[0] ?? ''));
+/** The stop of a place nearest to being joined. */
+const yardAt = (map: TerrainMap, p: GuidePlace) => {
+  const ends = (s: Station) => yardEnds(map, s).filter((e) => e.joined).length;
+  return [...stopsAt(map, p)].sort((a, b) => ends(b) - ends(a))[0] as Station | undefined;
+};
+/** What a road task still lacks: a stop (its chapter was jumped over), a road at one end of a yard, or the way between them. */
+const roadHint = (...places: GuidePlace[]) => ({ map }: GuideWorld): string => {
+  const none = places.filter((p) => !yardAt(map, p));
+  if (none.length) return `Ehhez előbb rakodó kell ide is: ${listed(none.map((p) => YARD_OF[p]))}. (Megállók → Kamionrakodó)`;
+  const yards = places.map((p) => [p, yardAt(map, p)!] as const);
+  const open = yards.filter(([, s]) => openEnds(map, s));
+  if (!open.length) return 'A rakodók minden vége be van kötve, de az utak még nem érnek össze: kösd össze őket.';
+  const any = yards.some(([, s]) => yardEnds(map, s).some((e) => e.joined));
+  return any
+    ? `A rakodó egyirányú: az egyik végén be, a másikon ki. Még kell út: ${listed(open.map(([p, s]) => `a ${YARD_ADJ[p]} rakodó ${openEnds(map, s)}`))}.`
+    : 'Húzd az egeret az egyik rakodótól a másikig. A rakodó egyirányú: az egyik végén behajtanak, a másikon ki, ezért MINDKÉT végéhez kell út. A sárga táblák mutatják, hova.';
+};
+/** How many ends of the yards have a road. */
+const endsJoined = (...places: GuidePlace[]) => ({ map }: GuideWorld): [number, number, string] => {
+  const ends = places.flatMap((p) => {
+    const s = yardAt(map, p);
+    return s ? yardEnds(map, s) : [];
+  });
+  return [ends.filter((e) => e.joined).length, 2 * places.length, 'vég bekötve'];
+};
+/** No line brings it to the city (its chapter was jumped over). */
+const noLine = (w: GuideWorld, p: 'mill' | 'factory') => !served(w, p, 'city');
 
 export const CHAPTERS: readonly Chapter[] = [
   {
@@ -109,7 +140,7 @@ export const CHAPTERS: readonly Chapter[] = [
     tasks: [
       { id: 'mill stop', text: 'Építs rakodót a fatelep mellé', hint: 'Megállók → Kamionrakodó (4), és kattints a fatelep telkének az egyik oldalára.', at: 'mill', tool: 'truckstop', done: (w) => stopsAt(w.map, 'mill').length > 0 },
       { id: 'city stop', text: 'Építs egy másikat a leendő város szélére', hint: 'Ugyanazzal az eszközzel kattints a kitűzött telek egyik oldalára.', at: 'city', tool: 'truckstop', done: (w) => stopsAt(w.map, 'city').length > 0 },
-      { id: 'mill road', text: 'Kösd össze a kettőt úttal', hint: ROAD_HINT, at: 'mill', tool: 'dirtroad', done: (w) => joined(w, 'mill', 'city') },
+      { id: 'mill road', text: 'Kösd össze a két rakodót, mindkét végüknél', hint: roadHint('mill', 'city'), count: endsJoined('mill', 'city'), at: 'mill', tool: 'dirtroad', done: (w) => joined(w, 'mill', 'city') },
       {
         id: 'mill in',
         text: 'Lépj be a fatelepre, és indítsd be',
@@ -142,7 +173,7 @@ export const CHAPTERS: readonly Chapter[] = [
     reward: 12_000,
     tasks: [
       { id: 'factory stop', text: 'Építs rakodót a gyár mellé', hint: 'Megállók → Kamionrakodó (4), a gyár telkének az egyik oldalára.', at: 'factory', tool: 'truckstop', done: (w) => stopsAt(w.map, 'factory').length > 0 },
-      { id: 'factory road', text: 'Kösd be a gyárat az utaidba', hint: 'A rakodó mindkét végétől vezess utat a meglévő útig: onnan a fatelep és a város is elérhető.', at: 'factory', tool: 'dirtroad', done: (w) => joined(w, 'mill', 'factory') && joined(w, 'factory', 'city') },
+      { id: 'factory road', text: 'Kösd be a gyár rakodójának mindkét végét az utaidba', hint: roadHint('mill', 'factory', 'city'), count: endsJoined('factory'), at: 'factory', tool: 'dirtroad', done: (w) => joined(w, 'mill', 'factory') && joined(w, 'factory', 'city') },
       { id: 'factory line', text: 'Vigyél deszkát a gyárba', hint: `Egy másik járat kell, a fateleptől a gyárig. ${LINE_HINT}`, at: 'factory', lines: true, done: (w) => served(w, 'mill', 'factory') },
       {
         id: 'factory in',
@@ -157,7 +188,10 @@ export const CHAPTERS: readonly Chapter[] = [
       {
         id: 'goods',
         text: 'Érkezzen meg az első áru',
-        hint: 'Amíg vársz: a fatelepen bent több favágóval és géppel több deszka lesz.',
+        hint: (w) =>
+          inside(w, 'mill', (at) => w.production.mill(w.map, at).report().step >= 4)
+            ? 'Amíg vársz: a fatelepen bent több favágóval és géppel több deszka lesz.'
+            : 'A fatelep még nem ad deszkát: kattints rá, majd Belépés a fatelepre, és indítsd be.',
         at: 'city',
         keep: true,
         done: (_, g) => g.got('goods') >= FIRST_LOADS,
@@ -178,9 +212,12 @@ export const CHAPTERS: readonly Chapter[] = [
       {
         id: 'site',
         text: 'Gyűljön össze az anyag az építkezésen',
-        hint: ({ city }) => {
+        hint: (w) => {
+          const { city } = w;
           const lack = city.site?.parts.filter((c) => !c.ok).map((c) => `${Math.ceil(c.need - c.now)} ${c.id === 'goods' ? 'áru' : 'deszka'}`).join(' és ');
-          return lack ? `Még ${lack} kell. Több kamionnal gyorsabb.` : '';
+          const from = [noLine(w, 'mill') ? 'a fateleptől' : '', noLine(w, 'factory') ? 'a gyárból' : ''].filter(Boolean);
+          if (!lack) return '';
+          return from.length ? `Még ${lack} kell. Ehhez járat kell ${listed(from)} az építkezésre.` : `Még ${lack} kell. Több kamionnal gyorsabb.`;
         },
         at: 'city',
         keep: true,
@@ -232,7 +269,7 @@ export const CHAPTERS: readonly Chapter[] = [
     tasks: [
       { id: 'mine stop', text: 'Építs rakodót a bánya mellé', hint: 'Megállók → Kamionrakodó (4), a bánya telkének az egyik oldalára.', at: 'mine', tool: 'truckstop', done: (w) => stopsAt(w.map, 'mine').length > 0 },
       { id: 'plant stop', text: 'És egyet az erőmű mellé', hint: 'Ugyanazzal az eszközzel, az erőmű telkének az egyik oldalára.', at: 'plant', tool: 'truckstop', done: (w) => stopsAt(w.map, 'plant').length > 0 },
-      { id: 'coal road', text: 'Kösd össze a bányát az erőművel', hint: ROAD_HINT, at: 'mine', tool: 'dirtroad', done: (w) => joined(w, 'mine', 'plant') },
+      { id: 'coal road', text: 'Kösd össze a bányát és az erőművet, a rakodók mindkét végénél', hint: roadHint('mine', 'plant'), count: endsJoined('mine', 'plant'), at: 'mine', tool: 'dirtroad', done: (w) => joined(w, 'mine', 'plant') },
       {
         id: 'mine in',
         text: 'Nyisd meg a bányát',
@@ -255,7 +292,8 @@ export const CHAPTERS: readonly Chapter[] = [
       {
         id: 'power',
         text: 'Jusson áram a városba',
-        hint: 'Magától odaér, amint szén van az erőműben. Ha kevés, nézz be: a kártyája megmondja, mi a szűk pont.',
+        hint: ({ city }) =>
+          city.level > 0 ? 'Magától odaér, amint szén van az erőműben. Ha kevés, nézz be: a kártyája megmondja, mi a szűk pont.' : 'Ehhez előbb város kell: vigyél deszkát és árut az építkezésre, és alapítsd meg.',
         at: 'plant',
         keep: true,
         done: (w) => w.city.power.supply >= FIRST_POWER,
@@ -278,6 +316,8 @@ export interface GuideSave {
   begun: boolean;
   /** The chapter is done, its reward not yet taken. */
   won: boolean;
+  /** …because the player jumped over it. */
+  passed?: boolean;
   got: Partial<Record<Item, number>>;
   kept: string[];
 }
@@ -382,9 +422,16 @@ export class Guide {
   claim(): number {
     const c = this.chapter;
     if (!c || !this.s.won) return 0;
-    this.s = { ...this.s, chapter: this.s.chapter + 1, won: false, kept: [] };
+    this.s = { ...this.s, chapter: this.s.chapter + 1, won: false, passed: false, kept: [] };
     this.publish(EMPTY);
     return c.reward;
+  }
+
+  /** Jump over this chapter only: it counts as done, its reward and the next one come as always (`claim`). */
+  pass(): void {
+    if (!this.chapter || this.s.won) return;
+    this.s = { ...this.s, won: true, passed: true };
+    this.publish(EMPTY);
   }
 
   /** No more chapters: everything opens. Returns the rewards still ahead. */

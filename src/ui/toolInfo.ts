@@ -164,9 +164,9 @@ export const HINT: Record<ToolId, Hint> = {
     more: 'Hosszú vonatnak hosszú peron kell. A vágány mindkét végét bekötheted, például egy hurokba.',
   },
   truckstop: {
-    text: 'Kattints egy épület telkének az oldalára, utána köss utat mindkét végéhez',
+    text: 'Kattints egy épület telkének az oldalára, utána köss utat MINDKÉT végéhez: egyirányú',
     keys: [['Q', 'irány'], ESC],
-    more: 'Az egyik végén hajtanak be a kamionok, a másikon ki, ezért kell út mindkettőhöz.',
+    more: 'Az egyik végén hajtanak be a kamionok, a másikon ki, ezért kell út mindkettőhöz. Sárga tábla mutatja, amelyik még hiányzik.',
   },
   depot: {
     text: 'Kattints egy 6×6-os sík helyre, utána köss utat a be- és a kihajtóhoz',

@@ -158,8 +158,17 @@
 }
 .gd-sure .tut-btn {
   display: block;
-  margin-top: 6px;
+  margin-top: 10px;
   font-size: 13px;
+}
+.gd-sure .tut-btn:first-child {
+  margin-top: 2px;
+}
+.gd-sure span {
+  display: block;
+  margin-top: 4px;
+  color: var(--ui-dim);
+  font-size: 12px;
 }
 
 /* What to use for it: glows until it is picked. */

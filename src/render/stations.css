@@ -13,6 +13,12 @@
   color: #ffd1d1;
 }
 
+.station-tip.is-open {
+  border-color: #ffd23f;
+  color: #ffe58a;
+  transform: translateY(-8px); /* (the arrow under it stays in sight) */
+}
+
 .station-stock {
   font-weight: 500;
   font-size: 11px;

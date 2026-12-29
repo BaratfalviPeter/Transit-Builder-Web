@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CellType, CityDevelopment, GameState, TerrainStore } from '../src/sim';
+import { CellType, CityDevelopment, GameState, MAX_LOAN, TerrainStore, usualMonth } from '../src/sim';
 import { Pace } from '../src/sim/pace';
 import { ProductionSim } from '../src/sim/production';
 import { flatWorld, stop } from './helpers/world';
@@ -162,6 +162,30 @@ describe('pénz', () => {
     p.floor([4, 4]).buyUpgrade('robots');
     p.floor([4, 4]).buyUpgrade('forklift');
     expect(p.wageList(1).factory).toBe(50);
+  });
+
+  it('az átlagos hónap a rendszeres bevétel és költség: építés, járművásárlás és jutalom nélkül', () => {
+    expect(usualMonth([])).toBeNull();
+    const cat = { income: 0, build: 0, vehicles: 0, upkeep: 0, running: 0, wages: 0, interest: 0 };
+    const month = (income: number, rewards?: number) =>
+      ({ month: 0, money: 0, lines: {}, population: 0, powerSupply: 0, powerDemand: 0, sat: { goods: null, plank: null, power: null }, rewards, cat: { ...cat, income, build: 9000, vehicles: 1500, upkeep: 2000, running: 8000, wages: 1900, interest: 100 } });
+    expect(usualMonth([month(90_000), month(15_000), month(9000), month(17_000, 5000)])).toEqual({ months: 3, income: 12_000, costs: 12_000, left: 0 });
+    expect(usualMonth([month(15_000)])).toMatchObject({ months: 1, left: 3000 });
+  });
+
+  it('mínuszból akkora hitel segít ki, hogy egy hónapra elég legyen, de a hitelkeretig', () => {
+    const g = new GameState(0);
+    g.settleContract(-3000);
+    expect(g.rescueLoan(12_000)).toBe(20_000);
+    g.borrowFor(12_000);
+    expect(g.getSnapshot()).toMatchObject({ money: 17_000, loan: 20_000 });
+    expect(g.rescueLoan(12_000)).toBe(0);
+    for (let i = 0; i < 17; i++) g.borrow();
+    g.settleContract(-500_000);
+    expect(g.rescueLoan(12_000)).toBe(10_000);
+    g.borrowFor(12_000);
+    expect(g.rescueLoan(12_000)).toBe(0);
+    expect(g.getSnapshot().loan).toBe(MAX_LOAN);
   });
 
   it('szünetben áll az óra, háromszoros sebességnél háromszor annyit megy', () => {

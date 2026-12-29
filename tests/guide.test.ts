@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  CellType, CHAPTERS, cityAnchor, CityDevelopment, GameState, geomOf, Guide, PathPlan, START_MONEY, stationGeom, stationProblem, TerrainStore, TOOLS, toSave, TransportSim,
+  CellType, CHAPTERS, cityAnchor, CityDevelopment, GameState, geomOf, Guide, PathPlan, START_MONEY, stationGeom, stationProblem, TerrainStore, TOOLS, toSave, TransportSim, yardEnds,
   type GuideWorld, type Side, type Station, type ToolId,
 } from '../src/sim';
 import { ProductionSim } from '../src/sim/production';
@@ -57,8 +57,8 @@ class Newcomer {
     expect(this.terrain.buildStation(a, s, 'truck', 0)).toBeTruthy();
     return this.terrain.getMap().stations!.at(-1)!;
   }
-  join(a: Station, b: Station): void {
-    for (const [i, j] of [[5, 0], [0, 5]]) {
+  join(a: Station, b: Station, times = 2): void {
+    for (const [i, j] of [[5, 0], [0, 5]].slice(0, times)) {
       const [p, q] = [geomOf(a).track[i], geomOf(b).track[j]], plan = new PathPlan();
       plan.drawBegin(this.terrain.getMap(), { x: p[0], z: p[1] }, CellType.Road);
       plan.drawTo(this.terrain.getMap(), { x: q[0], z: q[1] });
@@ -131,6 +131,46 @@ describe('fejezetek', () => {
     expect(guide.skip()).toBe(0);
     expect(tools.every((t) => guide.allows(t))).toBe(true);
     expect(guide.lockOf(CellType.OilRig)).toBeNull();
+  });
+
+  it('egy fejezet átugorható: csak az marad ki, jön a következő, és a mentés is tudja', () => {
+    const { guide } = n;
+    guide.pass();
+    expect(guide.getSnapshot()).toMatchObject({ chapter: 0, won: true, passed: true });
+    const next = new Guide();
+    next.importState(JSON.parse(JSON.stringify(guide.exportState())));
+    for (const g of [guide, next]) {
+      expect(g.claim()).toBe(CHAPTERS[0].reward);
+      expect(g.getSnapshot()).toMatchObject({ chapter: 1, won: false, passed: false });
+      expect(g.over).toBe(false);
+      expect([g.lockOf(CellType.Factory), g.lockOf(CellType.Mine)]).toEqual([null, 3]);
+    }
+    // What the first chapter would have built is asked for when it is needed.
+    n.stop(guide.placeOf(n.terrain.getMap(), 'factory')!, guide.placeOf(n.terrain.getMap(), 'city')!);
+    expect(n.look()).toBe('factory road');
+    expect(guide.getSnapshot().hint).toMatch(/előbb rakodó kell ide is: a fatelep és a város/);
+    for (const c of CHAPTERS.slice(1)) {
+      guide.pass();
+      expect(guide.claim()).toBe(c.reward);
+    }
+    expect(guide.over).toBe(true);
+    guide.pass();
+    expect(guide.claim()).toBe(0);
+  });
+
+  it('az úthoz a rakodó mindkét vége kell: a feladat megmondja, melyik hiányzik', () => {
+    const { guide, terrain } = n, at = guide.getSnapshot().at!, city = guide.placeOf(terrain.getMap(), 'city')!;
+    const mill = n.stop(at, city), gate = n.stop(city, at), ends = () => [mill, gate].map((s) => yardEnds(terrain.getMap(), s).map((e) => [e.way, e.joined]));
+    expect(n.look()).toBe('mill road');
+    expect(guide.getSnapshot()).toMatchObject({ count: [0, 4, 'vég bekötve'] });
+    expect(ends()).toEqual([[['in', false], ['out', false]], [['in', false], ['out', false]]]);
+    n.join(mill, gate, 1);
+    expect(n.look()).toBe('mill road');
+    expect(guide.getSnapshot().count![0]).toBe(2);
+    expect(guide.getSnapshot().hint).toMatch(/egyirányú.*a fatelepi rakodó (be|ki)hajtójához és a városi rakodó (be|ki)hajtójához/);
+    n.join(mill, gate);
+    expect(ends().flat().every(([, ok]) => ok)).toBe(true);
+    expect(n.look()).toBe('mill in');
   });
 
   it('a mentés megőrzi; a fejezetek előtti mentésben minden nyitva', () => {

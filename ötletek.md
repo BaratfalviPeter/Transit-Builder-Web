@@ -25,12 +25,14 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   Terv képekben: [`docs/tervek/varos-szintek/`](docs/tervek/varos-szintek/README.md).
 - **Utána a tesztelőknek:** mentés fájlba, automatikus grafikai fokozat, a városkártya nem takarja a menüt: KÉSZ. Pénz hangolása: 1. kör kész.
 - **Pénz hangolása, 1. kör: KÉSZ** (2026-12-28): a nyereségadó megszűnt, helyette a bérek nőnek a város szintjével, és a gyárban, a finomítóban is van bér. A tesztek után még finomítjuk.
+- **Pénz hangolása, 2. kör: KÉSZ** (2026-12-29, a felhasználó a 3. szinten csődbe ment): ünnep alatt is fizet a város, mínusznál egy gombos hitel, „Átlagos hónap” a Pénzügyekben, csőd után is menthető. 💡 Ha így is szűk: hosszabb hónap (30 → 45 mp), de az minden havi költséget harmadával könnyít.
 - **Az első 20–30 perc kritikus:** egy új játékosnak se legyen túl nehéz és túl sok egyszerre.
   KÉSZ (kipróbálásra vár): 4 fejezet lakatokkal, egyszerre egy feladat, jutalom és „Gratulálunk!” ablak, „Mindent nyiss meg”. A részletek a README-ben és a `CLAUDE.md`-ben.
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.
 - **Pénz hangolása (a háttere):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
-- **Tesztelői csomag: KÉSZ** (2026-12-29): egyetlen link (`/teszt/`): indítás, 🐞, nyolc kérdés. Az átküldhető üzenet: `docs/tesztelok.md`. Következik: 2–3 ember kipróbálja.
+- **Tesztelői csomag: KÉSZ** (2026-12-29): egyetlen link (`/teszt/`): indítás, 🐞, nyolc kérdés. Az átküldhető üzenet: `docs/tesztelok.md`. Jönnek a visszajelzések.
+  - KÉSZ: „átugrom” csak az adott fejezetet ugorja át (az összes külön gomb); a rakodó bekötetlen végét sárga tábla mutatja; elsőbbségadásnál csak akkor állnak meg, ha jön valaki; a buszok, villamosok egyenletes távot tartanak.
 - **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
 - **A város kívülről**: KÉSZ: [`docs/tervek/varos-kivulrol`](docs/tervek/varos-kivulrol/README.md) (utcák, főtér, háztömbök, öt szint).
 

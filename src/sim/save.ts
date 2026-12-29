@@ -47,6 +47,8 @@ export interface SaveData {
   contracts?: ContractSave;
   /** The first chapters (not in saves from before them: everything is open). */
   guide?: GuideSave;
+  /** Real seconds played (playTime.ts; not in older saves). */
+  played?: number;
 }
 
 export interface SaveParts {
@@ -58,6 +60,8 @@ export interface SaveParts {
   /** (Not in saves from before the contracts.) */
   contracts?: ContractSave;
   guide?: GuideSave;
+  /** Real seconds played (playTime.ts; not in older saves). */
+  played?: number;
 }
 
 export function toSave(p: SaveParts): SaveData {
@@ -81,6 +85,7 @@ export function toSave(p: SaveParts): SaveData {
     production: p.production,
     ...(p.contracts ? { contracts: p.contracts } : {}),
     ...(p.guide ? { guide: p.guide } : {}),
+    ...(p.played ? { played: p.played } : {}),
   };
 }
 

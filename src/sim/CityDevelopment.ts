@@ -13,8 +13,8 @@
  *     where they want to inside (town.ts). All of it at once for STEADY_DAYS,
  *     and the player may raise it a level (`rise`).
  *   - After that there is a HOLIDAY: life inside stands still, nothing is used
- *     or asked for (what is brought is put aside and paid for afterwards,
- *     `takeDue`), until the player starts it again (`startLife`).
+ *     or asked for (what is brought goes into the storehouses, and is paid for
+ *     at once), until the player starts it again (`startLife`).
  *
  * Economy (the city as a consumer, through the stops on its square's sides —
  * stations.ts):
@@ -87,9 +87,8 @@ export interface CitySnapshot {
   next: { level: number; checks: CityCheck[]; days: number } | null;
   /** The player may press the button (if there is the money). */
   ready: boolean;
-  /** Days left of the holiday; null: there is none. What was put aside meanwhile ($). */
+  /** Days left of the holiday; null: there is none. */
   holiday: number | null;
-  due: number;
   /** Units a month, per item: the most it takes at the full price; what comes now. */
   demand: Partial<Record<Item, number>>;
   rate: Partial<Record<Item, number>>;
@@ -120,7 +119,7 @@ export interface CitySave {
   /** Days everything the next level asks for has been right. */
   steady: number;
   holiday: number | null;
-  /** Put aside during the holiday: units per item, money per line. */
+  /** During the holiday: units brought per item. `due`: money per line that saves of an older version still owe (it waited for the holiday's end then). */
   aside: Partial<Record<Item, number>>;
   due: Array<[number, number]>;
   /** Days since life began again. */
@@ -326,19 +325,11 @@ export class CityDevelopment {
     this.emit();
     return full + (n - full) * OVERSUPPLY_PRICE;
   }
-  /** (transport) During the holiday the money for a delivery waits until life begins again. */
-  hold(amount: number, line: number): boolean {
-    if (this.holiday === null) return false;
-    this.due.set(line, (this.due.get(line) ?? 0) + amount);
-    this.emit();
-    return true;
-  }
-  /** What waited for the end of the holiday, per line; nothing while it lasts. */
+  /** What an older save still owes for the holiday's deliveries, per line (once). */
   takeDue(): Array<[line: number, amount: number]> {
-    if (this.holiday !== null || !this.due.size) return [];
+    if (!this.due.size) return [];
     const out = [...this.due];
     this.due.clear();
-    this.emit();
     return out;
   }
 
@@ -479,7 +470,6 @@ export class CityDevelopment {
       next: this.level && this.level < TOP_LEVEL ? { level: this.level + 1, checks: this.checks(), days: this.steady } : null,
       ready: this.ready,
       holiday: this.holiday === null ? null : Math.ceil(this.holiday),
-      due: [...this.due.values()].reduce((a, n) => a + n, 0),
       demand: per((it) => this.demandOf(it)),
       rate: per((it) => this.rateOf(it)),
       satisfaction: Object.keys(this.recent).length ? per((it) => this.share(it)) : null,

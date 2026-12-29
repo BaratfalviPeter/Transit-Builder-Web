@@ -21,6 +21,7 @@ import {
 import { usePerf } from '../dev/perf';
 import { choiceLabel, QUALITY_CHOICES, setQuality, useQualityChoice } from '../render/quality';
 import { CAMERA_SENS_MAX, CAMERA_SENS_MIN, setCameraSens, useCameraSens } from '../render/cameraSettings';
+import { formatPlayTime, usePlayTime } from '../sim';
 import './devTab.css';
 
 const MODES: Array<{ id: GizmoMode; label: string; key: string }> = [
@@ -38,6 +39,7 @@ export function DevTab({ onEditorOn }: { onEditorOn?: () => void }) {
   const perf = usePerf();
   const quality = useQualityChoice();
   const camSens = useCameraSens();
+  const played = usePlayTime();
 
   const toggleEditor = () => {
     const on = !dev.editorOn;
@@ -78,6 +80,14 @@ export function DevTab({ onEditorOn }: { onEditorOn?: () => void }) {
         />
         <b>{Math.round(camSens * 100)}%</b>
       </label>
+      {!inViewer && (
+        <div className="dev__quality" title="Valódi idő ebben a játékban. Csak akkor megy, ha ez az ablak van elöl, és 2 percen belül hozzányúltál az egérhez vagy a billentyűzethez.">
+          <span>Játékidő</span>
+          <b className="dev__played">
+            ⏱ {formatPlayTime(played.seconds)}
+          </b>
+        </div>
+      )}
       {!inViewer && (
         <div className="dev__perf" title="A térkép nézet mérései (félmásodpercenként)">
           <span>

@@ -10,6 +10,7 @@
  * notices (toasts) — of new problems and of good news. Not saved.
  */
 
+import { noWayHint } from './yardEnds';
 import { useSyncExternalStore } from 'react';
 import { POWER_MIN, type CitySnapshot } from './CityDevelopment';
 import { CITY_LEVELS } from './cityLevels';
@@ -192,7 +193,7 @@ export function findProblems({ map, transport, production, city, town, history }
         ...base,
         key: `route ${l.id}`,
         text: l.stops.some((id) => !byId.has(id)) ? `${l.name}: elbontott megálló van benne` : `${l.name}: nincs ${l.kind === 'rail' ? 'sín' : 'út'} a megállók között`,
-        hint: l.kind === 'rail' ? 'Kösd össze a vágányokat; a végállomáson hurok kell.' : 'A rakodó és a raktár behajtójához ÉS kihajtójához is kell út.',
+        hint: l.kind === 'rail' ? 'Kösd össze a vágányokat; a végállomáson hurok kell.' : noWayHint(map, l.stops),
         at,
         tone: 'bad',
         after: 8,

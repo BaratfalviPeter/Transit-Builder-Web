@@ -10,6 +10,7 @@ import {
   MAX_LOAN,
   runningOf,
   upkeepOf,
+  usualMonth,
   useCity,
   useCitySnapshot,
   useGame,
@@ -54,7 +55,7 @@ export function FinancePanel() {
   const paid = useInteriorStore().production.wageList(city.level), places = (Object.keys(WORKPLACES) as Workplace[]).filter((k) => paid[k] > 0);
   const wages = places.reduce((a, k) => a + paid[k], 0);
   const interest = Math.round((snap.loan * LOAN_RATE) / 12);
-  const last = snap.lastMonth;
+  const last = snap.lastMonth, usual = usualMonth(snap.history);
   const cell = (b: MonthBooks | null, f: (b: MonthBooks) => number, sign: 1 | -1) => {
     if (!b) return <td className="fin__na">—</td>;
     const v = f(b) * sign;
@@ -88,6 +89,31 @@ export function FinancePanel() {
           Kamat évi {Math.round(LOAN_RATE * 100)}%, havonta vonódik le{snap.loan > 0 ? ` (most ${money(interest)} / hó)` : ''}. Legfeljebb {money(MAX_LOAN)}.
         </div>
       </div>
+
+      {usual && (
+        <>
+          <div className="fin__head">Átlagos hónap</div>
+          <table className="fin__table">
+            <tbody>
+              <tr>
+                <th>Bevétel</th>
+                <td className="is-plus">{money(usual.income)}</td>
+              </tr>
+              <tr>
+                <th>Havi fix költség</th>
+                <td className="is-minus">{money(-usual.costs)}</td>
+              </tr>
+              <tr className="fin__sum">
+                <th>Ennyi marad építkezésre</th>
+                <td className={usual.left < 0 ? 'is-minus' : 'is-plus'}>{money(usual.left)}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div className="ui-note">
+            {usual.months > 1 ? `Az utolsó ${usual.months} hónap átlaga` : 'Az utolsó hónap'}, építés és járművásárlás nélkül. Egy-egy hónap bevétele sokat ugrálhat.
+          </div>
+        </>
+      )}
 
       <div className="fin__head">Könyvelés</div>
       <table className="fin__table">

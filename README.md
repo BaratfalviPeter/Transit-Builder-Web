@@ -35,12 +35,12 @@ A játék 1970-ben indul, egy nap egy másodperc. Új játéknál választhatsz:
 - **Kezdjük!** – négy rövid fejezet (kb. 20–30 perc), $15 000 kezdőpénzzel: fatelep → gyár → városalapítás → áram a városnak.
   A kártya bal oldalt egyszerre egy feladatot mutat, a „Mutasd” odaviszi a kamerát. Ami később jön, azon lakat van. Minden fejezet
   végén pénzjutalom jár (összesen $35 000), és a fejezetek alatt nem lehet csődbe menni. A végén minden megnyílik.
-- **Mindent nyiss meg** – $50 000 kezdőpénz, semmi nincs lezárva. (A kártyán a „kihagyom” menet közben is ezt teszi.)
+- **Mindent nyiss meg** – $50 000 kezdőpénz, semmi nincs lezárva. (A kártyán az „átugrom” választhatóan csak az aktuális fejezetet hagyja ki, vagy az összes hátralévőt.)
 
 A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban:
 
 1. **Fatelep:** kijelölés (V) → kattints rá → „Belépés a fatelepre”, és indítsd be (favágó, ló, gépek, ültető): enélkül nem ad deszkát.
-2. **Rakodó** (4) a fatelep és egy gyár oldalára, köztük **út** (1). A rakodó mindkét végéhez kell út.
+2. **Rakodó** (4) a fatelep és egy gyár oldalára, köztük **út** (1). A rakodó egyirányú: az egyik végén behajtanak, a másikon ki, ezért **mindkét végéhez** kell út. Sárga tábla mutatja, melyik vége nincs még bekötve.
 3. **Járat** (J): kattints sorban a két megállóra, és vegyél rá kamiont.
 4. **Gyár:** kijelölés → „Belépés a gyárba”, és rakd össze a gyártósort (lépésről lépésre segít): enélkül nem termel.
 5. Újabb rakodó a gyár másik oldalára és a városhoz, és egy járat, ami az árut a városba viszi.
@@ -127,7 +127,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 - A 2. szinttől az **áram 80%-a** is kell, és hogy bent az **emberek 80%-a odaérjen**, ahova menne.
 - Mindennek **egyszerre, 30 napig** kell meglennie. Ha valami elmarad, a napok lassan visszacsúsznak; ha megvolt, a gomb ott marad, amíg meg nem nyomod.
 - **A térképen is látszik:** minden szinten más a város, a faluból tornyos megyeszékhely lesz. Szintlépés után a házak egymás után épülnek fel, áramhiánynál sötétek az ablakok, és ha bent van busz vagy villamos, kint is jár.
-- **Ünnep:** minden szintlépés után megáll az élet a városban (kint minden megy tovább). Nem kér semmit, a szállítmányok árát félreteszi, te pedig nyugodtan átépítheted az utakat. A „▶ Kezdődjön az élet!” indítja újra, vagy 60 nap után magától.
+- **Ünnep:** minden szintlépés után megáll az élet a városban (kint minden megy tovább). Nem kér semmit, a szállítmányokat viszont rögtön kifizeti, te pedig nyugodtan átépítheted az utakat. A „▶ Kezdődjön az élet!” indítja újra, vagy 60 nap után magától.
 - Régi mentésben a lakók maradnak, a város a nekik megfelelő szintet kapja.
 
 ### A város belseje
@@ -147,7 +147,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 
 - **Egyre több az autó.** Ha valahová túl sokan várnak hiába, megtelik a piros kör, és egy időre bezár. Segít a második út, a lámpa, a körforgalom és a házak fölött futó gyorsút.
 - **Ki hova megy?** Minden ház a tetője színének megfelelő helyre jár, és amelyik helyen várnak, oda mindig a legközelebbi szabad autó indul. Vidd az egeret egy házra vagy helyre: kirajzolja az útjukat. Jó szabály: a színek minél kevesebb közös úton menjenek.
-- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (buszmegálló csak egyenes utcára kerülhet; villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
+- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Egy vonal járművei maguktól tartják a távot: aki utolérte az előtte járót, picit tovább áll a megállóban. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (buszmegálló csak egyenes utcára kerülhet; villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
 
   | | Mikortól | Férőhely | Jellemzője |
   |---|---|---|---|
@@ -172,7 +172,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 
 - Az utak **átlósan és ívben** is mehetnek; az úttervező kikerüli az akadályokat, a víz fölé magától hidat, az autópálya alá aluljárót tesz.
 - **Autópálya:** egy széles út, két egyirányú pályával és előzéssel, felhajtókkal és kész csomóponttal.
-- **Csomópontok:** ferde becsatlakozás, kis és nagy körforgalom, lámpa, elsőbbségadás és STOP tábla.
+- **Csomópontok:** ferde becsatlakozás, kis és nagy körforgalom, lámpa, elsőbbségadás és STOP tábla. (Az elsőbbségadásnál csak akkor állnak meg, ha jön valaki, a STOP-nál mindig.)
 - A kamionok követési távolságot tartanak, elsőbbséget adnak, kanyar előtt fékeznek.
 - **A sor nem áll bele a kereszteződésbe:** aki túl rajta nem férne el, az előtte vár, így a kikanyarodó kifér.
 
@@ -196,6 +196,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 - **Kihasználtság és forgalom:** járatonként látszik, mennyire van tele, mennyit vár és áll dugóban, tanáccsal együtt. A „Forgalom” nézet zöldtől pirosig színezett vonallal mutatja a dugókat az utakon.
 - **Szerződések** (I): havonta ajánlatok; időre teljesítve jutalom, késve kötbér. **Jelzések** (🔔): szól, ha valami áll, és megmutatja, hol.
 - **Pénzügyek** (P) és **Statisztika** (K): havi fenntartás és üzemeltetés, hitel, járatonkénti haszon. A telepek embereinek **bér** jár (gyár, finomító is), és nagyobb városban többet kérnek: faluban 1×, megyeszékhelyen 3×. Ezért egyre jobban megéri gépesíteni.
+- **Ha elfogy a pénz:** mínuszba érve ablak szól, ahol egy gombbal hitelt kérhetsz. A Pénzügyekben az „Átlagos hónap” megmutatja, mennyi marad építkezésre. Csőd után is lementheted a játékot egy fájlba.
 - **Város:** árut, deszkát és benzint vesz. A kártyája **havonta** számol (az utolsó két hónap átlaga). Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár. 5000 lakos fölött a kereslet és az áramigény már lassabban nő.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
 - **Hangok és zene**, **grafikai fokozat** (Automatikus / Energiatakarékos / Kiegyensúlyozott / Maximum; az automatikus magától könnyebbre vált, és szól, ha tartósan akad a kép) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
@@ -300,7 +301,7 @@ akkor kerül ki a játék (`deploy-pages.yml`), ha minden rendben van.
 
 ## Fejlesztői eszközök
 
-A Dev panel a **0** billentyűvel nyílik.
+A Dev panel a **0** billentyűvel nyílik. A tetején a **játékidő** látszik: csak akkor megy, ha az ablakot tényleg használod.
 
 ### Hibanapló
 

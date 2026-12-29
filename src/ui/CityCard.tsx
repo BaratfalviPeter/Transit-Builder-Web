@@ -65,8 +65,7 @@ export function CityProgress({ city, dev }: { city: CitySnapshot; dev: CityDevel
       <div className="cty">
         <LevelSteps level={level} />
         <p className="cty__note">
-          🎉 Ünnep van: a város most nem fogyaszt, és nem mérünk semmit. Magától még {holiday} napig tart.
-          {city.due > 0 && ` A szállítmányok ára félretéve: ${usd(city.due)}.`}
+          🎉 Ünnep van: a város most nem fogyaszt, és nem mérünk semmit. Magától még {holiday} napig tart. Amit viszel, azt most is kifizeti.
         </p>
         <button
           type="button"

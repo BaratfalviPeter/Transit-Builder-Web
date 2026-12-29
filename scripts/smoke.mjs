@@ -219,6 +219,10 @@ async function chapters(page) {
   check(await page.locator('.gd-card', { hasText: 'Építs rakodót a fatelep mellé' }).waitFor({ timeout: 30_000 }).then(() => true, () => false), 'az első feladat kártyája');
   check((await page.locator('.ui-dock .ui-group').count()) === 4, 'az eszköztárban csak az első fejezet eszközei vannak');
   check((await page.locator('.bicon.is-locked').count()) > 0, 'a későbbi iparágakon lakat van');
+  await page.getByText('átugrom').click();
+  await page.getByText('Csak ezt a fejezetet').click();
+  await page.getByText('Kérem, jöhet a következő').click();
+  check(await page.locator('.gd-card', { hasText: 'Építs rakodót a gyár mellé' }).waitFor({ timeout: 30_000 }).then(() => true, () => false), 'egy fejezet átugrása: jön a következő, nem marad ki mind');
 }
 
 /** A bug report: picture, place, a ring on the picture, a note — and out in a file. */
@@ -264,10 +268,33 @@ async function files(page) {
   await pick.setInputFiles({ name: 'mas.json', mimeType: 'application/json', buffer: Buffer.from('nem mentés') });
   check(await page.getByText('Ez nem a játék mentése').waitFor({ timeout: 20_000 }).then(() => true, () => false), 'idegen fájlt nem tölt be');
   const data = JSON.parse(readFileSync(file, 'utf8'));
+  // Below zero: a loan with one click. Bankrupt: the game can still be saved.
+  const load = async (patch) => {
+    Object.assign(data.game, patch);
+    writeFileSync(file, JSON.stringify(data));
+    await pick.setInputFiles(file);
+    await page.getByText('Betöltöm').dispatchEvent('click');
+  };
+  const shown = (text) => page.locator('.ctw').getByText(text).waitFor({ timeout: 20_000 }).then(() => true, () => false);
+  if (check(await (await load({ money: -3000, loan: 0, negMonths: 1 }), shown('Elfogyott a pénzed')), 'mínuszban szól az ablak')) {
+    await page.screenshot({ path: `${out}debt.png` });
+    await page.locator('.ctw').getByText('hitelt kérek').click();
+    check(await page.locator('.ctw').waitFor({ state: 'detached', timeout: 20_000 }).then(() => true, () => false), 'a hitel kihúz a mínuszból');
+    const usual = page.getByText('Átlagos hónap');
+    await page.keyboard.press('p');
+    if (await usual.count()) await page.screenshot({ path: `${out}finance.png` });
+    await page.keyboard.press('m');
+  }
+  if (check(await (await load({ money: -9000, negMonths: 6 }), shown('💸 Csőd')), 'csőd ablak')) {
+    await page.screenshot({ path: `${out}bankrupt.png` });
+    const [kept] = await Promise.all([page.waitForEvent('download'), page.locator('.ctw').getByText('Mentés fájlba').click()]);
+    check(JSON.parse(readFileSync(await kept.path(), 'utf8')).game.money === -9000, 'csőd után is lementhető');
+  }
+  data.game.negMonths = 0;
   data.game.money = 123_456_789;
   writeFileSync(file, JSON.stringify(data));
   await pick.setInputFiles(file);
-  await page.getByText('Betöltöm').click();
+  await page.getByText('Betöltöm').dispatchEvent('click');
   await page.waitForTimeout(1500);
   check(/123\s45\d/.test(await page.locator('.ui-bar').first().innerText()), 'mentés fájlba, és vissza');
 }
@@ -299,6 +326,17 @@ async function play(name, stored) {
     if (key === 'j' && stored) check((await page.locator('.lines__item').count()) > 0, 'a mentett járatok megvannak');
     if (key === 'm' && stored) await files(page);
     await page.keyboard.press(key);
+  }
+  if (stored) {
+    await page.keyboard.press('0');
+    const played = page.locator('.dev__played');
+    const text = () => played.innerText({ timeout: 20_000 }).catch(() => '');
+    const was = await text();
+    await page.mouse.move(600, 300);
+    await page.waitForTimeout(4000);
+    check(/mp$/.test(was) && (await text()) !== was, `a játékidő számol (${was} → ${await text()})`);
+    await page.screenshot({ path: `${out}dev.png` });
+    await page.keyboard.press('0');
   }
   if (stored) await bug(page, 'Nagy térkép');
   if (stored) await refinery(page);

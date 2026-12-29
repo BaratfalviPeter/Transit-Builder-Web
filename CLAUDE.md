@@ -874,6 +874,7 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- A VÁROS ÚJRATERVEZÉSE (2026-12-29, a felhasználó ötlete): LÁTVÁNYTERV KÉSZ, `docs/tervek/varos-ujratervezes/README.md`; NE kezdd el, amíg jóvá nem hagyja. Üres városrész szintenként, tervezés az ünnep alatt, a házak az utcák köré épülnek, sugárút villamossal; a városi járművek mozgásának javítása is ide tartozik (a mért okok ott vannak).
 - A VÁROS KÍVÜLRŐL: KÉSZ (a felhasználó kipróbálja).
 - A VÁROS SZINTJEI + ÜNNEP: KÉSZ (a felhasználó kipróbálja). Terv: `docs/tervek/varos-szintek/README.md`. A 6–10. szint és a bányamenedzser a megyékkel jön.
 - „KÖZLEKEDÉS” FÜL: KÉSZ (a felhasználó kipróbálja). Buszsáv nincs eldöntve.

@@ -864,7 +864,7 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - Mergelve (#139): a 29 pontos hibanapló + „Odaérnek” (AZ EMBEREK A HÁZAKBÓL INDULNAK; a felhasználó kipróbálja) + tesztelői oldal.
 - Mergelve (#140): az első tesztelők visszajelzései: egy fejezet átugrása, a rakodó két vége; az elsőbbségadás táblánál nem állnak meg, ha nem jön senki; a buszok és villamosok egyenletesen járnak; ne legyen pénzspirál (PÉNZ, 2. KÖR). + JÁTÉKIDŐ a Dev fülön.
 - Mergelve (#141): a 2. fejezet út-feladata kettébontva (ÚT A GYÁRHOZ) + a városi járművek mozgása + A VÁROS TERVEZÉSE + PRÓBAVÁROS.
-- Folyamatban: ÚJ VÁROSI SZABÁLYOK, CSAK A PRÓBAVÁROSBAN (a felhasználó kipróbálja, utána dönt, átkerüljön-e a rendes játékba).
+- Folyamatban (#142): ÚJ VÁROSI SZABÁLYOK, CSAK A PRÓBAVÁROSBAN (a felhasználó kipróbálja, utána dönt, átkerüljön-e a rendes játékba).
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.

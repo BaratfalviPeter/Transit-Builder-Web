@@ -77,6 +77,73 @@ export class Mayor {
       if (!t.lights.has(c) && t.light(c)) return;
     }
   }
+  /**
+   * The holiday of a planned town: a street to every flag, then more of them (straight ones, off the streets there are)
+   * until there are plots enough. `avenues`: one through the new district first. False: life can't begin yet.
+   */
+  prepare(avenues = false): boolean {
+    const t = this.t, zone = t.districts, hub = t.places.find((p) => !p.site)!.at;
+    const joined = () => t.traffic.field(hub).dist;
+    if (avenues) this.avenue(zone);
+    for (const { place } of t.plan()?.sites ?? []) {
+      const d = joined(), way = d[place.at] < Infinity ? null : plan(t, place.at, (c) => t.isRoad(c) && d[c] < Infinity);
+      if (way) build(t, way);
+    }
+    for (let i = 0; i < 40; i++) {
+      const p = t.plan();
+      if (!p || p.plots >= p.need * 1.5) break;
+      const way = this.street(zone, joined());
+      if (!way || !build(t, way)) break;
+    }
+    return t.plan()?.ok ?? true;
+  }
+  /** The straight street off those there are that brings most plots for its length. */
+  private street(zone: number, d: ArrayLike<number>): number[] | null {
+    const t = this.t;
+    let best: { way: number[]; win: number } | null = null;
+    for (let c = 0; c < TW * TH; c++) {
+      if (!t.isRoad(c) || d[c] === Infinity || t.land[c] !== Land.Grass) continue;
+      for (const dir of [0, 2, 4, 6]) {
+        const way = [c];
+        while (way.length < 8) {
+          const at = way[way.length - 1], n = t.to(at, dir);
+          if (n < 0 || t.arms[n] || t.isEnd(n) || t.zone[n] !== zone || t.linkProblem(at, n)) break;
+          way.push(n);
+        }
+        // (Room for a home on both sides, and none taken from the next street.)
+        const free = (o: number) => o >= 0 && !t.arms[o] && !t.isEnd(o) && t.land[o] === Land.Grass;
+        const sides = way.slice(1).reduce((n, q) => n + [(dir + 2) % 8, (dir + 6) % 8].filter((e) => {
+          const o = t.to(q, e), far = o < 0 ? -1 : t.to(o, e);
+          return free(o) && !(far >= 0 && t.arms[far]);
+        }).length, 0);
+        const win = sides / (way.length + 3);
+        if (way.length > 3 && win > (best?.win ?? 0)) best = { way, win };
+      }
+    }
+    return best?.way ?? null;
+  }
+  /** The longest avenue that fits a district, joined to the town. */
+  avenue(zone: number): boolean {
+    const t = this.t;
+    let best: { a: number; b: number; n: number } | null = null;
+    for (let a = 0; a < TW * TH; a++) {
+      if (t.zone[a] !== zone) continue;
+      for (const dir of [0, 2]) {
+        let b = a;
+        for (let n = 1; n < 22; n++) {
+          const next = t.to(b, dir);
+          if (next < 0 || t.zone[next] !== zone) break;
+          b = next;
+          if (n > (best?.n ?? 6) && !t.avenueProblem(a, b)) best = { a, b, n };
+        }
+      }
+    }
+    if (!best || !t.avenue(best.a, best.b)) return false;
+    const hub = t.traffic.field(t.places.find((p) => !p.site)!.at).dist, { sides } = t.avenueCells(best.a, best.b), from = sides[0][Math.floor(sides[0].length / 2)];
+    const way = hub[from] < Infinity ? null : plan(t, from, (c) => t.isRoad(c) && hub[c] < Infinity);
+    if (way) build(t, way);
+    return true;
+  }
   private pay(n: number): void {
     this.spent += n;
     this.purse -= n;

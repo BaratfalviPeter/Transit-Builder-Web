@@ -114,3 +114,38 @@ export class Pen {
     this.at = -1;
   }
 }
+
+/** Drawing an avenue: straight from where the button went down to where it is let go; it is built then. */
+export class AvenuePen {
+  at = -1;
+  to = -1;
+  constructor(private readonly town: TownSim) {}
+
+  begin(x: number, z: number): void {
+    const cx = Math.round(x), cz = Math.round(z);
+    this.at = this.to = inTown(cx, cz) ? cell(cx, cz) : -1;
+  }
+  /** Along the longer way only. */
+  move(x: number, z: number): void {
+    if (this.at < 0) return;
+    const x0 = cellX(this.at), z0 = cellZ(this.at), flat = Math.abs(x - x0) >= Math.abs(z - z0);
+    const cx = flat ? Math.round(x) : x0, cz = flat ? z0 : Math.round(z);
+    if (inTown(cx, cz)) this.to = cell(cx, cz);
+  }
+  get cells(): number[] {
+    if (this.at < 0) return [];
+    const { middle, sides } = this.town.avenueCells(this.at, this.to);
+    return [...middle, ...sides[0], ...sides[1]].filter((c) => c >= 0);
+  }
+  problem(): string | null {
+    return this.at < 0 ? null : this.town.avenueProblem(this.at, this.to);
+  }
+  /** Let go: built, or what is wrong. */
+  end(): string | null {
+    const { at, to } = this, why = this.problem();
+    this.at = -1;
+    if (at < 0) return null;
+    if (!why) this.town.avenue(at, to);
+    return why;
+  }
+}

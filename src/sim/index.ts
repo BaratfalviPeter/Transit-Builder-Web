@@ -11,6 +11,7 @@ export * from './useCityDevelopment';
 export { RIDES, RIDE_KINDS, type Ride } from './transit';
 export * from './cityLevels';
 export * from './cityWindow';
+export * from './cityTrial';
 export { TownSim, type TownReport, type TownSave } from './town';
 export * from './pathfind';
 export * from './PathPlan';

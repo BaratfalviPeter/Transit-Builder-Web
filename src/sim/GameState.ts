@@ -261,7 +261,8 @@ export class GameState {
   /** What a save keeps (see save.ts). */
   exportState(): GameSave {
     return {
-      money: this.money,
+      // (No end of money can't be written down.)
+      money: Number.isFinite(this.money) ? this.money : 1e9,
       totalIncome: this.totalIncome,
       totalSpent: this.totalSpent,
       dateMs: this.dateMs,
@@ -289,6 +290,12 @@ export class GameState {
 
   isBankrupt(): boolean {
     return this.negMonths >= BANKRUPT_MONTHS;
+  }
+
+  /** Trying out the city (cityTrial.ts): there is always enough. */
+  setEndless(): void {
+    this.money = Infinity;
+    this.publish();
   }
 
   /** Continue a saved game, or (null) start a new one. */

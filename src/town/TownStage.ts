@@ -8,14 +8,15 @@
 
 import * as THREE from 'three';
 import { rnd } from '../render/modelKit';
-import { MAT, Swarm, clamp, ease, mix, model } from '../factory/FactoryStage';
+import { MAT, Swarm, clamp, ease, model } from '../factory/FactoryStage';
 import { DIR, HALL, HOME_LEVELS, KINDS, Land, PLACE_SIZES, TH, TW, cell, cellX, cellZ, inTown, type Home, type Place, type TownSim } from '../sim/town';
-import type { Fly } from '../sim/townTraffic';
+import { drawPose, type Fly } from '../sim/townTraffic';
 import { GRASS, OX, OZ, WATER_Y, flyLine, flySheet, landSheet, roadSheet, wx, wz } from './ground';
 import * as M from './models';
 import { TransitStage } from './TransitStage';
 import { Ways } from './ways';
 import { CityShow } from './CityShow';
+import { Districts } from './districts';
 
 /** What the mouse is about to do. */
 export interface Mark {
@@ -33,7 +34,9 @@ const tone = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ c
 const MARK = { ok: tone('#3aa98a', 0.42), bad: tone('#e2543d', 0.45) };
 const GHOST = new THREE.MeshBasicMaterial({ color: '#ffd58d', transparent: true, opacity: 0.65, side: THREE.DoubleSide });
 const LAMP = { go: '#4fd07f', stop: '#f2543f', off: '#6b6f73' };
-const TREES = 260, FOOT = 0.024;
+const TREES = 260, FOOT = 0.024, MARKS = 160;
+/** Days a new home of a planned town is a building site. */
+const SITE_DAYS = 2.2;
 
 /** Between two angles, the short way round. */
 const turn = (a: number, b: number, u: number): number => a + (((((b - a) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) * u;
@@ -75,6 +78,7 @@ export class TownStage {
   readonly transit: TransitStage;
   /** The town hall, the building site, the holiday. */
   readonly show: CityShow;
+  private readonly districts: Districts;
   private laid = -1;
   private stood = '';
   private readonly geometry: THREE.BufferGeometry[] = [];
@@ -106,7 +110,7 @@ export class TownStage {
       this.homes.push(Array.from({ length: M.LOOKS }, (_, k) => swarm(M.homeBody(l, k), 90)));
       this.roofs.push(swarm(M.homeRoof(l), 220));
     }
-    this.trees = [0, 1, 2].map((k) => swarm(M.treeModel(k), TREES));
+    this.trees = [0, 1, 2].map((k) => swarm(M.treeModel(k), TREES + 120));
     this.bushes = swarm(M.bush(), TREES);
     this.paint = swarm(M.carPaint(), 320);
     this.rest = swarm(M.carRest(), 320);
@@ -121,7 +125,7 @@ export class TownStage {
     root.add(this.lamps);
 
     const tiles = (t: Mark['tone']) => {
-      const m = new THREE.InstancedMesh(M.TILE_GEO, MARK[t], 40);
+      const m = new THREE.InstancedMesh(M.TILE_GEO, MARK[t], MARKS);
       m.frustumCulled = false;
       m.count = 0;
       root.add(m);
@@ -138,6 +142,7 @@ export class TownStage {
     this.ways = new Ways(town, root);
     this.transit = new TransitStage(town, root);
     this.show = new CityShow(town, root, sky, sun);
+    this.districts = new Districts(town, root);
     this.plant();
   }
 
@@ -172,8 +177,8 @@ export class TownStage {
     const m4 = new THREE.Matrix4();
     for (const t of ['ok', 'bad'] as const) {
       const cells = mark?.tone === t ? mark.cells : [], m = this.marks[t];
-      cells.slice(0, 40).forEach((c, i) => m.setMatrixAt(i, m4.makeTranslation(wx(c), 0.045, wz(c))));
-      m.count = Math.min(40, cells.length);
+      cells.slice(0, MARKS).forEach((c, i) => m.setMatrixAt(i, m4.makeTranslation(wx(c), 0.045, wz(c))));
+      m.count = Math.min(MARKS, cells.length);
       m.instanceMatrix.needsUpdate = true;
     }
     this.ghost.visible = !!mark?.fly;
@@ -243,16 +248,22 @@ export class TownStage {
       })) continue;
       (this.trees[g.look] ?? this.bushes).put(g.x, 0, g.z, g.s * 9, g.look === 3 ? g.s * 1.3 : g.s);
     }
+    // The rows of an avenue, where no tram runs yet.
+    for (const [c, axis] of t.greens) {
+      if (t.arms[c] || t.transit.taken(c)) continue;
+      const odd = (axis ? cellZ(c) : cellX(c)) % 2;
+      this.trees[odd ? 0 : 1].put(wx(c), 0, wz(c), c * 7, 0.72);
+    }
     for (const s of [...this.trees, this.bushes]) s.done();
   }
 
   private setPlaces(): void {
     const t = this.town;
     for (const p of t.places) {
-      const key = `${p.kind} ${p.size}`, old = this.places.get(p.id);
+      const key = `${p.kind} ${p.site ? 'site' : p.size}`, old = this.places.get(p.id);
       if (old?.key === key) continue;
       if (old) this.root.remove(old.o);
-      const o = model(M.placeModel(p.kind, Math.min(PLACE_SIZES, p.size)), this.root), [x, z] = middle(p);
+      const o = model(p.site ? M.siteModel(p.kind) : M.placeModel(p.kind, Math.min(PLACE_SIZES, p.size)), this.root), [x, z] = middle(p);
       o.position.set(x, 0, z);
       o.rotation.y = (-p.rot * Math.PI) / 2;
       this.places.set(p.id, { o, key, at: this.time });
@@ -276,7 +287,7 @@ export class TownStage {
   frame(dt: number): void {
     const t = this.town, step = Math.min(dt, 0.1), first = this.laid < 0;
     this.time += step;
-    const stood = `${t.founded} ${t.homes.length} ${t.places.map((p) => p.size).join()} ${t.gates.length} ${t.transit.version}`;
+    const stood = `${t.founded} ${t.homes.length} ${t.places.map((p) => (p.site ? 0 : p.size)).join()} ${t.gates.length} ${t.districts} ${t.resting} ${t.transit.version}`;
     if (this.laid !== t.roads || this.stood !== stood) {
       if (this.laid !== t.roads) this.layRoads();
       this.laid = t.roads;
@@ -284,6 +295,7 @@ export class TownStage {
       this.setPlaces();
       this.plantAgain();
       this.show.stand();
+      this.districts.stand();
     }
     this.putHomes(step, first);
     for (const s of this.places.values()) s.o.scale.setScalar(first ? 1 : pop(this.time - s.at));
@@ -298,6 +310,7 @@ export class TownStage {
   private putHomes(step: number, first: boolean): void {
     for (const row of this.homes) for (const s of row) s.clear();
     for (const s of this.roofs) s.clear();
+    this.districts.begin();
     for (const h of this.town.homes) {
       const face = this.faces(h);
       let s = this.seen.get(h.id);
@@ -307,21 +320,30 @@ export class TownStage {
         s.at = this.time;
       }
       s.a = turn(s.a, face, 1 - Math.exp(-step * 9));
+      // (Building goes on with the days: it stands still while the game does.)
+      const age = this.town.districts && h.level === 1 && !first ? this.town.day - h.born : SITE_DAYS;
+      if (s.at > -9 && age < SITE_DAYS) {
+        this.districts.frame(wx(h.at), wz(h.at), s.a, age / SITE_DAYS);
+        s.at = this.time;
+        continue;
+      }
       const k = pop(this.time - s.at), l = Math.min(HOME_LEVELS, h.level) - 1, x = wx(h.at), z = wz(h.at);
       this.homes[l][h.look % M.LOOKS].put(x, 0, z, s.a, k);
       this.roofs[l].put(x, 0, z, s.a, k, ROOF[h.kind]);
     }
     for (const row of this.homes) for (const s of row) s.done();
     for (const s of this.roofs) s.done();
+    this.districts.done();
   }
 
+  private readonly at = [0, 0, 0, 0];
   private putCars(): void {
     const t = this.town, u = clamp((performance.now() - t.steppedAt) / t.stepGap);
     for (const s of [this.paint, this.rest, this.vans]) s.clear();
     for (const c of t.traffic.cars) {
       if (c.bus) continue;
-      // (Into a parking place it glides, too.)
-      const x = mix(c.was[0], c.pos[0], u) + OX, y = mix(c.was[1], c.pos[1], u) + FOOT, z = mix(c.was[2], c.pos[2], u) + OZ, a = turn(c.was[3], c.pos[3], u);
+      drawPose(c, u, this.at);
+      const x = this.at[0] + OX, y = this.at[1] + FOOT, z = this.at[2] + OZ, a = this.at[3];
       if (c.gate) this.vans.put(x, y, z, a);
       else {
         this.paint.put(x, y, z, a, 1, ROOF[c.home!.kind]);
@@ -358,6 +380,7 @@ export class TownStage {
 
   dispose(): void {
     this.ways.dispose();
+    this.districts.dispose();
     this.show.dispose();
     this.transit.dispose();
     for (const g of [...this.geometry, this.roads.geometry, this.flies.geometry, this.ghost.geometry, this.grid.geometry]) g.dispose();

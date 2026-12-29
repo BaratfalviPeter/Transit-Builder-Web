@@ -7,6 +7,7 @@
 
 import { play } from '../audio/engine';
 import { CITY_ITEMS, CITY_LEVELS, ITEMS, STEADY_DAYS, cityWindow, guide, useGuide, type CityCheck, type CityDevelopment, type CitySnapshot } from '../sim';
+import { DISTRICTS } from '../sim/town';
 import './cityCard.css';
 
 const n0 = (n: number) => Math.round(n).toLocaleString('hu-HU');
@@ -44,6 +45,25 @@ export function CheckRow({ c, founded }: { c: CityCheck; founded: boolean }) {
   );
 }
 
+/** One thing the new district must have before life can begin. */
+function PlanRow({ icon, label, now, need, title }: { icon: string; label: string; now: number; need: number; title: string }) {
+  if (!need) return null;
+  return (
+    <div className={`cty__row${now >= need ? ' is-ok' : ''}`} title={title}>
+      <span>
+        {icon} {label}
+      </span>
+      <span className="cty__bar">
+        <i style={{ width: `${Math.min(1, now / need) * 100}%` }} />
+      </span>
+      <span className="cty__num">
+        {now} / {need}
+      </span>
+      <span className="cty__tick">{now >= need ? '✓' : ''}</span>
+    </div>
+  );
+}
+
 /** Five steps: the levels it has got to. */
 export function LevelSteps({ level }: { level: number }) {
   return (
@@ -60,19 +80,30 @@ export const levelName = (level: number): string => (level ? `${level}. szint ·
 export function CityProgress({ city, dev }: { city: CitySnapshot; dev: CityDevelopment }) {
   useGuide();
   const { level, site, next, ready, holiday } = city;
+  const plan = holiday === null ? null : dev.town.plan();
   if (holiday !== null)
     return (
       <div className="cty">
         <LevelSteps level={level} />
-        <p className="cty__note">
-          🎉 Ünnep van: a város most nem fogyaszt, és nem mérünk semmit. Magától még {holiday} napig tart. Amit viszel, azt most is kifizeti.
-        </p>
+        {plan ? (
+          <>
+            <div className="cty__cap">{level > 1 ? `Tervezd meg: ${DISTRICTS[level]}` : 'Tervezd meg az utcákat'}</div>
+            <PlanRow icon="🏠" label="Házhely" now={plan.plots} need={plan.need} title="Az új rész utcái mellett ennyi helyre épülhet ház" />
+            <PlanRow icon="🚩" label="Zászló" now={plan.sites.filter((s) => s.joined).length} need={plan.sites.length} title="Ezek a nagy épületek helyei: mindegyikhez vezessen út" />
+            <p className="cty__note">🎉 Az ünnep addig tart, ameddig szeretnéd. Amit viszel, azt most is kifizeti, de jegybevétel nincs, és a következő szint sem halad.</p>
+          </>
+        ) : (
+          <p className="cty__note">
+            🎉 Ünnep van: a város most nem fogyaszt, és nem mérünk semmit. Magától még {holiday} napig tart. Amit viszel, azt most is kifizeti.
+          </p>
+        )}
         <button
           type="button"
           className="cty__go is-life"
+          disabled={plan?.ok === false}
+          title={plan?.ok === false ? 'Előbb legyen elég házhely, és vezessen út minden zászlóhoz' : undefined}
           onClick={() => {
-            dev.startLife();
-            play('levelUp', { gain: 0.6 });
+            if (dev.startLife()) play('levelUp', { gain: 0.6 });
           }}
         >
           ▶ Kezdődjön az élet!
@@ -80,6 +111,27 @@ export function CityProgress({ city, dev }: { city: CitySnapshot; dev: CityDevel
       </div>
     );
   const checks = site?.parts ?? next?.checks;
+  if (dev.trial)
+    return (
+      <div className="cty">
+        <LevelSteps level={level} />
+        {checks?.map((c) => <CheckRow key={c.id} c={c} founded />)}
+        <p className="cty__note">🧪 Pénz, áram és áru mindig van. {next ? 'A következő szintre bármikor léphetsz.' : 'Ez a legnagyobb szint.'}</p>
+        {next && (
+          <button
+            type="button"
+            className="cty__go"
+            onClick={() => {
+              if (!dev.rise()) return;
+              dev.town.welcome();
+              play('goal');
+            }}
+          >
+            ⬆ {n0(CITY_LEVELS[next.level].people)} lakos ({next.level}. szint)
+          </button>
+        )}
+      </div>
+    );
   if (!checks)
     return (
       <div className="cty">

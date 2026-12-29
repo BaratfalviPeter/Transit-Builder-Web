@@ -21,7 +21,7 @@ import {
 import { usePerf } from '../dev/perf';
 import { choiceLabel, QUALITY_CHOICES, setQuality, useQualityChoice } from '../render/quality';
 import { CAMERA_SENS_MAX, CAMERA_SENS_MIN, setCameraSens, useCameraSens } from '../render/cameraSettings';
-import { formatPlayTime, usePlayTime } from '../sim';
+import { formatPlayTime, usePlayTime, useSave } from '../sim';
 import './devTab.css';
 
 const MODES: Array<{ id: GizmoMode; label: string; key: string }> = [
@@ -29,6 +29,19 @@ const MODES: Array<{ id: GizmoMode; label: string; key: string }> = [
   { id: 'rotate', label: 'Forgatás', key: '2' },
   { id: 'scale', label: 'Méretezés', key: '3' },
 ];
+
+/** Only the inside of the city, with no end of money (sim/cityTrial.ts). */
+function TrialButton() {
+  const save = useSave();
+  return (
+    <button type="button" className="panel__tool" onClick={() => save.enterTrial()} title="Végtelen pénz, áram és áru, gombnyomásra jön a következő szint. A játékod közben vár, és nem változik.">
+      <span className="panel__tool-icon" aria-hidden>
+        🧪
+      </span>
+      <span className="panel__tool-label">Próbaváros (csak a belseje)</span>
+    </button>
+  );
+}
 
 /** `onEditorOn`: called when the editor is switched on (the game uses it to
  *  switch to the select tool, so picking clicks don't build anything). */
@@ -101,6 +114,7 @@ export function DevTab({ onEditorOn }: { onEditorOn?: () => void }) {
           </span>
         </div>
       )}
+      {!inViewer && <TrialButton />}
       <button
         type="button"
         className={'panel__tool' + (dev.visualOpen ? ' is-active' : '')}

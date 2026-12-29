@@ -40,6 +40,13 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 - 💡 **Buszsáv** (ötlet, nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
 
+## A város újratervezése (a felhasználó ötlete, 2026-12-29; KÉSZ, kipróbálásra vár)
+
+- Szintlépéskor új, üres városrész nyílik; ünnep alatt utcát, sínt, megállót tervezel; a házak utána az utcáid köré épülnek. Új úttípus: sugárút, középen villamossal.
+- A járművek mozgásának javítása (parkolóba ugrás, oldalazó busz, hirtelen fékezés, egymásba lógó buszok) is ennek a része.
+- Terv képekben és a mérések: [`docs/tervek/varos-ujratervezes`](docs/tervek/varos-ujratervezes/README.md).
+- A mentés elemzéséből, még nincs eldöntve: nagyobb (bővíthető) tároló a vasútállomáson, vonzóbb busz a metró előtt, teljes játéknapló a tesztváltozatban (minden döntés, minden hónap; a végleges játékból kivéve).
+
 ## „Odaérnek” 98% rossz úthálózattal is: KÉSZ (2026-12-29, a felhasználóval megbeszélve, kipróbálásra vár)
 
 Az embereket most a házak küldik (nem a hely kéri a lakosság szerint), és a bekötetlen ház lakói „nem értek oda”-nak számítanak; a forgalom kicsit nagyobb. A felhasználó 6640 lakosú városa: 98% helyett 400 nap alatt 80% alá esik; csak bekötve minden házat ~76%, okosabb utakkal vagy új vonalakkal ~90%.

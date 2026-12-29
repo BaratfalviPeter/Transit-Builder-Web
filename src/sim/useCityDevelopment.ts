@@ -111,7 +111,8 @@ export function TownDriver(): null {
       if (dt <= 0 || !town.founded) return;
       town.tick(dt * n);
       const now = performance.now();
-      town.stepGap = Math.min(400, Math.max(50, now - town.steppedAt));
+      // (Evened out: a tick that comes late doesn't make the next ones jerk.)
+      town.stepGap += (Math.min(400, Math.max(50, now - town.steppedAt)) - town.stepGap) * 0.25;
       town.steppedAt = now;
       const pay = town.takePay();
       if (pay > 0) game.earn(pay);

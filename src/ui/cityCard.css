@@ -117,6 +117,14 @@
   color: #c9ccd4;
   animation: none;
 }
+/* (Nothing to press as yet.) */
+.ui .cty__go:disabled,
+.cty__go:disabled {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+  color: #c9ccd4;
+  cursor: default;
+}
 @keyframes cty-ready {
   50% {
     outline: 0.28em solid rgba(240, 181, 60, 0.35);

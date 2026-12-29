@@ -212,6 +212,32 @@ export const placeModel = cached((kind: PlaceKind, size: number) =>
     BUILD[kind](k, size, KINDS[kind].color);
   }),
 );
+/** Where a big place will stand: its ground marked out, a flag in its colour, and where a road can join. */
+export const siteModel = cached((kind: PlaceKind) =>
+  kit((k) => {
+    const c = KINDS[kind].color;
+    for (const [x, z, w, d] of [[0, -0.95, 3, 0.07], [0, 0.95, 3, 0.07], [-1.46, 0, 0.07, 1.9], [1.46, 0, 0.07, 1.9], [0.5, 0, 0.05, 1.9]]) k.box(c, [x, 0.02, z], [w, 0.03, d]);
+    k.box('#efe6c8', [-0.5, 0.008, 0], [1.9, 0.014, 1.86]);
+    k.box(PAVE, [1, 0.008, 0], [0.9, 0.014, 1.86]);
+    k.cyl('#fffaf0', [-0.5, 0, 0], 0.035, 0.04, 1.5, 8);
+    k.box(c, [-0.18, 1.29, 0], [0.62, 0.38, 0.03]);
+    k.box(CREAM, [-0.18, 1.29, 0], [0.34, 0.06, 0.036]);
+    k.cyl('#c98a4b', [-0.5, 0, 0], 0.12, 0.14, 0.08, 10);
+    k.box(CREAM, [1, 0.03, 0.5], [0.5, 0.02, 0.5]);
+  }),
+);
+/** A plot where a home can go up. */
+export const pegs = cached(() =>
+  kit((k) => {
+    const at: Array<[number, number]> = [[-0.35, -0.35], [0.35, -0.35], [0.35, 0.35], [-0.35, 0.35]];
+    k.box('#e6ecc4', [0, 0.008, 0], [0.7, 0.012, 0.7]);
+    at.forEach(([x, z], i) => {
+      const [u, v] = at[(i + 1) % 4];
+      k.box('#c98a4b', [x, 0.08, z], [0.05, 0.16, 0.05]);
+      k.bar('#fffaf0', [x, 0.13, z], [u, 0.13, v], 0.012);
+    });
+  }),
+);
 /** Heights to put a label over them. */
 export const placeTop = (kind: PlaceKind, size: number): number => (kind === 'office' ? 1.3 + size * 0.5 : 1.35);
 

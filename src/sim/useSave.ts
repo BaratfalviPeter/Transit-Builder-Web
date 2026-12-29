@@ -6,7 +6,8 @@
  *     game, when it was last saved.
  */
 
-import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { TRIAL_DATE, TRIAL_KEY, cityTrial } from './cityTrial';
 import { cityWindow } from './cityWindow';
 import { clearSave, keepBrokenSave, mapOf, readSave, writeSave, toSave, type SaveData, type SaveParts } from './save';
 import { alertCenter } from './alerts';
@@ -17,6 +18,7 @@ import { useCity } from './useCityDevelopment';
 import { useGame } from './useGameState';
 import { selection } from './selection';
 import { useInteriorStore } from './useInterior';
+import { cityBounds } from './terrain';
 import { useTerrainStore } from './useTerrain';
 import { useTransport } from './useTransport';
 
@@ -32,6 +34,10 @@ export interface SaveApi {
   load(save: SaveData): boolean;
   /** Throw the current game away: a new map, empty network, starting money. */
   newGame(): void;
+  /** Try out only the inside of the city (cityTrial.ts); `fresh`: a new one, not the last one. The game waits meanwhile. */
+  enterTrial(fresh?: boolean): void;
+  /** Back to the game as it was. */
+  leaveTrial(): void;
   /** Real time of the last save / load (ms), or null. */
   lastSaved: number | null;
 }
@@ -63,6 +69,8 @@ export function SaveProvider({ children }: { children: ReactNode }) {
   const current = useCallback(() => toSave(parts()), [parts]);
 
   const saveNow = useCallback(() => {
+    // (The trial city has a place of its own: the player's save stays as it is.)
+    if (cityTrial.on) return writeSave(parts(), TRIAL_KEY);
     const ok = writeSave(parts());
     if (ok) setLastSaved(Date.now());
     return ok;
@@ -124,6 +132,47 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     setLastSaved(null);
   }, [terrain, transport, game, city, interiors, contracts, leave]);
 
+  /** The player's game while the city is tried out. */
+  const kept = useRef<string | null>(null);
+  const enterTrial = useCallback(
+    (fresh = false) => {
+      if (!cityTrial.on) {
+        kept.current = JSON.stringify(current());
+        saveNow();
+      }
+      leave();
+      cityTrial.start();
+      city.trial = true;
+      const last = fresh ? null : readSave(TRIAL_KEY);
+      if (last) put(last);
+      else {
+        terrain.regenerate({ size: terrain.getMap().size });
+        transport.reset([]);
+        game.importState(null);
+        game.importState({ ...game.exportState(), dateMs: TRIAL_DATE });
+        interiors.production.importState(null);
+        contracts.importState(null);
+        guide.importState(undefined);
+        playTime.set(0);
+        city.startTrial(terrain.getMap());
+        city.town.welcome();
+      }
+      game.setEndless();
+      const box = cityBounds(terrain.getMap());
+      if (box) interiors.open([box.x0, box.z0]);
+    },
+    [current, saveNow, leave, put, terrain, transport, game, interiors, contracts, city],
+  );
+  const leaveTrial = useCallback(() => {
+    if (!cityTrial.on || !kept.current) return;
+    saveNow();
+    leave();
+    cityTrial.stop();
+    city.trial = false;
+    put(JSON.parse(kept.current) as SaveData);
+    kept.current = null;
+  }, [saveNow, leave, put, city]);
+
   // Continue the stored game (once, on start).
   useEffect(() => {
     const s = readSave();
@@ -154,7 +203,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     };
   }, [saveNow]);
 
-  const api = useMemo(() => ({ saveNow, current, load, newGame, lastSaved }), [saveNow, current, load, newGame, lastSaved]);
+  const api = useMemo(() => ({ saveNow, current, load, newGame, enterTrial, leaveTrial, lastSaved }), [saveNow, current, load, newGame, enterTrial, leaveTrial, lastSaved]);
   return createElement(Ctx.Provider, { value: api }, children);
 }
 

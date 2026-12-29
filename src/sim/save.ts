@@ -105,9 +105,9 @@ export function mapOf(s: SaveData): TerrainMap {
 }
 
 /** Write the save; false if the browser refused (storage full / blocked). */
-export function writeSave(p: SaveParts): boolean {
+export function writeSave(p: SaveParts, key = SAVE_KEY): boolean {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(toSave(p)));
+    localStorage.setItem(key, JSON.stringify(toSave(p)));
     return true;
   } catch {
     return false;
@@ -147,17 +147,17 @@ export function migrate(raw: unknown, to = SAVE_VERSION, steps = MIGRATIONS): Sa
 }
 
 /** The stored save (an older one brought up to date), or null (none, or unreadable: then a copy is put aside). */
-export function readSave(): SaveData | null {
+export function readSave(key = SAVE_KEY): SaveData | null {
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(SAVE_KEY);
+    raw = localStorage.getItem(key);
     if (!raw) return null;
     const s = migrate(JSON.parse(raw));
     if (s) return s;
   } catch {
     /* unreadable, or no storage at all */
   }
-  if (raw) keepBrokenSave();
+  if (raw && key === SAVE_KEY) keepBrokenSave();
   return null;
 }
 

@@ -31,7 +31,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 - **Pénz hangolása (a háttere):** az elején szűkös és lassú; ha már minden áru megy a városba, túl gyorsan gyűlik (100 000 $ is). A város belseje jó pénznyelő lehet.
   A felhasználónak 6600 lakosnál 990 000 $-ja volt: évek alatt gyűlt össze, mert nem volt mire költeni. **Városi nagyberuházások**: lásd lent, az MVP UTÁN.
 - **Tesztelői csomag: KÉSZ** (2026-12-29): egyetlen link (`/teszt/`): indítás, 🐞, nyolc kérdés. Az átküldhető üzenet: `docs/tesztelok.md`. Jönnek a visszajelzések.
-  - KÉSZ: „átugrom” csak az adott fejezetet ugorja át (az összes külön gomb); a rakodó bekötetlen végét sárga tábla mutatja.
+  - KÉSZ: „átugrom” csak az adott fejezetet ugorja át (az összes külön gomb); a rakodó bekötetlen végét sárga tábla mutatja; elsőbbségadásnál csak akkor állnak meg, ha jön valaki; a buszok, villamosok egyenletes távot tartanak.
 - **Hibanapló (🐞)**: KÉSZ. Kép, hely, megjegyzés és mentés egy fájlban; a tesztelők is ezt küldhetik.
 - **A város kívülről**: KÉSZ: [`docs/tervek/varos-kivulrol`](docs/tervek/varos-kivulrol/README.md) (utcák, főtér, háztömbök, öt szint).
 

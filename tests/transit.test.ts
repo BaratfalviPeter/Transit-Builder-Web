@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { CityDevelopment, CITY_LEVELS, TerrainStore } from '../src/sim';
 import { HALL, Land, TH, TW, TownSim, cell } from '../src/sim/town';
-import { MAX_BUSES, PARTY, RIDES, type Plan, type Ride } from '../src/sim/transit';
+import { HOLD_MAX, MAX_BUSES, PARTY, RIDES, type Plan, type Ride } from '../src/sim/transit';
 import { LinePen } from '../src/town/linePen';
 import { Mayor } from './helpers/mayor';
 
@@ -159,6 +159,36 @@ describe('a stop', () => {
     const u = town();
     u.importState(old);
     expect([...u.transit.stopsOf('bus')].sort()).toEqual([...STREET].sort());
+  });
+});
+
+describe('the vehicles of a line', () => {
+  it.each(['bus', 'tram'] as const)('of a %s line spread out again after they were held up together', (kind) => {
+    const t = town(), T = t.transit;
+    const l = T.open(planned(t, kind, kind === 'bus' ? STREET : free(t, 'tram', 3)));
+    T.setCars(l, 3);
+    days(t, 60);
+    const mine = () => T.runners.filter((v) => v.line === l);
+    // The smallest gap, against an even one.
+    const least = () => Math.min(...mine().map((v) => T.gaps(v)![0])) / ((2 * l.times.reduce((a, x) => a + x, 0)) / 3);
+    expect(mine()).toHaveLength(3);
+    // One stands (its doors are stuck) until the others have come up behind it.
+    const stuck = mine().find((v) => v.dwell > 0) ?? mine()[0];
+    let worst = 1;
+    for (let i = 0; i < 400; i++) {
+      stuck.dwell = Math.max(stuck.dwell, 1);
+      t.tick(0.1);
+      worst = Math.min(worst, least());
+    }
+    expect(worst).toBeLessThan(0.4);
+    days(t, 120);
+    let sum = 0;
+    for (let i = 0; i < 40; i++) {
+      days(t, 1);
+      sum += least() / 40;
+      for (const v of mine()) expect(v.hold).toBeLessThan(HOLD_MAX + 0.2);
+    }
+    expect(sum).toBeGreaterThan(0.65);
   });
 });
 

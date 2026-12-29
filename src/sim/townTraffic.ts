@@ -342,6 +342,10 @@ export class Traffic {
     Object.assign(c, { way, i: 0, s: 0, v: 0, has: -1, asks: -1, bay: 0, wants: false, came: [c.pos[0], c.pos[2], c.pos[3]] });
     return true;
   }
+  /** Does another bus stand in the street, waiting for this one to leave the stop? */
+  bayWanted(c: Car): boolean {
+    return this.cars.some((o) => o !== c && o.bus && this.atEnd(o) && o.way[o.i].n === c.way[0].n);
+  }
   /** Back onto the lane, if there is room. */
   pullOut(c: Car): boolean {
     c.wants = true;

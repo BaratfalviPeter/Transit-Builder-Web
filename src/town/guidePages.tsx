@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { HEAT_UP, HOME_LEVELS, KINDS, PLACE_KINDS, PLACE_SIZES, SHELF, SHUT, VAN_LOAD, carsOf, patience } from '../sim/town';
 import { RING_MAX } from '../sim/townTraffic';
-import { DWELL, FED_UP, PARKING, PARTY, RIDES, TOO_NEAR, WALK_FAR, rides } from '../sim/transit';
+import { DWELL, FED_UP, HOLD_MAX, PARKING, PARTY, RIDES, TOO_NEAR, WALK_FAR, rides } from '../sim/transit';
 
 export interface GuidePage {
   title: string;
@@ -248,6 +248,7 @@ export const GUIDE: readonly GuidePage[] = [
     facts: [
       ['⏱️', 'Két jármű közt annyi idő telik el, amennyi egy teljes kör ideje osztva a járművek számával.'],
       ['🚏', `Minden megálló megállít, ${num(DWELL)} mp-re.`],
+      ['↔️', `Aki túl közel ért az előtte járóhoz, tovább áll a megállóban, legfeljebb ${HOLD_MAX} mp-ig, hogy egyenletesen járjanak. Ha egy másik busznak kell a hely, nem vár tovább.`],
       ['🔁', 'Átszállni ott lehet, ahol két vonal megállója 2 mezőnél közelebb van egymáshoz.'],
     ],
   },

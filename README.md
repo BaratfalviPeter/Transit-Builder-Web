@@ -147,7 +147,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 
 - **Egyre több az autó.** Ha valahová túl sokan várnak hiába, megtelik a piros kör, és egy időre bezár. Segít a második út, a lámpa, a körforgalom és a házak fölött futó gyorsút.
 - **Ki hova megy?** Minden ház a tetője színének megfelelő helyre jár, és amelyik helyen várnak, oda mindig a legközelebbi szabad autó indul. Vidd az egeret egy házra vagy helyre: kirajzolja az útjukat. Jó szabály: a színek minél kevesebb közös úton menjenek.
-- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (buszmegálló csak egyenes utcára kerülhet; villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
+- **Busz, villamos, metró** oldja meg, amit az utak már nem bírnak. Egy vonal járművei maguktól tartják a távot: aki utolérte az előtte járót, picit tovább áll a megállóban. Válaszd ki lent: **1. Megálló** – leteszed, hol álljon meg (buszmegálló csak egyenes utcára kerülhet; villamosnál Q fordítja a sín irányát), **2. Vonal** – megállóról megállóra húzod a járatot (E vált a kettő közt). A megálló a vonal megszüntetése után is megmarad, a Bontás szedi le; a vonal végéről indulva később meghosszabbíthatod. A „Vonalak” kártyán állítod, hány jármű járjon.
 
   | | Mikortól | Férőhely | Jellemzője |
   |---|---|---|---|

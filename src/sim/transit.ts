@@ -46,6 +46,12 @@ export const rides = (won: number) => 1 / (1 + Math.exp(-won / DOUBT));
 /** A stop's people: this many are a crowd; who has waited this long gives up. */
 export const CROWD = 14;
 export const FED_UP = 75, DWELL = 1.5;
+/** Vehicles of a line keep even gaps: one too near the one ahead stands longer at its stops, so many seconds at most… */
+export const HOLD_MAX = 10;
+/** …while the gap ahead is less than this part of the one behind. */
+const EVEN = 0.85;
+/** What is left of a stay when it is held (s): it still shuts its doors, and cars see a tram set off. */
+const DOORS = 0.85;
 /** Length of a vehicle (cells), of its parts. */
 export const TRAM_CAR = 0.4, METRO_CAR = 0.95, PARTS = 3;
 export const lengthOf = (k: Ride) => (k === 'bus' ? 0.54 : PARTS * ((k === 'tram' ? TRAM_CAR : METRO_CAR) + 0.03));
@@ -158,6 +164,8 @@ export interface Runner {
   /** The stop it goes to next (or stands at). */
   next: number;
   dwell: number;
+  /** Seconds it has been held at this stop to keep its distance. */
+  hold: number;
   riders: Rider[];
   car: Car | null;
   /** On a track: its middle, speed, where it was at the last tick; held up by a crossing. */
@@ -859,14 +867,7 @@ export class Transit {
     // Turning at the ends.
     if (i === 0) v.dir = 1;
     else if (i === l.stops.length - 1) v.dir = -1;
-    const list = this.waiting.get(key(l.id, c)) ?? [], on = list.filter((r) => this.towards(l, r.legs[r.leg]) === v.dir).slice(0, Math.floor(RIDES[l.kind].seats / PARTY) - v.riders.length);
-    if (on.length) this.waiting.set(key(l.id, c), list.filter((r) => !on.includes(r)));
-    for (const r of on) {
-      r.state = 'ride';
-      v.riders.push(r);
-      l.month += PARTY;
-      this.town.ticket(TICKET * PARTY);
-    }
+    this.board(v, c);
     l.use += ((v.riders.length * PARTY) / RIDES[l.kind].seats - l.use) * 0.08;
     // How long it really takes from stop to stop.
     if (v.last >= 0 && Math.abs(v.last - i) === 1) {
@@ -876,10 +877,52 @@ export class Transit {
     v.last = i;
     v.since = 0;
     v.dwell = DWELL;
+    v.hold = 0;
     v.next = i + v.dir;
+  }
+  /** Who waits there for its way gets on, as many as there is room for. */
+  private board(v: Runner, c: number): void {
+    const l = v.line, list = this.waiting.get(key(l.id, c)) ?? [], on = list.filter((r) => this.towards(l, r.legs[r.leg]) === v.dir).slice(0, Math.floor(RIDES[l.kind].seats / PARTY) - v.riders.length);
+    if (on.length) this.waiting.set(key(l.id, c), list.filter((r) => !on.includes(r)));
+    for (const r of on) {
+      r.state = 'ride';
+      v.riders.push(r);
+      l.month += PARTY;
+      this.town.ticket(TICKET * PARTY);
+    }
   }
 
   // ------------------------------------------------------------------ driving
+
+  /** Where it is on its line's round (there and back), in seconds of driving. */
+  private round(v: Runner): number {
+    const { times } = v.line, all = times.reduce((a, t) => a + t, 0), at = v.last < 0 ? v.next : v.last;
+    const to = times.slice(0, at).reduce((a, t) => a + t, 0), leg = times[v.dir > 0 ? at : at - 1] ?? 0;
+    return (v.dir > 0 ? to : 2 * all - to) + (v.last < 0 ? 0 : Math.min(leg * 0.95, v.since - v.hold));
+  }
+  /** Seconds to the next one of its line ahead, and to the one behind; null: it is alone. */
+  gaps(v: Runner): [number, number] | null {
+    const round = 2 * v.line.times.reduce((a, t) => a + t, 0), at = this.round(v);
+    let ahead = Infinity, behind = Infinity;
+    for (const o of this.runners) {
+      if (o === v || o.line !== v.line) continue;
+      const d = (((this.round(o) - at) % round) + round) % round;
+      ahead = Math.min(ahead, d);
+      behind = Math.min(behind, round - d);
+    }
+    return ahead < Infinity ? [ahead, behind] : null;
+  }
+  /** Standing at a stop, about to go: is it to stay a little, because the one ahead is too near? */
+  private held(v: Runner, dt: number): boolean {
+    if (v.dwell > DOORS || v.dwell <= 0 || v.hold >= HOLD_MAX) return false;
+    // (Not while another bus wants the bay: it would stand in the street.)
+    if (v.car && this.town.traffic.bayWanted(v.car)) return false;
+    const g = this.gaps(v);
+    if (!g || g[0] >= g[1] * EVEN) return false;
+    v.hold += dt;
+    this.board(v, v.line.stops[v.last]);
+    return true;
+  }
 
   mark(): void {
     for (const v of this.runners) v.was = v.s;
@@ -901,7 +944,7 @@ export class Transit {
     for (const l of this.lines) {
       const mine = this.runners.filter((r) => r.line === l);
       if (mine.length >= l.cars || l.broken) continue;
-      const v: Runner = { id: this.nextId, line: l, dir: 1, next: 0, dwell: 0, riders: [], car: null, s: 0, v: 0, was: 0, held: false, since: 0, last: -1 };
+      const v: Runner = { id: this.nextId, line: l, dir: 1, next: 0, dwell: 0, hold: 0, riders: [], car: null, s: 0, v: 0, was: 0, held: false, since: 0, last: -1 };
       if (l.kind === 'bus') {
         const on = this.town.traffic.cells(l.stops[0], l.stops[1]);
         if (!on || mine.some((r) => r.since < Math.min(6, this.headway(l) * 0.6) && r.last <= 0)) continue;
@@ -939,6 +982,7 @@ export class Transit {
     c.stood = 0;
     if (c.bay >= 0) {
       c.bay += dt;
+      if (this.held(v, dt)) return;
       v.dwell -= dt;
       if (v.dwell <= 0) T.pullOut(c);
       return;
@@ -991,7 +1035,7 @@ export class Transit {
     for (const v of list) {
       v.since += dt;
       if (v.dwell > 0) {
-        v.dwell -= dt;
+        if (!this.held(v, dt)) v.dwell -= dt;
         v.v = 0;
         continue;
       }

@@ -49,6 +49,10 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
 - Git e-mail: a GitHub noreply címet használd (a privát e-mail miatt a push GH007 hibát ad).
 - A felhasználó **Macen** játszik (retina, 120 Hz), a teljesítmény ott számít.
 
+## ⚙️ A TERMELÉS NEM FÜGGHET A LÁTVÁNYTÓL (a felhasználó kérte, 2026-12-29)
+A belső nézetekben a termelést a statisztika adja (hány ember / gép / jármű, mennyit tud); ami látszik (elakadás, kikerülés, a kas útja), csak rajz. Esztétikai javítás a számokon SOHA ne változtasson; ha mégis szabályhoz kell nyúlni,
+előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok és vonatok, a város forgalma, és a gyár szalagsora (az elrendezés számít).
+
 ## Fontos technikai tények
 - Rács: 121×121 cella (GRID_SCALE 2), cellSize 1. A nagy iparágak 6×6-os telken
   állnak, a modellek 3×3-ra készültek, és `INDUSTRY_MODEL_SCALE = 2`-vel skálázódnak.
@@ -126,7 +130,7 @@ se commit-üzenetbe, se PR-leírásba / címbe, se kommentbe, se fájlba.
   `settlePrice`: csak régi mentés, bot, tesztek. Jelzések: `mill …` kulcsok (`alerts.ts`); mentés: `ProductionSave.mills`.
   LÁTVÁNY: `land.ts` (domborzat `ground`, utak, híd, kerítés; csak a színek változnak: `paintLand`), `models.ts`, `MillStage.ts` (fák fajta × szakasz × alak szerint instancolva, `Copies`, 0,5 mp-enként frissül; rönk, hab, forgács is instancolva;
   60–200 rajzolási hívás, ~300 000 háromszög teli erdővel), `MillView.tsx` (Canvas, kamera, kártyák; `.mlv` előtag), `useMillSound.ts`. A sáv: a kocsik jobbra tartanak (0,36), `Mover` simítja a mozgást. Teszt: `tests/mill.test.ts`, a `smoke` is belép.
-  UTAK, DARU, KERÉK (2026-12-28, hibanapló): külön AUTÓÚT és külön LÓÖSVÉNY, saját híddal (`roadFor(kind, …)`, `APART`, `SPANS`); a járművek kikerülik, illetve megvárják egymást (`inTheWay`, `haulerBody`, `gapOf`, `PATIENCE`); ha egy fajtából 4-nél több tétlen, hazamegy. `TIPPED`: a lerakóhely havi korlátja (ló 38, autó 135 rönk), a becslés is ezzel számol. A deszkát híddaru rakja a kamionra (`CRANE`, `drawCrane`), targonca nincs; a vízikerék a folyóban áll (`MILL_WHEEL`).
+  UTAK, DARU, KERÉK (2026-12-28, hibanapló): külön AUTÓÚT és külön LÓÖSVÉNY, saját híddal (`roadFor(kind, …)`, `APART`, `SPANS`); a járművek kikerülik, illetve megvárják egymást (`inTheWay`, `haulerBody`, `gapOf`, `PATIENCE`); ha egy fajtából 4-nél több tétlen, hazamegy. A SZÁLLÍTÁS A LÁTVÁNYTÓL FÜGGETLEN (2026-12-29): a rönköt a `Trip`-ek viszik, járművenként egy, mindig azonos idővel; a `Hauler` csak eljátssza (`shown`: melyik fuvarért kell elindulnia). A deszkát híddaru rakja a kamionra (`CRANE`, `drawCrane`), targonca nincs; a vízikerék a folyóban áll (`MILL_WHEEL`).
 - **ERŐMŰ BELSEJE** (2026-12, látványterv után jóváhagyva; KÖTELEZŐ, üresen indul, NINCS egy gombos kész erőmű). SZABÁLYOK: `src/sim/plant.ts` (`PlantSim`, tiszta TS): 18×12-es csarnok, a szén a sarokban (`BUNKER`); kör: `boiler` → gőzcső (`steam` / `thick`) →
   `engine` / `turbine` → `generator` (a tengelyhez, egy vonalban) és `water` vissza a kazán hátuljához; fűtők (`hire`) vagy `belt`. A csövek külön rétegben (`Layer`) vannak, keresztezhetik egymást. MAGÁTÓL SZABÁLYOZ (a felhasználó kérte: ne kelljen a nyomást figyelni; nincs
   robbanás, nincs időre nyomkodott gomb): annyit éget, amennyit a város kér (`setFire` 'eco' | 'mid' | 'full'), a nyomásmérő csak azt mutatja, mi a szűk keresztmetszet. `solve` az elrendezésből: etetés (távolság!), `PIPE_CAP`, hűlés (`COOLS`), `INTAKE`, `YIELD`. `report()`: `step` 0–5

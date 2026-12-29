@@ -172,7 +172,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 
 - Az utak **átlósan és ívben** is mehetnek; az úttervező kikerüli az akadályokat, a víz fölé magától hidat, az autópálya alá aluljárót tesz.
 - **Autópálya:** egy széles út, két egyirányú pályával és előzéssel, felhajtókkal és kész csomóponttal.
-- **Csomópontok:** ferde becsatlakozás, kis és nagy körforgalom, lámpa, elsőbbségadás és STOP tábla.
+- **Csomópontok:** ferde becsatlakozás, kis és nagy körforgalom, lámpa, elsőbbségadás és STOP tábla. (Az elsőbbségadásnál csak akkor állnak meg, ha jön valaki, a STOP-nál mindig.)
 - A kamionok követési távolságot tartanak, elsőbbséget adnak, kanyar előtt fékeznek.
 - **A sor nem áll bele a kereszteződésbe:** aki túl rajta nem férne el, az előtte vár, így a kikanyarodó kifér.
 

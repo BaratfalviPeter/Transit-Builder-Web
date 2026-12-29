@@ -226,6 +226,51 @@ describe('kamionforgalom', () => {
     checked(w);
   });
 
+  it('elsőbbségadás táblákkal', () => {
+    const w = crossing(middle);
+    const m = w.store.getMap();
+    let signs = 0;
+    m.cells.forEach((r, x) => r.forEach((_, z) => isJunction(m, x, z) && [-1, 1].forEach((d) => w.store.setControl(x, z + d, 'yield') && signs++)));
+    expect(signs).toBeGreaterThan(0);
+    checked(w);
+  });
+
+  it('az elsőbbségadás táblánál csak akkor áll meg, ha jön valaki; a STOP-nál mindig', () => {
+    // How slow a truck gets at a sign on its way, with `others` crossing before it.
+    const slowest = (kind: 'yield' | 'stop' | null, others = 0) => {
+      const store = flatWorld(80, [
+        { at: [12, 20], type: CellType.LumberMill },
+        { at: [60, 20], type: CellType.Factory },
+        { at: [36, 8], type: CellType.LumberMill },
+        { at: [36, 60], type: CellType.Factory, side: 'N' },
+      ]);
+      const [a, b, c, d] = [stop(store, [12, 20], 'S', 'truck'), stop(store, [60, 20], 'S', 'truck'), stop(store, [36, 8], 'S', 'truck'), stop(store, [36, 60], 'N', 'truck')];
+      const [A, B, C, D] = [a, b, c, d].map(row), z = A[0][1], x = C[5][0] + 3;
+      road(store, A.at(-1)!, B[0]);
+      road(store, B.at(-1)!, [B.at(-1)![0] + 2, z], [B.at(-1)![0] + 2, z + 8], [A[0][0] - 2, z + 8], [A[0][0] - 2, z], A[0]);
+      road(store, C.at(-1)!, [x, C[0][1]], [x, D[0][1]], D.at(-1)!);
+      road(store, C[0], [C[0][0] - 2, C[0][1]], [C[0][0] - 2, D[0][1]], D[0]);
+      const w = new World(store);
+      expect(isJunction(store.getMap(), x, z)).toBe(true);
+      if (kind) expect(store.setControl(x - 1, z, kind)).toBe(true);
+      const l = line(w.sim, 'truck', [a, b], others ? 4 : 1);
+      if (others) line(w.sim, 'truck', [c, d], others);
+      let v = Infinity;
+      w.run(others ? 400 : 150, () => {
+        for (const t of w.sim.allTrucks()) {
+          const p = w.sim.pose(t);
+          if (t.lineId === l.id && t.state === 'drive' && p && Math.abs(p.front[1] - z) < 0.4 && Math.cos(p.yaw) > 0.9 && p.front[0] > x - 1.8 && p.front[0] < x) v = Math.min(v, t.v);
+        }
+      });
+      expect(w.report.collisions).toEqual([]);
+      return v;
+    };
+    expect(slowest('yield')).toBeCloseTo(slowest(null), 1);
+    expect(slowest('yield')).toBeGreaterThan(1);
+    expect(slowest('stop')).toBe(0);
+    expect(slowest('yield', 12)).toBeLessThan(0.2);
+  });
+
   it('nagy körforgalmon át', () =>
     checked(
       crossing((store, [x, z]) => {

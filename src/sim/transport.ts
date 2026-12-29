@@ -1577,7 +1577,7 @@ export class TransportSim {
       run.add(c);
       sOut = d;
     }
-    const ctl = this.controlWait(t, map, sIn, run, cellAt);
+    const ctl = this.controlWait(t, map, sIn, run, cellAt, poses);
     if (ctl === 'wait') return true;
     if (ctl === 'approach') return false; // up to the line, no reservation yet
     for (const c of run) {
@@ -1789,6 +1789,7 @@ export class TransportSim {
     sIn: number,
     run: Set<number>,
     cellAt: (d: number) => number,
+    poses: PoseGrid<Truck>,
   ): 'go' | 'wait' | 'approach' {
     const n = map.size;
     const jIn = cellAt(sIn);
@@ -1807,14 +1808,23 @@ export class TransportSim {
     }
     const sign = activeControl(map, ax, az);
     if (sign !== 'stop' && sign !== 'yield') return 'go';
-    if (!atLine) return 'approach'; // drive up to the line first
+    // Give way: with nobody coming it drives on without stopping.
+    if (!atLine) return sign === 'yield' && !this.comingOn(t, map, run, poses) ? 'go' : 'approach'; // (else up to the line first)
     // STOP: a full halt at the line, once per junction.
     if (sign === 'stop' && t.stopDone !== jIn) {
       if (t.blocked < STOP_HOLD) return hold();
       t.stopDone = jIn;
     }
-    // Give way to trucks about to enter from an arm WITHOUT a sign.
-    for (const o of this.trucks) {
+    const first = this.comingOn(t, map, run, poses);
+    if (!first) return 'go';
+    this.waitOn(t, first);
+    return 'wait';
+  }
+
+  /** At a sign before junction `run`: a truck about to enter it from an arm WITHOUT a sign (it goes first), or null. */
+  private comingOn(t: Truck, map: TerrainMap, run: ReadonlySet<number>, poses: PoseGrid<Truck>): Truck | null {
+    const n = map.size, [c0] = run;
+    for (const o of poses.near(Math.floor(c0 / n), c0 % n, YIELD_LOOK + run.size + TRUCK_REACH)) {
       if (o === t || o.state !== 'drive' || !o.lane) continue;
       const ol = o.lane;
       const oc = (d: number) => {
@@ -1828,20 +1838,17 @@ export class TransportSim {
         if (!run.has(oc(d))) continue;
         const oa = oc(Math.max(0, d - 0.35));
         const k = oa >= 0 ? activeControl(map, Math.floor(oa / n), oa % n) : null;
-        if (k !== 'stop' && k !== 'yield') {
-          this.waitOn(t, o);
-          return 'wait';
-        }
+        if (k !== 'stop' && k !== 'yield') return o;
         break;
       }
     }
-    return 'go';
+    return null;
   }
 
   /**
    * Speed cap for what's ahead on the road: brake to stay LOOK_AHEAD behind
    * a truck ahead, and for a junction — to a stop at its line when it looks
-   * like a wait there (taken, red light, a sign), else to JUNCTION_SPEED.
+   * like a wait there (taken, red light, a STOP sign, someone coming at a yield sign), else to JUNCTION_SPEED.
    */
   private trafficCap(t: Truck, map: TerrainMap, poses: PoseGrid<Truck>): number {
     const lane = t.lane;
@@ -1887,6 +1894,15 @@ export class TransportSim {
         const [cx, cz] = junctionCell(map, x, z);
         return cx >= 0 && cz >= 0 && cx < n && cz < n ? cx * n + cz : -1;
       };
+      const runFrom = (d: number) => {
+        const run = new Set<number>();
+        for (let e = t.s + d; e <= lane.length; e += 0.1) {
+          const c = cellAt(e);
+          if (c < 0 || jm[c] !== 1) break;
+          run.add(c);
+        }
+        return run;
+      };
       const here = cellAt(t.s);
       if (here < 0 || jm[here] !== 1)
         for (let d = 0.1; d <= range && t.s + d <= lane.length; d += 0.1) {
@@ -1900,7 +1916,7 @@ export class TransportSim {
           const wait =
             (h !== undefined && h !== t.id) ||
             sign === 'stop' ||
-            sign === 'yield' ||
+            (sign === 'yield' && !!this.comingOn(t, map, runFrom(d), poses)) ||
             (activeControl(map, jx, jz) === 'light' && lightState(this.clock, lightAxis(jx - ax, jz - az)) !== 'green');
           const toLine = Math.max(0, d - STOP_LINE - 0.05);
           cap = Math.min(cap, Math.sqrt((wait ? 0 : JUNCTION_SPEED ** 2) + 2 * DECEL * toLine));

@@ -340,7 +340,7 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
   stop), olvasáskor validálva (`activeControl`). Lámpa/körforgalom kereszteződésre, tábla a
   kereszteződés előtti útcellára. Logika: `controlWait` a `junctionWait`-ben ('approach' =
   a vonalig gurul, NEM foglal); körforgalom a `buildLane`-ben (R 0,34, óramutatóval
-  ellentétes). Lámpaciklus a `TransportSim.clock`-ból. Eszközök: `TRAFFIC_TOOLS`.
+  ellentétes). Lámpaciklus a `TransportSim.clock`-ból. ELSŐBBSÉGADÁS (2026-12-29, a felhasználó kérte): a tábla előtt csak akkor áll meg, ha a tábla nélküli ágról jön valaki (`comingOn`), különben lassítás nélkül átgurul; a STOP-nál mindig megáll. Eszközök: `TRAFFIC_TOOLS`.
 - Kamera (`CameraRig.tsx`): a görgő az egér felé zoomol (`zoomToCursor`); WASD lágyan gyorsul (és tartva tovább gyorsul), elengedve
   kisiklik, a zoomtól függ; érzékenység `cameraSettings.ts` (Dev fül csúszka, localStorage),
   a forgatás/zoom sebességét is szorozza.
@@ -843,7 +843,7 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - Mergelve (#137): gyorsabb kiadás (a merge utáni második ellenőrzés kivéve).
 - Mergelve (#138): a hibanapló 10 pontja (cica, kanári, kas, fejtőgép szalagja, erőmű szalagja és csövei, gyári áruk) + az autópálya egy vastag út.
 - Mergelve (#139): a 29 pontos hibanapló + „Odaérnek” (AZ EMBEREK A HÁZAKBÓL INDULNAK; a felhasználó kipróbálja) + tesztelői oldal.
-- Folyamatban: az első tesztelők visszajelzései: egy fejezet átugrása, a rakodó két vége.
+- Folyamatban: az első tesztelők visszajelzései: egy fejezet átugrása, a rakodó két vége; az elsőbbségadás táblánál nem állnak meg, ha nem jön senki.
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.

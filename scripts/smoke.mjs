@@ -327,6 +327,17 @@ async function play(name, stored) {
     if (key === 'm' && stored) await files(page);
     await page.keyboard.press(key);
   }
+  if (stored) {
+    await page.keyboard.press('0');
+    const played = page.locator('.dev__played');
+    const text = () => played.innerText({ timeout: 20_000 }).catch(() => '');
+    const was = await text();
+    await page.mouse.move(600, 300);
+    await page.waitForTimeout(4000);
+    check(/mp$/.test(was) && (await text()) !== was, `a játékidő számol (${was} → ${await text()})`);
+    await page.screenshot({ path: `${out}dev.png` });
+    await page.keyboard.press('0');
+  }
   if (stored) await bug(page, 'Nagy térkép');
   if (stored) await refinery(page);
   if (stored) await mine(page);

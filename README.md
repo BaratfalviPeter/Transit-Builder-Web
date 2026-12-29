@@ -301,7 +301,7 @@ akkor kerül ki a játék (`deploy-pages.yml`), ha minden rendben van.
 
 ## Fejlesztői eszközök
 
-A Dev panel a **0** billentyűvel nyílik.
+A Dev panel a **0** billentyűvel nyílik. A tetején a **játékidő** látszik: csak akkor megy, ha az ablakot tényleg használod.
 
 ### Hibanapló
 

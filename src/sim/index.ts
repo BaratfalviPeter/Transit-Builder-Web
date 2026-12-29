@@ -38,6 +38,7 @@ export * from './rail';
 export * from './signals';
 export * from './useTransport';
 export * from './useFinance';
+export * from './playTime';
 export * from './alerts';
 export * from './contracts';
 export * from './guide';

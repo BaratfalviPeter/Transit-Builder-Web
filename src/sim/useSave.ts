@@ -11,6 +11,7 @@ import { cityWindow } from './cityWindow';
 import { clearSave, keepBrokenSave, mapOf, readSave, writeSave, toSave, type SaveData, type SaveParts } from './save';
 import { alertCenter } from './alerts';
 import { guide } from './guide';
+import { playTime } from './playTime';
 import { useContracts } from './useContracts';
 import { useCity } from './useCityDevelopment';
 import { useGame } from './useGameState';
@@ -55,6 +56,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       production: interiors.production.exportState(),
       contracts: contracts.exportState(),
       guide: guide.exportState(),
+      played: playTime.seconds(),
     }),
     [terrain, transport, game, city, interiors, contracts],
   );
@@ -75,6 +77,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       interiors.production.importState(s.production);
       contracts.importState(s.contracts);
       guide.importState(s.guide);
+      playTime.set(s.played);
     },
     [terrain, transport, game, city, interiors, contracts],
   );
@@ -117,6 +120,7 @@ export function SaveProvider({ children }: { children: ReactNode }) {
     interiors.production.importState(null);
     contracts.importState(null);
     guide.reset();
+    playTime.set(0);
     setLastSaved(null);
   }, [terrain, transport, game, city, interiors, contracts, leave]);
 

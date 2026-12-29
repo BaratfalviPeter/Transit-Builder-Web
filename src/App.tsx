@@ -20,6 +20,7 @@ import { CityDriver, CityProvider, TownDriver } from './sim/useCityDevelopment';
 import { ContractProvider, EventDriver } from './sim/useContracts';
 import { START_MONEY } from './sim/guide';
 import { GuideDriver } from './sim/useGuide';
+import { PlayTimeDriver } from './sim/playTime';
 import { GuideWin } from './ui/Guide';
 import { CityWindows } from './ui/CityWindows';
 import { MoneyWindows } from './ui/MoneyWindows';
@@ -71,6 +72,7 @@ export default function App() {
             <TransportDriver />
             <EventDriver />
             <GuideDriver />
+            <PlayTimeDriver />
             <GameCanvas />
             <GameUI />
             <TerraformConfirm />

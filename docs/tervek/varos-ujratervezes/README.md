@@ -1,6 +1,6 @@
 # Látványterv: a város újratervezése
 
-**Állapot: TERV, még semmi nincs megépítve.** A felhasználó ötlete (2026-12-29): ünnep alatt üres terület van, akkor tervezed meg az utcákat és a síneket, és a házak csak utána épülnek köré.
+**Állapot: MEGÉPÍTVE (2026-12-29), kipróbálásra vár.** A nyitott kérdésekből: a régi mentések a régi szabállyal mennek tovább; a sugárút ára 260 $ / mező; az igény a tervezett városban 1,25-szörös (mérve). A felhasználó ötlete (2026-12-29): ünnep alatt üres terület van, akkor tervezed meg az utcákat és a síneket, és a házak csak utána épülnek köré.
 
 A képek a játék saját modelljeiből készültek. ✅ megbeszélve · 💡 javaslat · ❓ nyitott kérdés
 
@@ -43,7 +43,7 @@ Most a házak maguktól, szétszórva bukkannak fel, és utólag kell köztük h
 
 - 💡 3 mező széles: két úttest, köztük szabad sáv. Előbb fák, később a villamos helye.
 - 💡 A villamos végig egyenesen megy, és csak ott keresztez utcát, ahol te átvezeted.
-- ❓ Az ára még nincs meg, ki kell mérni.
+- ✅ Ára 260 $ / mező (két út + a sáv).
 
 ## 5. Szintről szintre
 

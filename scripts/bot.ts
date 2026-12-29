@@ -377,7 +377,11 @@ function play(seed: number, DAYS: number, start: number): string {
       }
     }
     // (Three weeks are enough to join what is new.)
-    if (city.getSnapshot().holiday !== null && city.getSnapshot().holiday! < S.HOLIDAY_DAYS - 25) city.startLife();
+    if (city.getSnapshot().holiday !== null && city.getSnapshot().holiday! < S.HOLIDAY_DAYS - 25) {
+      // (A new district wants its streets first; without the money for them it tries again tomorrow.)
+      if (city.town.districts) mayor.prepare(city.town.districts > 1 && game.getMoney() > 25_000);
+      city.startLife();
+    }
     alerts.update(day, S.findProblems({ map: terrain.getMap(), transport: sim, production: prod, city: c, history: game.getSnapshot().history }));
     for (const t of alerts.getSnapshot().toasts) {
       told.set(t.text, (told.get(t.text) ?? 0) + 1);

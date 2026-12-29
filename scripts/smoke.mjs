@@ -24,9 +24,11 @@ async function savedGame() {
   await vite.close();
   if (!at) return { text: JSON.stringify(data), at: null };
   const { map } = S.toSave({ map: terrain.getMap(), lines: [], game: data.game, city: data.city, production: data.production });
-  return { text: JSON.stringify({ ...data, map }), at: [at[0] + 3 - (n - 1) / 2, at[1] + 2.5 - (n - 1) / 2] };
+  // The same with a city yet to be founded: everything for it is there.
+  const plot = { ...data, map, city: { ...data.city, level: 0, people: 0, homes: 0, steady: 0, site: { plank: 200, goods: 100 }, town: undefined } };
+  return { text: JSON.stringify({ ...data, map }), plot: JSON.stringify(plot), at: [at[0] + 3 - (n - 1) / 2, at[1] + 2.5 - (n - 1) / 2] };
 }
-const { text: save, at: refineryAt } = await savedGame();
+const { text: save, plot, at: refineryAt } = await savedGame();
 const out = new URL('../renders/smoke/', import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 
@@ -170,11 +172,47 @@ async function town(page) {
     await pages.nth(i).click();
     titles.add(await view.locator('.gdp h2').innerText());
   }
-  check(titles.size === 7, `közlekedés: a leírás oldalai (${titles.size})`);
+  check(titles.size === 8, `közlekedés: a leírás oldalai (${titles.size})`);
   await page.keyboard.press('Escape');
   await page.keyboard.press('k');
   await page.screenshot({ path: `${out}town.png` });
   await back(view, name);
+}
+/** A city is founded: its first streets are planned in the holiday, and only then life begins. */
+async function founding(page) {
+  const view = page.locator('.fv'), seen = (what) => what.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+  const raise = page.locator('.citycard .cty__go');
+  if (!check(await seen(raise), 'városalapítás: ott a gomb')) return;
+  await raise.dispatchEvent('click');
+  await page.locator('.ctw .is-main').click();
+  check(await seen(page.getByText('Gratulálunk!')), 'városalapítás: gratuláció');
+  await page.getByText('Ünnepeljünk!').click();
+  const start = view.getByText('Kezdődjön az élet!');
+  check((await seen(start)) && (await start.isDisabled()), 'tervezés: amíg nincs út a zászlóhoz, nem indul az élet');
+  const camera = new PerspectiveCamera(26, 1280 / 760, 1, 260), far = 42, turn = 0.12, tilt = 0.98;
+  camera.position.set(-5 + Math.sin(turn) * Math.cos(tilt) * far, Math.sin(tilt) * far, 0.5 + Math.cos(turn) * Math.cos(tilt) * far);
+  camera.lookAt(-5, 0, 0.5);
+  camera.updateMatrixWorld();
+  const at = (x, z) => {
+    const p = new Vector3(x - 23.5, 0, z - 14.5).project(camera);
+    return [((p.x + 1) / 2) * 1280, ((1 - p.y) / 2) * 760];
+  };
+  // (Again, until the view has glided to its place.)
+  for (let i = 0; i < 12 && (await start.isDisabled()); i++) {
+    await page.waitForTimeout(4000);
+    await page.mouse.move(...at(24, 16));
+    await page.mouse.down();
+    for (const z of [17, 18]) await page.mouse.move(...at(24, z), { steps: 3 });
+    await page.mouse.up();
+    await page.waitForTimeout(1000);
+  }
+  await page.screenshot({ path: `${out}town-plan.png` });
+  if (!check(!(await start.isDisabled()), 'tervezés: út a zászlóhoz, elindítható az élet')) return;
+  await start.click();
+  check(await seen(view.getByText('A 2. szinthez')), 'az ünnep után: mi kell a 2. szinthez');
+  await page.keyboard.press('t');
+  await page.waitForTimeout(6000);
+  await page.screenshot({ path: `${out}town-new.png` });
 }
 /** (Its place on the screen: the camera still stands as at the start.) */
 async function refinery(page) {
@@ -299,7 +337,7 @@ async function files(page) {
   check(/123\s45\d/.test(await page.locator('.ui-bar').first().innerText()), 'mentés fájlba, és vissza');
 }
 
-async function play(name, stored) {
+async function play(name, stored, only) {
   console.log(name);
   const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
   page.on('pageerror', (e) => check(false, `kivétel: ${e.message}`));
@@ -312,6 +350,10 @@ async function play(name, stored) {
   await page.locator('canvas').first().waitFor({ timeout: 60_000 });
   if (!stored) await chapters(page);
   await page.waitForTimeout(1500);
+  if (only) {
+    await only(page);
+    return page.close();
+  }
   if (stored) await town(page);
   const clock = () => page.evaluate(() => document.querySelector('.ui')?.textContent?.match(/19\d\d\. \d\d\. \d\d\./)?.[0]);
   await page.keyboard.press('t'); // fast
@@ -350,6 +392,7 @@ async function play(name, stored) {
 
 try {
   await play('Új játék');
+  if (plot) await play('Városalapítás', plot, founding);
   await play('Mentett játék', save);
 } catch (e) {
   check(false, String(e));

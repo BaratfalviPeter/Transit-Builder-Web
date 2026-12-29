@@ -9,7 +9,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CITY_LEVELS, CellType, cityWindow, useCity, useCityWindow, useCitySnapshot, useGame, useGameSnapshot, useInteriorSnapshot, useInteriorStore, useTerrainStore, type GameSpeed } from '../sim';
 import { PARTY, RIDES, RIDE_KINDS, type Line, type Plan, type Ride } from '../sim/transit';
-import { GOODS, GOOD_KINDS, KINDS, TH, TW, cell, inTown, patience, type Good, type Place, type TownReport, type TownSim } from '../sim/town';
+import { AVENUE_FROM, DISTRICTS, GOODS, GOOD_KINDS, KINDS, TH, TW, cell, inTown, patience, type Good, type Place, type TownReport, type TownSim } from '../sim/town';
 import { play } from '../audio/engine';
 import { CAMERA_KEYS } from '../factory/hallView';
 import { clamp, ease, mix } from '../factory/FactoryStage';
@@ -23,7 +23,8 @@ import { wx, wz } from './ground';
 import { placeTop } from './models';
 import { LinesCard, RideOpened, RidePin, StopPin } from './Lines';
 import { LinePen, StopPen } from './linePen';
-import { Pen } from './pen';
+import { AvenuePen, Pen } from './pen';
+import { districtMiddle } from './districts';
 import { TownGuide, TripsCard, useTrips } from './Trips';
 import { worstOf, type Trips } from '../sim/townTrips';
 import { useTownSound } from './useTownSound';
@@ -32,7 +33,7 @@ import '../mine/mine.css';
 import './town.css';
 import './trips.css';
 
-type Tool = Ride | 'road' | 'light' | 'round' | 'fly' | 'erase' | null;
+type Tool = Ride | 'road' | 'avenue' | 'light' | 'round' | 'fly' | 'erase' | null;
 const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.round(Math.abs(n)).toLocaleString('hu-HU')}`;
 const OPENING = 1.6;
 const NEAR = 9;
@@ -175,6 +176,7 @@ function Scene({ stage, look, pins, keys, draws, onPointer }: { stage: TownStage
 
 const HINT: Record<Exclude<Tool, null>, string> = {
   road: 'Húzd az egeret egyik mezőről a másikra: ott lesz az út · minden ház a színének megfelelő helyre jár · jobb gomb: forgatás',
+  avenue: 'Húzd egyenesen: két út lesz, köztük szabad sáv a fáknak vagy a villamosnak · utca csak ott keresztezi, ahol te átvezeted',
   light: 'Kattints egy kereszteződésre: felváltva engedi az irányokat · újra rákattintva leszeded',
   round: 'Kattints egy kereszteződésre: körforgalom lesz belőle · 3×3 szabad mező kell hozzá',
   fly: 'Kattints egy útra, aztán egy másikra: a házak fölött összeköti őket',
@@ -200,6 +202,7 @@ function Inside({ town }: { town: TownSim }) {
   const eco = q.preset === 'eco';
   const stage = useMemo(() => new TownStage(town, eco), [town, eco]);
   const pen = useMemo(() => new Pen(town), [town]);
+  const wide = useMemo(() => new AvenuePen(town), [town]);
   const [pins] = useState<Pins>(() => new Set());
   const [keys] = useState(() => new Set<string>());
   const [look] = useState<Look>(() => ({ x: -5, z: 0.5, far: 42, az: 0.12, el: 0.98 }));
@@ -242,6 +245,14 @@ function Inside({ town }: { town: TownSim }) {
   useEffect(() => {
     if (town.founded) town.welcome();
   }, [town, mapSeed]);
+
+  // A new district: there we look.
+  const planning = feast && town.districts > 0, fresh = planning ? town.districts : 0;
+  useEffect(() => {
+    if (fresh < 2) return;
+    const m = districtMiddle(town, fresh);
+    Object.assign(look, { x: m.x, z: m.z, far: 34 });
+  }, [town, look, fresh]);
 
   const complain = (text: string | null) => {
     if (!text) return;
@@ -296,6 +307,18 @@ function Inside({ town }: { town: TownSim }) {
         play('road', { gap: 0.07, gain: 0.55 });
       }
       if (pen.over !== over) redraw((n) => n + 1);
+    } else if (tool === 'avenue') {
+      if (kind === 'down' && p) wide.begin(p.x, p.z);
+      else if (kind === 'move' && p) wide.move(p.x, p.z);
+      else if (kind === 'up' && wide.at >= 0) {
+        const problem = wide.end();
+        if (problem) complain(problem);
+        else {
+          setWhy(null);
+          play('build');
+        }
+      }
+      redraw((n) => n + 1);
     } else if (tool === 'erase' && held.current && kind !== 'up' && c >= 0) {
       const T = town.transit, on = RIDE_KINDS.find((k) => T.stopAt(k, c));
       if (on) {
@@ -337,7 +360,8 @@ function Inside({ town }: { town: TownSim }) {
     if (pen.over) mark = { tone: 'ok', cells: pen.over.way };
     else if (hover >= 0) mark = { tone: 'ok', cells: [hover] };
   } else if (hover >= 0) {
-    if (tool === 'erase') mark = town.arms[hover] || RIDE_KINDS.some((k) => town.transit.stopAt(k, hover)) || town.rounds.some((r) => r.at === hover) ? { tone: 'bad', cells: [hover] } : null;
+    if (tool === 'avenue') mark = wide.at >= 0 ? tileOf(wide.problem(), wide.cells) : { tone: 'ok', cells: [hover] };
+    else if (tool === 'erase') mark = town.arms[hover] || town.greens.has(hover) || RIDE_KINDS.some((k) => town.transit.stopAt(k, hover)) || town.rounds.some((r) => r.at === hover) ? { tone: 'bad', cells: [hover] } : null;
     else if (tool === 'light') mark = tileOf(town.lightProblem(hover), [hover]);
     else if (tool === 'round') mark = tileOf(town.roundProblem(hover), [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => [hover % TW + i, Math.floor(hover / TW) + j] as const)).filter(([x, z]) => inTown(x, z)).map(([x, z]) => cell(x, z)));
     else if (tool === 'fly') {
@@ -388,7 +412,7 @@ function Inside({ town }: { town: TownSim }) {
     Object.assign(look, { x: x + Math.cos(look.az) * aside, z: z - Math.sin(look.az) * aside });
   };
   const dock: Array<{ tool: Exclude<Tool, null>; id: string; icon: string; label: string; good?: Good; cost?: string; shut?: boolean; hint: string }> = [
-    ...GOOD_KINDS.map((g) => ({ tool: (g === 'bridge' ? 'road' : g) as Exclude<Tool, null>, id: g, icon: GOODS[g].icon, label: GOODS[g].label, good: g, hint: GOODS[g].hint })),
+    ...GOOD_KINDS.map((g) => ({ tool: (g === 'bridge' ? 'road' : g) as Exclude<Tool, null>, id: g, icon: GOODS[g].icon, label: GOODS[g].label, good: g, hint: GOODS[g].hint, ...(g === 'avenue' ? { good: undefined, shut: city.population < AVENUE_FROM, cost: city.population < AVENUE_FROM ? `${AVENUE_FROM.toLocaleString('hu-HU')} 👥` : `${money(GOODS.avenue.price + 2 * GOODS.road.price)} / mező` } : {}) })),
     ...RIDE_KINDS.map((k) => ({ tool: k, id: k, icon: RIDES[k].icon, label: RIDES[k].label, cost: town.transit.lock(k) ? `${RIDES[k].from.toLocaleString('hu-HU')} 👥` : `${town.transit.lines.filter((l) => l.kind === k).length} vonal · ${town.transit.stopsOf(k).size} 🚏`, shut: town.transit.lock(k) !== null, hint: RIDES[k].hint })),
     { tool: 'erase', id: 'erase', icon: '🧹', label: 'Bontás', hint: HINT.erase },
   ];
@@ -398,7 +422,7 @@ function Inside({ town }: { town: TownSim }) {
     if (d.id === 'bridge') {
       setTool('road');
       setWhy({ text: 'Húzd át az utat a folyón: a híd magától megépül', n: 0 });
-    } else if (d.shut) setWhy({ text: `${d.label}: ${RIDES[d.id as Ride].from.toLocaleString('hu-HU')} lakosnál nyílik meg`, n: 0 });
+    } else if (d.shut) setWhy({ text: `${d.label}: ${(d.id === 'avenue' ? AVENUE_FROM : RIDES[d.id as Ride].from).toLocaleString('hu-HU')} lakosnál nyílik meg`, n: 0 });
     else pick(d.tool);
   };
   const lineActs = {
@@ -482,7 +506,7 @@ function Inside({ town }: { town: TownSim }) {
   const reach = stopPen && stopPen.over >= 0 && !stopPen.problem() ? town.transit.around(stopPen.over) : null;
   const have = ride ? town.transit.stopsOf(ride).size : 0;
   const stopHint = ride && stops ? stopPen?.there ? `🚏 Megálló kész (${have})${have > 1 ? ' · jöhet a 2. Vonal (E)' : ' · tegyél le még egyet'}` : `${stopPen?.over !== undefined && stopPen.over >= 0 && stopPen.problem() ? stopPen.problem() : STOP_HINT[ride]} · ${money(RIDES[ride].stop)}${reach ? ` · sétatávon 🏠 ${reach.homes} ház, 🏢 ${reach.places} hely` : ''}` : null;
-  const drawHint = !pen.on ? null : pen.over ? `🌉 Híd: ${money(town.costOf(town.bridgeOf(pen.at, pen.over.way)))} · húzd át a túlpartra` : pen.drawn > 0 ? `🛣️ ${pen.cost() < 0 ? 'Visszajött' : 'Ez az út eddig'}: ${money(Math.abs(pen.cost()))}` : null;
+  const drawHint = tool === 'avenue' && wide.at >= 0 && wide.to !== wide.at ? wide.problem() ?? `🌳 Sugárút: ${money(town.avenueCost(wide.at, wide.to))} · engedd el, és megépül` : !pen.on ? null : pen.over ? `🌉 Híd: ${money(town.costOf(town.bridgeOf(pen.at, pen.over.way)))} · húzd át a túlpartra` : pen.drawn > 0 ? `🛣️ ${pen.cost() < 0 ? 'Visszajött' : 'Ez az út eddig'}: ${money(Math.abs(pen.cost()))}` : null;
   const hint = why ? why.text : drawHint ? drawHint : ways ? waysText(ways) : stopHint ? stopHint : tool ? (tool === 'fly' && from >= 0 ? 'Kattints a másik végére · Esc: mégse' : ride && linePen?.next ? (typeof linePen.next === 'string' ? linePen.next : `${linePen.line ? 'Tovább eddig' : `Új ${RIDES[ride].label.toLowerCase()}vonal, benne egy jármű`}: ${money(linePen.next.price)} · kattints · Esc: kész`) : HINT[tool]) : 'Húzás: mozgás · jobb gomb: forgatás · görgő: zoom · 1: útépítés';
 
   return (
@@ -503,10 +527,13 @@ function Inside({ town }: { town: TownSim }) {
       <div className="fv-vignette" />
 
       <div className="fv-pins">
-        {town.places.map((p) => (
+        {town.places.map((p) => p.site ? (
+          <SitePin key={`s${p.id}`} pins={pins} p={p} joined={town.plan()?.sites.find((s) => s.place === p)?.joined ?? false} />
+        ) : (
           <PlacePin key={p.id} pins={pins} p={p} loose={report.loose.includes(p.at)} day={town.day} />
         ))}
-        {town.homes.filter((h) => report.loose.includes(h.at)).map((h) => (
+        {town.districts > 0 && DISTRICTS.map((name, i) => (i > town.districts || (i === fresh && i > 1)) && <DistrictPin key={name} pins={pins} town={town} zone={i} />)}
+        {town.homes.filter((h) => report.loose.includes(h.at) && !(planning && town.arms[h.at])).map((h) => (
           <LoosePin key={h.id} pins={pins} at={h.at} />
         ))}
         {report.jam && ride !== 'metro' && <JamPin pins={pins} at={report.jam.at} />}
@@ -627,6 +654,33 @@ function PlacePin({ pins, p, loose, day }: { pins: Pins; p: Place; loose: boolea
     </Pin>
   );
 }
+/** A flag: here will be a big place. */
+function SitePin({ pins, p, joined }: { pins: Pins; p: Place; joined: boolean }) {
+  const { kind, x, z, rot } = p, k = KINDS[kind];
+  const at = useMemo(() => {
+    const [mx, mz] = middle({ x, z, rot });
+    return new THREE.Vector3(mx, 1.75, mz);
+  }, [x, z, rot]);
+  return (
+    <Pin pins={pins} at={at} className={`twn-wait twn-site${joined ? ' is-joined' : ''}`}>
+      <span className="twn-wait__ring" style={{ '--kind': k.color, '--heat': '0%' } as React.CSSProperties}>
+        <span>{k.icon}</span>
+      </span>
+      <span>
+        {k.label} helye{joined ? ' ✓' : ': vezess ide utat'}
+      </span>
+    </Pin>
+  );
+}
+/** The name of a district: the new one, or one that isn't open yet. */
+function DistrictPin({ pins, town, zone }: { pins: Pins; town: TownSim; zone: number }) {
+  const at = useMemo(() => districtMiddle(town, zone), [town, zone]), shut = zone > town.districts;
+  return (
+    <Pin pins={pins} at={at} className={`twn-zone${shut ? ' is-shut' : ''}`}>
+      {shut ? `🔒 ${DISTRICTS[zone]} · ${zone}. szint` : DISTRICTS[zone]}
+    </Pin>
+  );
+}
 function LoosePin({ pins, at }: { pins: Pins; at: number }) {
   const v = useMemo(() => new THREE.Vector3(wx(at), 0.95, wz(at)), [at]);
   return (
@@ -665,7 +719,7 @@ function Report({ town, r, feast, trips, onOpen }: { town: TownSim; r: TownRepor
             </div>
           </div>
           {feast ? (
-            <p className="fv-tip">🎉 Ünnep van: senki nem autózik, senki nem vár. Az utak közben átépíthetők.</p>
+            <p className="fv-tip">{town.districts ? '🎉 Ünnep van, most tervezel. A karók mutatják, hova épülhet majd ház: az utcáid mellé, magától bekötve. Hogy melyikből ki hova jár, az csak utána derül ki.' : '🎉 Ünnep van: senki nem autózik, senki nem vár. Az utak közben átépíthetők.'}</p>
           ) : (
             <button type="button" className={`trp-worst${worst.bad ? ' is-bad' : ''}`} onClick={() => onOpen(worst.place?.id)} title="Miért? Megnyitja a Közlekedést">
               {worst.text}

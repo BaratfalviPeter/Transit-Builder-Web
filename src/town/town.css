@@ -93,6 +93,31 @@
   cursor: pointer;
 }
 
+/* ---- planning: flags, districts */
+.fv-pin.twn-site {
+  color: #b2442f;
+  font-weight: 700;
+}
+.fv-pin.twn-site.is-joined {
+  color: #2f7a4c;
+}
+.fv-pin.twn-zone {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 252, 244, 0.82);
+  color: #3a3f47;
+  font-weight: 700;
+  text-shadow: none;
+}
+.fv-pin.twn-zone.is-shut {
+  background: rgba(35, 40, 54, 0.78);
+  color: #e6e8ee;
+}
+.twn.is-below .twn-zone,
+.twn.is-lines .twn-zone {
+  display: none;
+}
+
 /* ---- lines */
 .twn .fv-tool.is-locked {
   opacity: 0.55;

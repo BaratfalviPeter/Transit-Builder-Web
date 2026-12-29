@@ -40,7 +40,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 - 💡 **Buszsáv** (ötlet, nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
 
-## A város újratervezése (a felhasználó ötlete, 2026-12-29; LÁTVÁNYTERV kész, még nincs megépítve)
+## A város újratervezése (a felhasználó ötlete, 2026-12-29; KÉSZ, kipróbálásra vár)
 
 - Szintlépéskor új, üres városrész nyílik; ünnep alatt utcát, sínt, megállót tervezel; a házak utána az utcáid köré épülnek. Új úttípus: sugárút, középen villamossal.
 - A járművek mozgásának javítása (parkolóba ugrás, oldalazó busz, hirtelen fékezés, egymásba lógó buszok) is ennek a része.

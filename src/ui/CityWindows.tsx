@@ -8,6 +8,7 @@
 import { useEffect } from 'react';
 import { play } from '../audio/engine';
 import { CITY_ITEMS, CITY_LEVELS, ITEMS, TOP_LEVEL, cityBounds, cityWindow, useCity, useCitySnapshot, useCityWindow, useGame, useGameSnapshot, useInteriorStore, useMonthlyCosts, useTerrainStore, useTransportSnapshot, wageRate } from '../sim';
+import { DISTRICTS } from '../sim/town';
 import { formatPower, usd } from './CityCard';
 import { CONFETTI, usePause } from './Guide';
 
@@ -29,6 +30,7 @@ function Ask() {
   const game = useGame(), dev = useCity(), city = useCitySnapshot();
   const { money } = useGameSnapshot();
   const interiors = useInteriorStore();
+  const planned = !dev.town.founded || dev.town.districts > 0;
   const box = cityBounds(useTerrainStore().getMap());
   const up = CITY_LEVELS[city.level + 1], was = dev.needsWith(city.population), then = dev.needsWith(Math.max(city.population, up.people));
   const short = up.price - money, pay = interiors.production.wages(city.level);
@@ -90,7 +92,9 @@ function Ask() {
             {left < costs && '⚠ '}Marad <b>{usd(left)}</b>, a havi költséged <b>{usd(costs)}</b> lesz.
           </div>
         )}
-        <p className="ui-over__note">Utána ünnep jön: addig a város nem kér semmit, van időd felkészülni. Amit viszel, azt közben is kifizeti.</p>
+        <p className="ui-over__note">
+          {planned && city.level > 0 ? `🗺️ Megnyílik: ${DISTRICTS[city.level + 1]}. Üres terület: az ünnep alatt te tervezed meg az utcáit. Addig a város nem kér semmit, és amit viszel, azt kifizeti.` : 'Utána ünnep jön: addig a város nem kér semmit, van időd felkészülni. Amit viszel, azt közben is kifizeti.'}
+        </p>
         <button type="button" className="is-main" disabled={short > 0} onClick={go}>
           {short > 0 ? `Még ${usd(short)} hiányzik` : up.price ? `Mehet: ${usd(up.price)}` : 'Mehet!'}
         </button>{' '}
@@ -103,7 +107,7 @@ function Ask() {
 }
 
 function Won() {
-  const { level } = useCitySnapshot(), l = CITY_LEVELS[level], last = level >= TOP_LEVEL;
+  const { level } = useCitySnapshot(), planned = useCity().town.districts > 0, l = CITY_LEVELS[level], last = level >= TOP_LEVEL;
   useEffect(() => play('levelUp', { gain: 0.9 }), []);
   return (
     <div className="ui-over is-clear">
@@ -130,7 +134,7 @@ function Won() {
             ))}
           </div>
         )}
-        <p className="ui-over__note">{last ? 'És a dombokon túl? Más megyék is várnak… hamarosan.' : 'Ünnepel a város: közben nyugodtan építheted az utcákat. Ha készen állsz, indítsd el az életet.'}</p>
+        <p className="ui-over__note">{last ? 'És a dombokon túl? Más megyék is várnak… hamarosan.' : planned ? 'Ünnepel a város, te pedig tervezel: utcákat és síneket az új részre, a zászlókhoz is. A házak utána, az utcáid köré épülnek.' : 'Ünnepel a város: közben nyugodtan építheted az utcákat. Ha készen állsz, indítsd el az életet.'}</p>
         <button type="button" className="is-main" onClick={() => cityWindow.set(null)}>
           {last ? 'Tovább játszom' : 'Ünnepeljünk!'}
         </button>{' '}

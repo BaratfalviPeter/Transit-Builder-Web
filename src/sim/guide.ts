@@ -241,13 +241,14 @@ export const CHAPTERS: readonly Chapter[] = [
       },
       {
         id: 'streets',
-        text: 'Lépj be a városba, és kösd be a házakat',
-        hint: 'Kattints a városra, majd: Belépés a városba. Húzz utat minden háztól ahhoz a helyhez, amelyik ugyanolyan színű.',
+        text: 'Lépj be a városba, és vezess utat a kék zászlóhoz',
+        hint: 'Kattints a városra, majd: Belépés a városba. A zászló az irodaház helye: húzz oda utat egy meglévő utcától.',
         at: 'city',
         tool: 'select',
         keep: true,
         done: (w) => {
           if (!w.town.founded || !w.town.welcomed) return false;
+          if (w.town.districts) return w.town.plan()?.ok ?? true;
           const r = w.town.report();
           return r.homes > 0 && r.behind === 0 && r.cut + r.cutPlaces === 0;
         },

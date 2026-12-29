@@ -320,7 +320,7 @@ export class Transit {
   }
   /** Which way a tram's track had best go through a cell: where there is more room, along the street if there is one. */
   bestAxis(c: number): number {
-    const t = this.town, room = (axis: number) => {
+    const t = this.town, along = t.greens.get(c), room = (axis: number) => {
       let n = 0;
       for (const d of [axis, axis + 4]) for (let k = 0, at = c; k < 4 && this.onwards(at, d); k++) {
         at = t.to(at, d);
@@ -332,7 +332,7 @@ export class Transit {
       }
       return n;
     };
-    return room(2) > room(0) ? 2 : 0;
+    return along ?? (room(2) > room(0) ? 2 : 0);
   }
   /** Why a stop can't be put down there; null: it can. */
   placeProblem(kind: Ride, c: number, axis = -1): string | null {
@@ -376,6 +376,7 @@ export class Transit {
   /** Why no stop can be on a cell; null: it can. */
   stopProblem(kind: Ride, c: number): string | null {
     const t = this.town;
+    if (t.closed(c)) return 'Ez a városrész még nem nyílt meg';
     if (kind === 'bus') {
       if (!t.isRoad(c) || t.land[c] !== Land.Grass) return 'Buszmegálló csak utcára kerülhet';
       if (this.crossing(c)) return 'Itt villamos megy át';
@@ -455,7 +456,7 @@ export class Transit {
           if (off > (c === from ? 1 : 2) || (straight && off) || (c === from && leave >= 0 && e % 4 !== leave)) continue;
           const n = t.to(c, e);
           if (n < 0 || shut.has(n) || (n === to ? this.rails.has(n) || (come >= 0 && e % 4 !== come) : this.taken(n)) || !this.passes(n, e) || (e % 2 && !this.slants(c, e))) continue;
-          const x = v + (e % 2 ? 17 + this.squeezed(c, e) : 10) + [0, 6, 22][off] + (t.arms[n] ? 15 : 0) + (t.land[n] === Land.Water ? 25 : 0), q = n * 9 + e;
+          const x = v + (e % 2 ? 17 + this.squeezed(c, e) : 10) + [0, 6, 22][off] + (t.arms[n] ? 15 : 0) - (t.greens.has(n) ? 5 : 0) + (t.land[n] === Land.Water ? 25 : 0), q = n * 9 + e;
           if (x >= (cost.get(q) ?? Infinity)) continue;
           cost.set(q, x);
           back.set(q, k);
@@ -468,7 +469,7 @@ export class Transit {
   /** Can a track go straight through a cell in direction `d`? */
   private passes(c: number, d: number): boolean {
     const t = this.town, x = cellX(c), z = cellZ(c);
-    if (x < 1 || z < 1 || x > TW - 2 || !inTown(x, z + 1) || t.isEnd(c)) return false;
+    if (x < 1 || z < 1 || x > TW - 2 || !inTown(x, z + 1) || t.isEnd(c) || t.closed(c)) return false;
     if (t.land[c] === Land.Water) return d % 2 === 0 && !t.arms[c];
     if (t.land[c] !== Land.Grass) return false;
     if (!t.arms[c]) return true;

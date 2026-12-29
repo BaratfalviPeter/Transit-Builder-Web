@@ -1,7 +1,7 @@
 /** The pages of "Hogyan működik?": how the city really works. Every number comes from the rules themselves. */
 
 import type { ReactNode } from 'react';
-import { HEAT_UP, HOME_LEVELS, KINDS, PLACE_KINDS, PLACE_SIZES, SHELF, SHUT, VAN_LOAD, carsOf, patience } from '../sim/town';
+import { AVENUE_FROM, HEAT_UP, HOME_LEVELS, KINDS, PLACE_KINDS, PLACE_SIZES, SHELF, SHUT, VAN_LOAD, carsOf, patience } from '../sim/town';
 import { RING_MAX } from '../sim/townTraffic';
 import { DWELL, FED_UP, HOLD_MAX, PARKING, PARTY, RIDES, TOO_NEAR, WALK_FAR, rides } from '../sim/transit';
 
@@ -96,7 +96,39 @@ const row = (name: string, f: (r: (typeof RIDES)['bus']) => ReactNode) => (
   </tr>
 );
 
+const Plot = ({ x, y }: { x: number; y: number }) => (
+  <g transform={`translate(${x},${y})`}>
+    <rect x={-20} y={-17} width={40} height={34} fill="#e6ecc4" stroke="#c98a4b" strokeWidth={2} strokeDasharray="5 4" />
+  </g>
+);
+
 export const GUIDE: readonly GuidePage[] = [
+  {
+    title: 'Hogyan épül az új városrész?',
+    lead: 'Szintlépéskor üres terület nyílik. Az ünnep alatt te húzod meg az utcákat, a házak utána épülnek melléjük.',
+    picture: (
+      <Pic>
+        <Road d="M20 107H470" />
+        {[60, 115, 170, 225, 280, 335].map((x) => <Plot key={x} x={x} y={66} />)}
+        {[60, 170, 280].map((x) => <Plot key={x} x={x} y={150} />)}
+        <House x={115} y={152} color={RED} k={0.8} />
+        <House x={225} y={152} color={GOLD} k={0.8} />
+        <House x={335} y={152} color={BLUE} k={0.8} />
+        <rect x={490} y={64} width={130} height={86} fill="#efe6c8" stroke={GREEN} strokeWidth={4} />
+        <rect x={552} y={14} width={4} height={92} fill="#8a7a60" />
+        <path d="M556 16H604V44H556Z" fill={GREEN} />
+        <T x={555} y={176} size={14}>🎒 ide iskola jön</T>
+      </Pic>
+    ),
+    facts: [
+      ['🚩', 'A zászló mutatja, hova épül majd a nagy épület. Mindegyikhez vezessen út.'],
+      ['🏠', 'A karók mutatják, hova épülhet ház: az utcák mellé, magától bekötve. Hogy melyik milyen színű lesz, az csak az ünnep után derül ki.'],
+      ['▶️', 'Akkor indíthatod el az életet, ha elég a házhely, és minden zászló be van kötve. Az ünnep magától nem jár le.'],
+      ['🎟️', 'Az ünnep alatt nincs jegybevétel, és a következő szint sem halad. Amit a városba viszel, azt kifizeti.'],
+      ['🌳', `Sugárút: két út, köztük szabad sáv, ${num(AVENUE_FROM)} lakostól. Utca csak ott keresztezi, ahol te átvezeted. A közepén fák nőnek, vagy villamos jár.`],
+      ['💾', 'A korábban elkezdett városokban a házak továbbra is maguktól, bárhol bukkannak fel.'],
+    ],
+  },
   {
     title: 'Ki indul el, és mikor?',
     lead: 'Minden ház a saját színű helyekre küldi a lakóit: több ház, nagyobb forgalom.',

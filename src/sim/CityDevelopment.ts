@@ -312,9 +312,9 @@ export class CityDevelopment {
     if (n <= 0 || !DEMAND[item]) return 0;
     let full: number;
     if (this.holiday !== null) {
-      // (Put aside: what it takes in the days it lasts at the most.)
-      const had = this.aside[item] ?? 0;
-      full = Math.min(n, Math.max(0, (this.demandOf(item) * HOLIDAY_DAYS) / MONTH - had));
+      // (Put aside: what it takes in the days it lasts; a planned town's lasts as long as the player likes.)
+      const had = this.aside[item] ?? 0, days = Math.max(HOLIDAY_DAYS, HOLIDAY_DAYS - this.holiday + MONTH);
+      full = Math.min(n, Math.max(0, (this.demandOf(item) * days) / MONTH - had));
       this.aside[item] = had + n;
     } else {
       const r = (this.recent[item] ??= { days: Array.from({ length: WINDOW }, () => 0), age: 0 });
@@ -394,20 +394,26 @@ export class CityDevelopment {
     this.aside = {};
     if (!this.town.founded) this.found();
     this.town.setOutside(this.people, this.shelves());
+    this.town.openDistrict(this.level);
     this.town.rest();
     this.emit();
     return true;
   }
-  /** The holiday is over. */
-  startLife(): void {
-    if (this.holiday === null) return;
+  /** The holiday is over. False: the new district isn't ready yet (town.ts `plan`). */
+  startLife(): boolean {
+    if (this.holiday === null || this.town.plan()?.ok === false) return false;
     this.holiday = null;
     this.awake = 1;
     this.town.wake();
     this.emit();
+    return true;
   }
   private found(): void {
-    if (this.level && !this.town.founded && this.sides) this.town.found(this.seed ?? 1, this.sides, this.people);
+    if (this.level && !this.town.founded && this.sides) {
+      // (Planned from its first holiday on; a bigger one from an older save grows by the old rules.)
+      this.town.found(this.seed ?? 1, this.sides, this.people, this.level === 1 && this.holiday !== null);
+      if (this.holiday !== null) this.town.rest();
+    }
   }
 
   /** `days` whole game days passed; it is now `dateMs`. */
@@ -417,14 +423,16 @@ export class CityDevelopment {
     this.month = monthOf(dateMs);
     if (this.holiday !== null) {
       this.holiday -= days;
-      if (this.holiday <= 0) this.startLife();
+      // (A planned town waits for the player.)
+      if (this.holiday <= 0 && !this.town.districts) this.startLife();
     } else this.live(days);
     this.found();
     this.town.setOutside(this.people, this.shelves());
     this.town.month(this.month);
     // The houses on the map: soon as many as there are people for.
     const all = Math.round(this.people / POP_PER_LEVEL);
-    for (let d = 0; d < days && this.homes < all; d++) this.homes += Math.ceil((all - this.homes) / 15);
+    const wait = this.holiday !== null && this.town.districts > 0;
+    for (let d = 0; !wait && d < days && this.homes < all; d++) this.homes += Math.ceil((all - this.homes) / 15);
     this.emit();
   }
   /** Days with life in it: what is used and counted. */
@@ -469,7 +477,7 @@ export class CityDevelopment {
       site: this.level ? null : this.building(),
       next: this.level && this.level < TOP_LEVEL ? { level: this.level + 1, checks: this.checks(), days: this.steady } : null,
       ready: this.ready,
-      holiday: this.holiday === null ? null : Math.ceil(this.holiday),
+      holiday: this.holiday === null ? null : Math.max(0, Math.ceil(this.holiday)),
       demand: per((it) => this.demandOf(it)),
       rate: per((it) => this.rateOf(it)),
       satisfaction: Object.keys(this.recent).length ? per((it) => this.share(it)) : null,

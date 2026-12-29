@@ -225,6 +225,8 @@ export function frame(k: Kit, x: number, z: number, stage: number, a = 0): void 
     for (let i = 0; i < 4; i++) k.box(RED, [0, 0.5 + i * 0.055, -0.25 + i * 0.062], [0.72, 0.02, 0.075], [-0.73, 0, 0]);
   });
 }
+/** One of them on its own: a home of the inside going up. */
+export const houseFrame = cached((stage: number) => kit((k) => frame(k, 0, 0, stage)));
 /** The builders' hut. */
 export function hut(k: Kit, x: number, z: number, a: number, s = 1): void {
   k.at([x, 0, z], a, () => {

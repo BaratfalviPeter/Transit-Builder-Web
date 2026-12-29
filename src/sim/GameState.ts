@@ -63,6 +63,8 @@ export interface MonthRecord {
   /** Calendar month index (year × 12 + month) of the closed month. */
   month: number;
   cat: Books;
+  /** Of the income: the chapters' rewards. */
+  rewards?: number;
   /** Balance after the month was closed. */
   money: number;
   /** Per line id. */
@@ -305,6 +307,15 @@ export class GameState {
     if (this.isBankrupt()) this.speed = 0;
     else if (this.speed === 0 && !s) this.speed = 1;
     this.publish();
+  }
+
+  /** Take so much more loan that `need` is there again (whole steps, up to MAX_LOAN); what `rescueLoan` says. */
+  borrowFor(need: number): void {
+    for (let n = this.rescueLoan(need); n > 0; n -= LOAN_STEP) this.borrow();
+  }
+  rescueLoan(need: number): number {
+    const room = Math.floor((MAX_LOAN - this.loan) / LOAN_STEP) * LOAN_STEP;
+    return Math.max(0, Math.min(room, Math.ceil((need - this.money) / LOAN_STEP) * LOAN_STEP));
   }
 
   /** Take LOAN_STEP more loan (up to MAX_LOAN). */

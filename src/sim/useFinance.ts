@@ -7,8 +7,9 @@
 
 import { useEffect } from 'react';
 import { runningOf, upkeepOf } from './economy';
+import { LOAN_RATE } from './GameState';
 import { guide } from './guide';
-import { useGame } from './useGameState';
+import { useGame, useGameSnapshot } from './useGameState';
 import { useInteriorStore } from './useInterior';
 import { useCity } from './useCityDevelopment';
 import { useTerrainStore } from './useTerrain';
@@ -18,6 +19,16 @@ const monthOf = (ms: number) => {
   const d = new Date(ms);
   return d.getUTCFullYear() * 12 + d.getUTCMonth();
 };
+
+/** What every month takes as things are now ($); `level`: at another level of the city (the wages). */
+export function useMonthlyCosts(level?: number): number {
+  const { loan } = useGameSnapshot();
+  const map = useTerrainStore().getMap(), transport = useTransport(), city = useCity();
+  const wages = useInteriorStore().production.wages(level ?? city.getSnapshot().level);
+  const upkeep = upkeepOf(map).reduce((a, i) => a + i.cost, 0) + city.town.transit.upkeep() + city.town.upkeep();
+  const running = transport.getSnapshot().lines.reduce((a, l) => a + runningOf(l, transport.dirtShare(l.id)), 0);
+  return Math.round(upkeep + running + wages + (loan * LOAN_RATE) / 12);
+}
 
 export function FinanceDriver(): null {
   const game = useGame();
@@ -65,6 +76,7 @@ export function FinanceDriver(): null {
       game.pushHistory({
         month: m - 1,
         cat: { ...books.cat },
+        ...(books.rewards ? { rewards: books.rewards } : {}),
         money: g.money,
         lines,
         population: c.population,

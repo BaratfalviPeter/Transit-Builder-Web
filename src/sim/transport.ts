@@ -87,8 +87,6 @@ export type Earn = (amount: number, lineId: number) => void;
 /** The city's market (CityDevelopment): takes deliveries, says how many units to pay for. */
 export interface MarketSink {
   deliver(item: Item, n: number): number;
-  /** True: the money comes later (the city has a holiday). */
-  hold?(amount: number, line: number): boolean;
 }
 import { brakeCapOn, laneAt, nearestS, polyLane, type Lane, type LaneRing } from './lane';
 import { DIRT_SPEED, DIRT_STEP, HIGHWAY_STEP, MAIN_STEP, isDirt } from './roads';
@@ -2736,7 +2734,7 @@ export class TransportSim {
         delete t.since[item];
       }
     }
-    if (pay > 0 && !city?.hold?.(pay, line.id)) {
+    if (pay > 0) {
       earn(pay, line.id);
       this.payments.push({ amount: pay, x: hx, z: hz, age: 0 });
     }

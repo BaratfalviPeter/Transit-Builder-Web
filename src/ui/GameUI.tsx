@@ -26,7 +26,6 @@ import {
   TOOLS,
   useCitySnapshot,
   useGame,
-  useSave,
   selection,
   useSelection,
   useGameSnapshot,
@@ -199,7 +198,6 @@ export function GameUI() {
       // (A button clicked with the mouse must not keep the focus: Space is pause, and its ring looks like a choice.)
       onClick={(e) => e.detail > 0 && (e.target as HTMLElement).closest('button')?.blur()}
     >
-      {snap.bankrupt && <Bankrupt />}
       {stats && <StatsWindow onClose={() => setStats(false)} />}
       {intro && <Intro onClose={() => setIntro(false)} />}
       {!g.begun && <Welcome />}
@@ -414,28 +412,6 @@ export function GameUI() {
     </div>
   );
 }
-
-/** Game over: bankrupt (BANKRUPT_MONTHS month-ends in a row below zero). */
-function Bankrupt() {
-  const save = useSave();
-  return (
-    <div className="ui-over">
-      <div className="ui-over__box">
-        <div className="ui-over__title">💸 Csőd</div>
-        <p>
-          A cég {BANKRUPT_MONTHS} egymást követő hónap végén mínuszban volt, ezért csődbe ment. A játéknak vége.
-        </p>
-        <button
-          type="button"
-          onClick={() => save.newGame()}
-        >
-          Új játék
-        </button>
-      </div>
-    </div>
-  );
-}
-
 
 /** ☰: what is needed less often. */
 function MoreMenu({ active, onStats, onGame, onHelp }: { active: boolean; onStats: () => void; onGame: () => void; onHelp: () => void }) {

@@ -25,6 +25,7 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
   Terv képekben: [`docs/tervek/varos-szintek/`](docs/tervek/varos-szintek/README.md).
 - **Utána a tesztelőknek:** mentés fájlba, automatikus grafikai fokozat, a városkártya nem takarja a menüt: KÉSZ. Pénz hangolása: 1. kör kész.
 - **Pénz hangolása, 1. kör: KÉSZ** (2026-12-28): a nyereségadó megszűnt, helyette a bérek nőnek a város szintjével, és a gyárban, a finomítóban is van bér. A tesztek után még finomítjuk.
+- **Pénz hangolása, 2. kör: KÉSZ** (2026-12-29, a felhasználó a 3. szinten csődbe ment): ünnep alatt is fizet a város, mínusznál egy gombos hitel, „Átlagos hónap” a Pénzügyekben, csőd után is menthető. 💡 Ha így is szűk: hosszabb hónap (30 → 45 mp), de az minden havi költséget harmadával könnyít.
 - **Az első 20–30 perc kritikus:** egy új játékosnak se legyen túl nehéz és túl sok egyszerre.
   KÉSZ (kipróbálásra vár): 4 fejezet lakatokkal, egyszerre egy feladat, jutalom és „Gratulálunk!” ablak, „Mindent nyiss meg”. A részletek a README-ben és a `CLAUDE.md`-ben.
   Robotjátékossal mérve kb. 21–23 perc; a legszegényebb térképen (13) a 4. fejezet elhúzódik.

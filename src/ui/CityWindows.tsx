@@ -7,7 +7,7 @@
 
 import { useEffect } from 'react';
 import { play } from '../audio/engine';
-import { CITY_ITEMS, CITY_LEVELS, ITEMS, TOP_LEVEL, cityBounds, cityWindow, useCity, useCitySnapshot, useCityWindow, useGame, useGameSnapshot, useInteriorStore, useTerrainStore, useTransportSnapshot, wageRate } from '../sim';
+import { CITY_ITEMS, CITY_LEVELS, ITEMS, TOP_LEVEL, cityBounds, cityWindow, useCity, useCitySnapshot, useCityWindow, useGame, useGameSnapshot, useInteriorStore, useMonthlyCosts, useTerrainStore, useTransportSnapshot, wageRate } from '../sim';
 import { formatPower, usd } from './CityCard';
 import { CONFETTI, usePause } from './Guide';
 
@@ -32,6 +32,7 @@ function Ask() {
   const box = cityBounds(useTerrainStore().getMap());
   const up = CITY_LEVELS[city.level + 1], was = dev.needsWith(city.population), then = dev.needsWith(Math.max(city.population, up.people));
   const short = up.price - money, pay = interiors.production.wages(city.level);
+  const costs = useMonthlyCosts(city.level + 1), left = money - up.price;
   const go = () => {
     if (up.price && !game.spend(up.price)) return;
     if (!dev.rise()) return;
@@ -84,7 +85,12 @@ function Ask() {
             )}
           </tbody>
         </table>
-        <p className="ui-over__note">Utána ünnep jön: addig a város nem kér semmit, van időd felkészülni.</p>
+        {city.level > 0 && short <= 0 && (
+          <div className={`ctw__left${left < costs ? ' is-low' : ''}`}>
+            {left < costs && '⚠ '}Marad <b>{usd(left)}</b>, a havi költséged <b>{usd(costs)}</b> lesz.
+          </div>
+        )}
+        <p className="ui-over__note">Utána ünnep jön: addig a város nem kér semmit, van időd felkészülni. Amit viszel, azt közben is kifizeti.</p>
         <button type="button" className="is-main" disabled={short > 0} onClick={go}>
           {short > 0 ? `Még ${usd(short)} hiányzik` : up.price ? `Mehet: ${usd(up.price)}` : 'Mehet!'}
         </button>{' '}

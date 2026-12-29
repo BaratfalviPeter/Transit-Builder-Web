@@ -22,6 +22,7 @@ import { START_MONEY } from './sim/guide';
 import { GuideDriver } from './sim/useGuide';
 import { GuideWin } from './ui/Guide';
 import { CityWindows } from './ui/CityWindows';
+import { MoneyWindows } from './ui/MoneyWindows';
 import { BugReports } from './report/BugReports';
 import { SlowNotice } from './render/quality';
 import { FinanceDriver } from './sim/useFinance';
@@ -44,6 +45,7 @@ import { SaveProvider } from './sim/useSave';
  *   - ContractProvider: the orders (contracts.ts); EventDriver feeds them and
  *     the alerts (alerts.ts: what stands still in the network).
  *   - CityWindows: founding the city and raising it a level (cityWindow.ts).
+ *   - MoneyWindows: below zero (a loan), and bankruptcy.
  *   - GuideDriver: the first four chapters (guide.ts), shown by GameUI and <GuideWin>.
  *   - BugReports: the 🐞 button over every view (src/report/).
  *   - CityProvider: the city — growing buildings + its demand at the market
@@ -82,6 +84,7 @@ export default function App() {
             <RefineryView />
             <TownView />
             <CityWindows />
+            <MoneyWindows />
             <GuideWin />
             <SlowNotice />
             <BugReports />

@@ -15,6 +15,7 @@ import { isDepot } from './depot';
 import { OIL_START_BAYS, OIL_START_TRACKS, isOilLot, isRefinery } from './oilDepot';
 import { LineWalker } from './railNet';
 import { stopKind } from './stations';
+import type { MonthRecord } from './GameState';
 import { CellType, type TerrainMap } from './terrain';
 import { DEFAULT_WAGONS, type Line } from './transport';
 
@@ -119,6 +120,16 @@ export function upkeepOf(map: TerrainMap): UpkeepItem[] {
     { label: 'Alagút', count: tunnel, unit: 'cella', cost: tunnel * UPKEEP.tunnelCell },
   ];
   return items.filter((i) => i.count > 0).map((i) => ({ ...i, cost: Math.round(i.cost) }));
+}
+
+/** Mean of the last closed months (≤ `months`): what came in, what every month takes, what is left for building. The chapters' rewards don't count. */
+export function usualMonth(history: readonly MonthRecord[], months = 3): { months: number; income: number; costs: number; left: number } | null {
+  const h = history.slice(-months);
+  if (!h.length) return null;
+  const mean = (f: (r: MonthRecord) => number) => h.reduce((a, r) => a + f(r), 0) / h.length;
+  const income = mean((r) => r.cat.income - (r.rewards ?? 0));
+  const costs = mean((r) => r.cat.upkeep + r.cat.running + r.cat.wages + r.cat.interest);
+  return { months: h.length, income, costs, left: income - costs };
 }
 
 /** Monthly running cost of one line's vehicles. */

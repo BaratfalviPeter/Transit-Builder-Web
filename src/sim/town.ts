@@ -78,7 +78,7 @@ const SPAWN_GAP = 5, PARTY_GAP = 1.2;
 const ENOUGH = 4, WAKING = 10;
 /** Visits a day per level of a home; this many people more make it twice as many. */
 const VISITS = 0.055, BUSIER = 16_000;
-/** In a planned town, where everything stands along the streets, people go out this much more (measured: without lines level 4 gets some 60–75% of them there, with lines over 80%). */
+/** In a planned town, where everything stands along the streets, people go out this much more (measured: without lines levels 4–5 get 61–77% of them there; with lines and avenues mostly over 80%). */
 const PLANNED_VISITS = 1.25;
 /** Planned towns: days between two new homes; share of a level's people who get a new home (the others: more floors on an old one). */
 const BUILD_GAP = 1.4, NEW_HOMES = [1, 1, 0.75, 0.65, 0.55, 0.5];

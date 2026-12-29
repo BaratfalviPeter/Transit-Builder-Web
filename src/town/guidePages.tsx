@@ -1,8 +1,9 @@
 /** The pages of "Hogyan működik?": how the city really works. Every number comes from the rules themselves. */
 
 import type { ReactNode } from 'react';
-import { AVENUE_FROM, HEAT_UP, HOME_LEVELS, KINDS, PLACE_KINDS, PLACE_SIZES, SHELF, SHUT, VAN_LOAD, carsOf, patience } from '../sim/town';
+import { AVENUE_FROM, BACK_DAYS, RAZE_FINE, HEAT_UP, HOME_LEVELS, KINDS, PLACE_KINDS, PLACE_SIZES, SHELF, SHUT, VAN_LOAD, carsOf, patience } from '../sim/town';
 import { RING_MAX } from '../sim/townTraffic';
+import { NATURES, WHO, WHO_KINDS, boards, type Nature } from '../sim/townPeople';
 import { DWELL, FED_UP, HOLD_MAX, PARKING, PARTY, RIDES, TOO_NEAR, WALK_FAR, rides } from '../sim/transit';
 
 export interface GuidePage {
@@ -332,4 +333,76 @@ export const GUIDE: readonly GuidePage[] = [
       ['📉', 'Amíg zárva van, az oda igyekvők mind hiába mennének, ezért romlik az „Odaérnek” százalék.'],
     ],
   },
+];
+
+/** The same where homes have no colour (sim/townPeople.ts): what is different there is said differently. */
+const change = (page: GuidePage, to: Partial<GuidePage>, facts: Record<string, ReactNode> = {}): GuidePage => ({ ...page, ...to, facts: page.facts.map(([icon, text]) => [icon, facts[icon] ?? text]) });
+export const MIXED_GUIDE: readonly GuidePage[] = [
+  {
+    title: 'Kik laknak itt, és hova járnak?',
+    lead: 'A házaknak nincs színük: mindenki jár dolgozni, vásárolni, iskolába, moziba, inkább a közelebbi helyre.',
+    picture: (
+      <table>
+        <thead>
+          <tr>
+            <th>Városrész</th>
+            {WHO_KINDS.map((w) => <th key={w}>{WHO[w].icon} {WHO[w].label}</th>)}
+            <th>Ide épül</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(Object.keys(NATURES) as Nature[]).map((k) => (
+            <tr key={k}>
+              <td>{NATURES[k].icon} {NATURES[k].label}</td>
+              {WHO_KINDS.map((w) => <td key={w}>{NATURES[k].who[w]}%</td>)}
+              <td>{NATURES[k].sites.map((p) => KINDS[p].icon).join(' ')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ),
+    facts: [
+      ['🗺️', 'Minden új városrésznek más a jellege, ezt a játék adja. A gyárnegyedbe sokan járnak, de kevesen laknak ott; a lakótelepről sokan indulnak.'],
+      ['🧭', 'A „Ki hova járna?” (M) ívei a városrészek közti nagy áramlást mutatják. Narancs, aki mostanában autóval ment, zöld, aki busszal, villamossal vagy metróval.'],
+      ['🏠', 'Ha egy ház fölé viszed az egeret, látod, honnan hova járnak.'],
+      ['❗', 'Akit se út, se vonal nem visz oda, az is menne: ez rontja az „Odaérnek” százalékot.'],
+      ['🏚️', `Házat csak büntetésért bonthatsz: szintenként ${num(RAZE_FINE)} $. A lakói elköltöznek, és addig nem léphetsz szintet, amíg nem épül nekik új ház (egy kis háznál kb. ${BACK_DAYS} nap).`],
+      ['👪', `Egy autó egy ${PARTY} fős társaság. A megállóban ezért látsz helyette három embert.`],
+    ],
+  },
+  change(GUIDE[0], {}, {
+    '🚩': 'Az első városrészben az épületek már állnak, de egyetlen utca sincs: azt mind te húzod, a kapuig is. Később zászló mutatja, hova épül a nagy épület.',
+    '🏠': 'A karók mutatják, hova épülhet ház: az utcák mellé, magától bekötve.',
+    '🌳': `Sugárút: két út, köztük szabad sáv, ${num(AVENUE_FROM)} lakostól. A közepén fák nőnek, buszsáv fut, vagy villamos jár.`,
+    '💾': 'Ezek a szabályok egyelőre csak a próbavárosban élnek.',
+  }),
+  change(GUIDE[2], {
+    lead: 'Indulás előtt összevetik a kettőt, de nem mindenki ugyanúgy.',
+    picture: (
+      <table>
+        <thead>
+          <tr>
+            <th>Százból ennyi száll fel, ha a tömegközlekedés…</th>
+            {WHO_KINDS.map((w) => <th key={w}>{WHO[w].icon} {WHO[w].label}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {([[-15, '15 mp-cel lassabb'], [-8, '8 mp-cel lassabb'], [0, 'ugyanannyi'], [8, '8 mp-cel gyorsabb'], [15, '15 mp-cel gyorsabb']] as const).map(([won, label]) => (
+            <tr key={won}>
+              <td>{label}</td>
+              {WHO_KINDS.map((w) => <td key={w}>{Math.round(boards(w, won) * 100)}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ),
+  }, {
+    '🏠': 'Akinek nincs autója, mindig felszáll, ha van mire. Ha nincs, elvitetik magukat, és ugyanúgy egy autó megy velük.',
+  }),
+  change(GUIDE[3], {}, { '🗺️': <><b>Nem oda megy a vonal:</b> oda kell vinnie, ahova épp mennének. Legfeljebb kétszer szállnak át.</> }),
+  change(GUIDE[4], {}, {
+    '🎨': 'Ahol két nagy áramlás útja keresztezi egymást, ott várnak a legtöbbet.',
+    '🚌': 'A busz ugyanebben a sorban áll. Kivéve a buszsávot egy sugárút közepén: ott csak a keresztező utcáknál kell várnia.',
+  }),
+  ...GUIDE.slice(5),
 ];

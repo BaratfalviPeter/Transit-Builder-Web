@@ -27,8 +27,19 @@ function dash(s: Sheet, c: number, d: number, color: string): void {
 export function greenSheet(t: TownSim): THREE.BufferGeometry {
   const s = new Sheet();
   for (const [c, axis] of t.greens) {
-    if (t.arms[c]) continue;
+    const lane = [axis, axis + 4].filter((d) => t.to(c, d) >= 0 && t.arms[c] & (1 << d) && t.busOnly(c, t.to(c, d)));
+    if (t.arms[c] && !lane.length) continue;
     const x = wx(c), z = wz(c), [u, v] = axis ? [0, 0.57] : [0.57, 0];
+    // A bus lane: red, a white line on each side and in the middle. (Over a street across it only the lane itself.)
+    if (lane.length) {
+      const across = (t.arms[c] & ~((1 << axis) | (1 << (axis + 4)))) !== 0, [p, q] = axis ? [0, 0.5] : [0.5, 0];
+      if (across) continue;
+      s.band([[x - u, 0.0135, z - v], [x + u, 0.0135, z + v]], 0.5, '#e4dcc0');
+      s.band([[x - u, 0.02, z - v], [x + u, 0.02, z + v]], 0.36, '#c9705c');
+      for (const e of [-0.33, 0.33]) s.band([[x - p + (axis ? e : 0), 0.023, z - q + (axis ? 0 : e)], [x + p + (axis ? e : 0), 0.023, z + q + (axis ? 0 : e)]], 0.016, '#fff6e6');
+      s.band([[x - p * 0.5, 0.023, z - q * 0.5], [x + p * 0.5, 0.023, z + q * 0.5]], 0.014, '#fff6e6');
+      continue;
+    }
     s.band([[x - u, 0.0135, z - v], [x + u, 0.0135, z + v]], 0.5, '#e4dcc0');
     s.band([[x - u, 0.015, z - v], [x + u, 0.015, z + v]], 0.42, '#a9c873');
   }

@@ -143,7 +143,8 @@ export function SaveProvider({ children }: { children: ReactNode }) {
       leave();
       cityTrial.start();
       city.trial = true;
-      const last = fresh ? null : readSave(TRIAL_KEY);
+      // (One from before the mixed rules isn't gone on with.)
+      const old = fresh ? null : readSave(TRIAL_KEY), last = old?.city?.town?.mixed ? old : null;
       if (last) put(last);
       else {
         terrain.regenerate({ size: terrain.getMap().size });

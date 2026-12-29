@@ -13,6 +13,9 @@
  *     During the holiday only streets and tracks can be laid there; flags (`Place.site`) show where the big
  *     places will stand. Once it is ready (`plan`), life begins, and the homes go up along those streets
  *     (`plots`), joined to them by themselves. Only then it shows who wants to go where.
+ *   - MIXED towns (`mixed`; so far only the trial city): homes have no colour, everybody goes everywhere, each
+ *     district has a nature of its own (townPeople.ts), it begins with nothing but its big buildings, buses may have
+ *     a lane in an avenue's middle, and homes can be pulled down for a fine.
  *   - After each level there is a HOLIDAY (`rest` … `wake`): nobody goes
  *     anywhere, the new homes turn up, and the roads can be laid in peace.
  *   - Roads run from cell to cell in 8 directions, only where they were drawn.
@@ -27,6 +30,7 @@
 
 import { Traffic, flyHeight, type Fly } from './townTraffic';
 import { RIDE_KINDS, Transit, type Ride, type TransitSave } from './transit';
+import { NATURES, WHO_KINDS, naturesOf, pull, wants, type Demand, type Nature, type NatureInfo, type Who } from './townPeople';
 
 /** A town of this many people is the measure of the numbers below. */
 const USUAL = 2000;
@@ -70,7 +74,7 @@ export interface Till {
 }
 
 /** People per home (level), homes (levels) per place (size). */
-const PEOPLE_PER_HOME = 125, FIRST_HOMES = 4, HOMES_PER_PLACE = 6;
+export const PEOPLE_PER_HOME = 125, FIRST_HOMES = 4, HOMES_PER_PLACE = 6;
 export const HOME_LEVELS = 4, PLACE_SIZES = 3;
 /** Days between two things turning up, at least. */
 const SPAWN_GAP = 5, PARTY_GAP = 1.2;
@@ -90,6 +94,12 @@ export const DISTRICTS = ['', 'Óváros', 'Déli rész', 'Nyugati rész', 'Túlp
 const SITES: ReadonlyArray<readonly PlaceKind[]> = [[], [], ['works', 'market'], ['school', 'office'], ['cinema', 'works'], ['market', 'cinema']];
 /** Days a new place waits before its first visitor. */
 const QUIET = 20;
+/** Mixed towns: visits a day per floor of a home. */
+const MIXED_VISITS = 0.035;
+/** The fine for pulling a home down, per floor ($); its people move back in after so many days per floor. */
+export const RAZE_FINE = 5000, BACK_DAYS = 10;
+/** Of all trips to a place (or from a home) the ways shown are those of so many. */
+const SHOWN = 0.8;
 /** Waiting people a place bears; days it takes to shut then / to calm; days shut. */
 export const patience = (size: number) => 5 + 2 * size;
 export const HEAT_UP = 45, SHUT = 45;
@@ -119,7 +129,8 @@ export const enum Land { Grass, Water, Square, Island }
 export interface Home {
   id: number;
   at: number;
-  kind: PlaceKind;
+  /** Its colour; null: none (a mixed town). */
+  kind: PlaceKind | null;
   level: number;
   /** Cars standing at home. */
   cars: number;
@@ -169,6 +180,23 @@ export interface Round {
   at: number;
 }
 
+/** Somebody who will go by car as soon as there is one free. (Mixed towns; not saved: others turn up in their stead.) */
+export interface Wish {
+  home: Home;
+  place: Place;
+  who: Who;
+}
+/** Who goes where over a home or a place. */
+export interface WaysOver {
+  kind: PlaceKind | null;
+  home: boolean;
+  /** Towards the place; from a home of a mixed town: from its places to it. */
+  ways: number[][];
+  cut: number;
+  /** A home of a mixed town: of its trips the share to each kind of place. */
+  to?: Array<{ kind: PlaceKind; share: number }>;
+}
+
 export interface TownSave {
   seed: number;
   rng: number;
@@ -195,6 +223,9 @@ export interface TownSave {
   districts?: number;
   /** The strips in the middle of avenues: cell, and the direction they run in (0 or 2). */
   greens?: Array<[number, number]>;
+  /** The mixed rules hold; people without a home since theirs was pulled down. */
+  mixed?: boolean;
+  away?: number;
   /** Which kinds of lines the player knows have opened. */
   shown?: number;
   /** There is a holiday; the day life began again. */
@@ -210,6 +241,8 @@ export interface TownPlan {
   need: number;
   /** The flags, and whether a street leads there. */
   sites: Array<{ place: Place; joined: boolean }>;
+  /** (A mixed town's first streets) Does one lead to the gate, too? */
+  gate: boolean | null;
   ok: boolean;
 }
 export interface TownReport {
@@ -248,6 +281,10 @@ const GATE_AT: Record<Side4, readonly [number, number]> = { W: [0, 16], E: [TW -
 export const HALL: readonly [number, number] = [18, 13];
 
 type Listener = () => void;
+interface Going {
+  home: Home;
+  n: number;
+}
 const tidy = (seed: number) => Math.abs(Math.round(seed)) || 1;
 
 export class TownSim {
@@ -270,6 +307,13 @@ export class TownSim {
   flies: Fly[] = [];
   /** Open districts of a planned town; 0: it grows by the old rules. */
   districts = 0;
+  /** Mixed rules (see above); the natures of the districts then. */
+  mixed = false;
+  private natures: Nature[] = [];
+  /** People whose home was pulled down, until there is a new one for them. */
+  away = 0;
+  /** Those waiting for a free car. */
+  wishes: Wish[] = [];
   /** The district a cell belongs to (0: the river). */
   readonly zone = new Uint8Array(TW * TH);
   /** The free strips of avenues, and the direction they run in (0: east–west, 2: north–south). */
@@ -386,7 +430,12 @@ export class TownSim {
     this.lights.clear();
     this.flies = [];
     this.greens.clear();
-    this.districts = 0;
+    this.districts = this.away = 0;
+    this.mixed = false;
+    this.natures = [];
+    this.wishes = [];
+    this.pairs.clear();
+    this.askedAt = -Infinity;
     this.there = none();
     this.given = none();
     this.value = this.back = 0;
@@ -420,11 +469,25 @@ export class TownSim {
   }
 
   /** The old town, its streets ready, and a road from the first gate. (Planned: the way to its offices is the player's.) */
-  found(seed: number, sides: readonly Side4[], people = USUAL, planned = false): void {
+  found(seed: number, sides: readonly Side4[], people = USUAL, planned = false, mixed = false): void {
     this.clear(tidy(seed));
-    if (planned) this.districts = 1;
+    if (planned || mixed) this.districts = 1;
     this.founded = true;
     const [hx, hz] = HALL;
+    if (mixed) {
+      // Nothing but the town hall and the buildings: every street is the player's.
+      this.mixed = true;
+      this.natures = naturesOf(this.seed);
+      this.addPlace('market', hx + 3, hz - 7, 1);
+      this.addPlace('office', hx + 5, hz + 5, 3);
+      for (const p of this.places) p.born = -QUIET;
+      this.people = people;
+      this.tell('🏙️', 'Megalakult a város!');
+      this.setGates(sides.length ? sides : ['N']);
+      this.changed();
+      this.setup = false;
+      return;
+    }
     const street = (x0: number, z0: number, x1: number, z1: number) => {
       const dx = Math.sign(x1 - x0), dz = Math.sign(z1 - z0);
       for (let x = x0, z = z0; x !== x1 || z !== z1; x += dx, z += dz) this.join(cell(x, z), cell(x + dx, z + dz));
@@ -472,9 +535,18 @@ export class TownSim {
   openDistrict(level: number): void {
     if (!this.districts || level <= this.districts) return;
     this.districts = Math.min(level, DISTRICTS.length - 1);
-    for (const kind of SITES[this.districts]) this.addSite(kind);
-    this.tell('🗺️', `Megnyílt: ${DISTRICTS[this.districts]}`, this.places[this.places.length - 1]?.at);
+    for (const kind of this.natureOf(this.districts)?.sites ?? SITES[this.districts]) this.addSite(kind);
+    this.tell('🗺️', `Megnyílt: ${this.titleOf(this.districts)}`, this.places[this.places.length - 1]?.at);
     this.publish();
+  }
+  /** What a district of a mixed town is like. */
+  natureOf(zone: number): NatureInfo | null {
+    return this.mixed && zone > 0 ? NATURES[this.natures[zone] ?? 'old'] : null;
+  }
+  /** "Déli rész" / "🏭 Déli rész · Gyárnegyed". */
+  titleOf(zone: number): string {
+    const n = this.natureOf(zone);
+    return !n ? DISTRICTS[zone] : zone === 1 ? `${n.icon} ${n.label}` : `${n.icon} ${DISTRICTS[zone]} · ${n.label}`;
   }
   /** Nothing can be built here yet. */
   closed(c: number): boolean {
@@ -661,6 +733,68 @@ export class TownSim {
     }
     return this.short({ road: this.fresh(a) + this.fresh(b) });
   }
+  /** Is the step between two neighbours part of a bus lane (along an avenue's middle)? */
+  busOnly(a: number, b: number): boolean {
+    const axis = this.greens.size ? this.greens.get(a) : undefined;
+    return axis !== undefined && this.greens.get(b) === axis && this.dirOf(a, b) % 4 === axis;
+  }
+  /** The whole middle of the avenue through a cell, end to end. */
+  strip(c: number): number[] {
+    const axis = this.greens.get(c), out = [c];
+    if (axis === undefined) return [];
+    for (const d of [axis, axis + 4]) for (let n = this.to(c, d); n >= 0 && this.greens.get(n) === axis; n = this.to(n, d)) if (d === axis) out.push(n);
+      else out.unshift(n);
+    return out;
+  }
+  hasLane(c: number): boolean {
+    const s = this.strip(c);
+    return s.some((n, i) => i > 0 && (this.arms[n] & (1 << this.dirOf(n, s[i - 1]))) !== 0);
+  }
+  /** Why there can't be a bus lane along the avenue there; null: it can, or there is one. */
+  laneProblem(c: number): string | null {
+    const s = this.strip(c);
+    if (!this.mixed || s.length < 2) return 'Buszsáv csak egy sugárút közepére kerülhet';
+    if (this.hasLane(c)) return null;
+    if (s.some((n) => this.transit.taken(n))) return 'Itt már villamos jár';
+    return this.short({ road: s.reduce((n, q) => n + this.fresh(q), 0) });
+  }
+  /** Lay a bus lane along the whole avenue, or give the trees their place back. */
+  lane(c: number): boolean {
+    if (this.laneProblem(c)) return false;
+    const s = this.strip(c), had = this.hasLane(c);
+    for (let i = 1; i < s.length; i++) if (had) this.part(s[i - 1], s[i]);
+      else this.join(s[i - 1], s[i]);
+    this.changed();
+    return true;
+  }
+
+  /** The fine for pulling a home down. */
+  razeFine(h: Home): number {
+    return RAZE_FINE * h.level;
+  }
+  razeProblem(c: number): string | null {
+    const h = this.homeAt(c);
+    if (!this.mixed || !h) return 'Itt nincs ház';
+    return this.till && this.till.has() < this.razeFine(h) ? `Nincs rá elég pénzed: $${this.razeFine(h).toLocaleString('hu-HU')} a büntetés` : null;
+  }
+  /** Pull a home down: a fine, and its people leave until another one is built for them. */
+  raze(c: number): boolean {
+    const h = this.homeAt(c);
+    if (!h || this.razeProblem(c)) return false;
+    this.till?.take(this.razeFine(h));
+    this.away += h.level * PEOPLE_PER_HOME;
+    this.traffic.homeGone(h);
+    this.transit.homeGone(h);
+    this.wishes = this.wishes.filter((w) => w.home !== h);
+    this.homes = this.homes.filter((o) => o !== h);
+    this.byId.delete(h.id);
+    this.wipe(c);
+    this.built[c] = 0;
+    this.tell('🏚️', `Lebontottál egy házat: ${(h.level * PEOPLE_PER_HOME).toLocaleString('hu-HU')} ember elköltözött`, c);
+    this.changed();
+    return true;
+  }
+
   /** Would a road here take a new piece? */
   private fresh(c: number): number {
     return this.arms[c] || this.isEnd(c) ? 0 : 1;
@@ -720,12 +854,14 @@ export class TownSim {
   /** Take up what is on a cell (road, bridge, roundabout, a home's drive). */
   erase(c: number): boolean {
     if (this.closed(c)) return false;
+    // (A bus lane goes as a whole, the street across it stays.)
     const round = this.rounds.find((r) => r.at === c) ?? this.ringOf(c);
     if (round) {
       for (const d of [0, 2, 4, 6]) this.wipe(this.to(round.at, d));
       for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (this.land[round.at + x + z * TW] === Land.Island) this.land[round.at + x + z * TW] = Land.Grass;
       this.rounds = this.rounds.filter((r) => r !== round);
-    } else if (!this.arms[c] && !this.transit.taken(c) && this.greens.delete(c)) {
+    } else if (this.hasLane(c)) return this.lane(c);
+    else if (!this.arms[c] && !this.transit.taken(c) && this.greens.delete(c)) {
       // (Only the strip.)
     } else if (!this.arms[c] || this.gateAt(c)) return false;
     else if (this.land[c] === Land.Water) this.dropBridge(c);
@@ -946,7 +1082,7 @@ export class TownSim {
 
   // ------------------------------------------------------------------ what turns up
 
-  private addHome(at: number, kind: PlaceKind, level = 1): Home {
+  private addHome(at: number, kind: PlaceKind | null, level = 1): Home {
     const h: Home = { id: this.nextId++, at, kind, level, cars: carsOf(level), look: Math.floor(this.random() * 1000), born: this.day };
     this.homes.push(h);
     this.byId.set(h.id, h);
@@ -975,15 +1111,15 @@ export class TownSim {
     }
     return best;
   }
-  /** Cells along the streets where homes can go up: joined to the town, in the open districts (or in one of them). */
-  plots(zone = 0): number[] {
+  /** Cells along the streets where homes can go up: joined to the town (or `anyway`), in the open districts (or in one of them). */
+  plots(zone = 0, anyway = false): number[] {
     const hub = this.places.find((p) => !p.site);
     if (!this.districts || !hub) return [];
     const { dist } = this.traffic.field(hub.at), out: number[] = [];
     for (let c = 0; c < TW * TH; c++) {
       if (!this.zone[c] || this.zone[c] > this.districts || (zone && this.zone[c] !== zone) || !this.free(c)) continue;
       const x = cellX(c), z = cellZ(c), road = x > 0 && z > 0 && x < TW - 1 && z < TH - 1 ? this.streetBy(c) : -1;
-      if (road < 0 || dist[road] === Infinity) continue;
+      if (road < 0 || (!anyway && dist[road] === Infinity)) continue;
       // (Straight on from the end of a street: left free, so that it can be made longer.)
       const on = this.to(road, this.dirOf(c, road));
       if (this.ways(road) === 1 && on >= 0 && this.arms[road] & (1 << this.dirOf(road, on))) continue;
@@ -998,15 +1134,23 @@ export class TownSim {
     if (this.planned?.at === this.version) return this.planned.plan;
     const hub = this.places.find((p) => !p.site);
     const dist = hub && this.traffic.field(hub.at).dist;
-    const sites = this.places.filter((p) => p.site).map((place) => ({ place, joined: !!dist && dist[place.at] < Infinity }));
+    // (A mixed town's first buildings stand there already: they want their streets, too.)
+    const first = this.mixed && this.districts === 1;
+    const sites = this.places.filter((p) => p.site || first).map((place) => ({ place, joined: !!dist && dist[place.at] < Infinity && this.arms[place.at] !== 0 }));
+    const gate = first ? this.gates.some((g) => !!dist && dist[g.at] < Infinity) : null;
     const plots = this.plots(this.districts).length, need = this.newHomes;
-    const plan = { plots, need, sites, ok: plots >= need && sites.every((s) => s.joined) };
+    const plan = { plots, need, sites, gate, ok: plots >= need && gate !== false && sites.every((s) => s.joined) };
     this.planned = { at: this.version, plan };
     return plan;
   }
   /** Homes still to be built for this level's people. */
   private get newHomes(): number {
-    return Math.ceil(this.missing * NEW_HOMES[this.districts]);
+    return Math.ceil(this.missing * this.outward);
+  }
+
+  /** The share of them that goes to the newest district. */
+  private get outward(): number {
+    return NEW_HOMES[this.districts] * (this.natureOf(this.districts)?.homes ?? 1);
   }
 
   /** Nothing turns up below a fast road. */
@@ -1094,7 +1238,7 @@ export class TownSim {
   private sizes = (kind?: PlaceKind) => this.places.reduce((a, p) => a + (!kind || p.kind === kind ? p.size : 0), 0);
   /** Homes still to come for the people there are. */
   private get missing(): number {
-    return Math.max(0, Math.floor(this.people / PEOPLE_PER_HOME) + FIRST_HOMES - this.levels());
+    return Math.max(0, Math.floor((this.people - this.away) / PEOPLE_PER_HOME) + FIRST_HOMES - this.levels());
   }
 
   /** (Planned towns) The next people move in: along the streets, or into an old home that gets another floor. */
@@ -1103,16 +1247,18 @@ export class TownSim {
     const kinds = PLACE_KINDS.filter((k) => this.places.some((p) => p.kind === k));
     const load = (k: PlaceKind) => this.levels(k) / Math.max(1, this.sizes(k) * HOMES_PER_PLACE);
     if (this.levels() > this.sizes() * HOMES_PER_PLACE) {
-      const p = this.places.filter((q) => q.size < PLACE_SIZES).sort((a, b) => load(b.kind) - load(a.kind) || a.size - b.size)[0];
+      const p = this.places.filter((q) => q.size < PLACE_SIZES).sort((a, b) => (this.mixed ? this.asks(b) / b.size - this.asks(a) / a.size : load(b.kind) - load(a.kind) || a.size - b.size))[0];
       if (p) {
         p.size++;
         this.tell(KINDS[p.kind].icon, `Nagyobb lett: ${KINDS[p.kind].label.toLowerCase()} · többen járnak ide`, p.at);
       }
     }
-    const kind = [...kinds].sort((a, b) => load(a) - load(b) + (this.random() - 0.5) * 0.3)[0];
-    const old = this.homes.filter((h) => h.level < HOME_LEVELS && this.arms[h.at] && this.day - h.born > 60);
-    const fresh = this.plots(this.districts), plots = fresh.length ? fresh : this.plots();
-    if (plots.length && (!old.length || this.random() < NEW_HOMES[this.districts])) {
+    const kind = this.mixed ? null : [...kinds].sort((a, b) => load(a) - load(b) + (this.random() - 0.5) * 0.3)[0];
+    let old = this.homes.filter((h) => h.level < HOME_LEVELS && this.arms[h.at] && this.day - h.born > 60);
+    const low = this.mixed ? old.filter((h) => h.level < this.natureOf(this.zone[h.at])!.floors) : old, fresh = this.plots(this.districts), plots = fresh.length ? fresh : this.plots();
+    // (Taller than its district is used to only when there is no other way.)
+    if (low.length || plots.length) old = low;
+    if (plots.length && (!old.length || this.random() < this.outward)) {
       // (Not all in a row, and not on a big place's doorstep: the best of a few.)
       let best = -1, most = -Infinity;
       for (let i = 0; i < 5; i++) {
@@ -1186,8 +1332,9 @@ export class TownSim {
    * Who goes where over this cell: from a home the way to the nearest place of its colour; to a place the ways of
    * all homes that go there. Null: neither stands here.
    */
-  waysOver(c: number): { kind: PlaceKind; home: boolean; ways: number[][]; cut: number } | null {
+  waysOver(c: number): WaysOver | null {
     const home = this.homeAt(c), place = home ? null : this.placeAt(c);
+    if (this.mixed && (home || place)) return this.mixedWays(home, place);
     if (home) {
       const near = this.places.filter((p) => p.kind === home.kind).map((p) => ({ p, d: this.traffic.field(p.at).dist[home.at] })).sort((a, b) => a.d - b.d)[0];
       const way = near && this.traffic.cells(home.at, near.p.at);
@@ -1197,6 +1344,78 @@ export class TownSim {
     const ways = this.homes.filter((h) => h.kind === place.kind).map((h) => this.traffic.cells(h.at, place.at));
     const there = ways.filter((w): w is number[] => w !== null);
     return { kind: place.kind, home: false, ways: there, cut: ways.length - there.length };
+  }
+
+  private mixedWays(home: Home | null, place: Place | null): WaysOver {
+    this.ask();
+    const some = (list: readonly Going[]): Going[] => {
+      let left = list.reduce((a, g) => a + g.n, 0) * SHOWN;
+      return [...list].sort((a, b) => b.n - a.n).filter((g) => (left > 0 ? ((left -= g.n), true) : false));
+    };
+    if (place) {
+      const from = some(this.going.get(place.id) ?? []).map((g) => this.traffic.cells(g.home.at, place.at)).filter((w): w is number[] => w !== null);
+      return { kind: place.kind, home: false, ways: from, cut: place.site ? 0 : this.homes.length - (this.going.get(place.id)?.length ?? 0) };
+    }
+    const all = this.wantsOf(cellX(home!.at), cellZ(home!.at), this.places.filter((p) => !p.site)), share = new Map<PlaceKind, number>();
+    for (const [p, n] of all) share.set(p.kind, (share.get(p.kind) ?? 0) + n);
+    const mine = all.filter(([, n]) => n > 0.06).map(([p]) => this.traffic.cells(p.at, home!.at));
+    const ways = mine.filter((w): w is number[] => w !== null);
+    return { kind: null, home: true, ways, cut: mine.length - ways.length, to: [...share].map(([kind, n]) => ({ kind, share: n })).sort((a, b) => b.share - a.share) };
+  }
+  private wantsOf(x: number, z: number, places: readonly Place[]): Array<[Place, number]> {
+    const w = wants(x, z, places.map((p) => ({ kind: p.kind, size: p.size, at: [cellX(p.at), cellZ(p.at)] })));
+    return places.map((p, i) => [p, w[i]]);
+  }
+  /** Do the people of a home go to this place? */
+  goes(h: Home, p: Place): boolean {
+    return this.mixed || h.kind === p.kind;
+  }
+  /** The homes most of a place's visitors come from (all of its colour). */
+  visitors(p: Place): Home[] {
+    if (!this.mixed) return this.homes.filter((h) => h.kind === p.kind);
+    this.ask();
+    const all = this.going.get(p.id) ?? [], most = all.reduce((a, g) => Math.max(a, g.n), 0);
+    return all.length ? all.filter((g) => g.n > most * 0.25).map((g) => g.home) : this.homes;
+  }
+
+  /** Who got from district to district lately (a × 8 + b, a ≤ b): by car, with a line; fading. */
+  private readonly pairs = new Map<number, { car: number; line: number }>();
+  private came(h: Home, p: Place, how: 'car' | 'line'): void {
+    if (!this.mixed) return;
+    const a = this.zone[h.at], b = this.zone[p.at], key = Math.min(a, b) * 8 + Math.max(a, b), had = this.pairs.get(key) ?? { car: 0, line: 0 };
+    had[how]++;
+    this.pairs.set(key, had);
+  }
+  /** A mixed town: how many want to get between its districts, most first. While a new one is planned, as it will be with its people in it. */
+  demand(): Demand[] {
+    if (!this.mixed) return [];
+    const from = this.homes.map((h) => ({ x: cellX(h.at), z: cellZ(h.at), zone: this.zone[h.at], n: h.level })), out = new Map<number, number>();
+    if (this.resting && this.missing > 0) {
+      const [x, z] = this.middleOf(this.districts);
+      from.push({ x, z, zone: this.districts, n: this.missing * Math.min(1, this.outward) });
+    }
+    const places = this.places.filter((p) => !p.site || this.resting);
+    for (const f of from) for (const [p, w] of this.wantsOf(f.x, f.z, places)) {
+      const b = this.zone[p.at], key = Math.min(f.zone, b) * 8 + Math.max(f.zone, b);
+      out.set(key, (out.get(key) ?? 0) + f.n * w * this.each * 30);
+    }
+    return [...out].map(([key, n]) => {
+      const had = this.pairs.get(key), all = (had?.car ?? 0) + (had?.line ?? 0);
+      return { a: Math.floor(key / 8), b: key % 8, n, byCar: all < 3 ? null : had!.car / all };
+    }).sort((p, q) => q.n - p.n);
+  }
+  /** Where most of what a district has stands (cells). */
+  middleOf(zone: number): [number, number] {
+    let x = 0, z = 0, n = 0;
+    const add = (c: number, k: number) => {
+      x += cellX(c) * k;
+      z += cellZ(c) * k;
+      n += k;
+    };
+    for (const p of this.places) if (this.zone[p.at] === zone) add(p.at, 2 * p.size);
+    for (const h of this.homes) if (this.zone[h.at] === zone) add(h.at, h.level);
+    if (!n) this.zone.forEach((k, c) => k === zone && add(c, 1));
+    return n ? [x / n, z / n] : [HALL[0], HALL[1]];
   }
 
   /** What the visits earned since the last time. */
@@ -1211,6 +1430,7 @@ export class TownSim {
     if (!this.founded || this.resting) return;
     this.resting = true;
     this.traffic.allHome();
+    this.wishes = [];
     for (const p of this.places) {
       p.pins = p.heat = 0;
       p.shut = null;
@@ -1243,6 +1463,8 @@ export class TownSim {
         if (!this.districts) this.spawn();
         else if (!this.resting) this.build();
       }
+      // (Who lost their home: slowly there is another one for them.)
+      if (this.away > 0 && !this.resting) this.away = Math.max(0, this.away - (PEOPLE_PER_HOME / BACK_DAYS) * s);
       if (this.resting) continue;
       this.live(s);
       this.traffic.step(s);
@@ -1259,6 +1481,14 @@ export class TownSim {
   private lost = 0;
   private askedAt = -Infinity;
   private askedRoads = -1;
+  /** (Mixed) Who goes to each place, and how often (visits a day). */
+  private readonly going = new Map<number, Going[]>();
+  /** Visits a day somebody wants to make per floor of a home. */
+  private get each(): number {
+    // (Mixed: they go twice as far on average, so they go less often.)
+    if (this.mixed) return MIXED_VISITS;
+    return VISITS * (this.districts ? PLANNED_VISITS : 1) * (1 + Math.max(0, this.people - USUAL) / BUSIER);
+  }
   /**
    * Every home sends its people to the places of its colour, more to a bigger one; no more than its cars can bring.
    * A home without a way there still wants to go: those people never arrive (`lost`).
@@ -1269,9 +1499,10 @@ export class TownSim {
     this.askedRoads = this.roads;
     this.asked.clear();
     this.lost = 0;
-    const pull = (q: Place) => 0.35 + 0.65 * q.size, each = VISITS * (this.districts ? PLANNED_VISITS : 1) * (1 + Math.max(0, this.people - USUAL) / BUSIER);
+    if (this.mixed) return this.askMixed();
+    const { each } = this;
     for (const p of this.places) {
-      const share = pull(p) / this.places.reduce((n, o) => n + (o.kind === p.kind ? pull(o) : 0), 0), { dist } = this.traffic.field(p.at);
+      const share = pull(p.size) / this.places.reduce((n, o) => n + (o.kind === p.kind ? pull(o.size) : 0), 0), { dist } = this.traffic.field(p.at);
       let n = 0;
       for (const h of this.homes) {
         if (h.kind !== p.kind) continue;
@@ -1285,6 +1516,47 @@ export class TownSim {
       this.asked.set(p.id, n);
     }
   }
+  /** The same without colours: from every home to every kind of place, rather to a near one. */
+  private askMixed(): void {
+    this.going.clear();
+    const places = this.places.filter((p) => !p.site), { each } = this;
+    for (const p of places) this.going.set(p.id, []);
+    for (const h of this.homes) {
+      const to = this.wantsOf(cellX(h.at), cellZ(h.at), places).map(([p, w]) => ({ p, w, dist: this.traffic.field(p.at).dist[h.at] }));
+      // (What its cars could do, if everybody drove on good roads.)
+      const days = to.reduce((a, { p, w, dist }) => a + w * (TRIP_FIXED + TRIP_CELL * Math.min(dist, Math.hypot(cellX(h.at) - cellX(p.at), cellZ(h.at) - cellZ(p.at)) * ROUNDABOUT_WAY)), 0);
+      const all = Math.min(h.level * each, (carsOf(h.level) * CAR_SHARE) / days);
+      for (const { p, w, dist } of to) {
+        if (dist < Infinity || this.transit.route(h, p)) this.going.get(p.id)!.push({ home: h, n: all * w });
+        else if (this.day - Math.max(h.born, p.born) >= QUIET) this.lost += all * w;
+      }
+    }
+    for (const [id, list] of this.going) this.asked.set(id, list.reduce((a, g) => a + g.n, 0));
+  }
+  /** Somebody who wants to go to a place now: from which home, what kind of a person. */
+  private somebody(p: Place): Wish | null {
+    this.ask();
+    const list = this.going.get(p.id) ?? [];
+    let k = this.random() * (this.asked.get(p.id) ?? 0);
+    const g = list.find((o) => (k -= o.n) <= 0) ?? list[list.length - 1];
+    if (!g) return null;
+    const { who } = this.natureOf(this.zone[g.home.at])!;
+    let n = this.random() * 100;
+    return { home: g.home, place: p, who: WHO_KINDS.find((w) => (n -= who[w]) <= 0) ?? 'easy' };
+  }
+  /** (traffic) Those waiting for a car to a place: just as many as nobody is on the way for. */
+  waitingFor(p: Place): Wish[] {
+    const need = Math.max(0, p.pins - p.coming - p.riding), mine = this.wishes.filter((w) => w.place === p);
+    for (const w of mine.splice(need)) this.wishes.splice(this.wishes.indexOf(w), 1);
+    while (mine.length < need) {
+      const w = this.somebody(p);
+      if (!w) break;
+      mine.push(w);
+      this.wishes.push(w);
+    }
+    return mine;
+  }
+
   /** Visits a day a place is asked for. */
   asks(p: Place): number {
     this.ask();
@@ -1328,7 +1600,7 @@ export class TownSim {
       }
       // (Waiting for goods is not the roads' fault: nobody closes for that.)
       // (Who can't get there by car thinks again.)
-      else if (Math.floor(this.day / 3) !== Math.floor((this.day - dt) / 3) && p.pins > p.coming + p.riding) for (let n = p.pins - p.coming - p.riding; n > 0; n--) this.ride(p);
+      else if (Math.floor(this.day / 3) !== Math.floor((this.day - dt) / 3) && p.pins > p.coming + p.riding) this.rideAgain(p);
       // (Who is on the way isn't waiting in vain, unless the car stands in a jam.)
       if (p.pins - p.riding - (p.coming - this.traffic.late(p)) > patience(p.size) && (p.kind !== 'market' || p.stock > 0)) p.heat += dt / HEAT_UP;
       else p.heat = Math.max(0, p.heat - dt / COOL_DOWN);
@@ -1342,6 +1614,10 @@ export class TownSim {
     this.made *= fade;
     this.served *= fade;
     const forget = Math.exp(-dt / TRIP_DAYS);
+    for (const n of this.pairs.values()) {
+      n.car *= forget;
+      n.line *= forget;
+    }
     for (const p of this.places) {
       p.byCar = (p.byCar ?? 0) * forget;
       p.byLine = (p.byLine ?? 0) * forget;
@@ -1351,10 +1627,22 @@ export class TownSim {
 
   /** Somebody who wants to a place may go there by bus, tram or underground. */
   private ride(p: Place): void {
-    if (this.transit.offer(p, () => this.random())) p.riding++;
+    const w = this.mixed ? this.somebody(p) : null;
+    if (w) {
+      if (this.transit.takes(w.home, p, w.who, () => this.random())) p.riding++;
+      else this.wishes.push(w);
+    } else if (this.transit.offer(p, () => this.random())) p.riding++;
+  }
+  private rideAgain(p: Place): void {
+    if (!this.mixed) for (let n = p.pins - p.coming - p.riding; n > 0; n--) this.ride(p);
+    else for (const w of this.waitingFor(p)) if (this.transit.takes(w.home, p, w.who, () => this.random())) {
+      p.riding++;
+      this.wishes.splice(this.wishes.indexOf(w), 1);
+    }
   }
   /** (transit) Somebody got there with a line; a ticket. */
-  arrived(p: Place): void {
+  arrived(p: Place, from: Home): void {
+    this.came(from, p, 'line');
     p.riding = Math.max(0, p.riding - 1);
     p.byLine = (p.byLine ?? 0) + 1;
     this.serve(p);
@@ -1363,7 +1651,8 @@ export class TownSim {
     this.owed += n;
   }
   /** (traffic) Somebody got there. */
-  visited(p: Place): void {
+  visited(p: Place, from: Home): void {
+    this.came(from, p, 'car');
     p.coming = Math.max(0, p.coming - 1);
     p.byCar = (p.byCar ?? 0) + 1;
     this.serve(p);
@@ -1392,8 +1681,8 @@ export class TownSim {
     const reached = new Set<number>(), loose: number[] = [];
     for (const p of this.places) {
       const f = this.traffic.field(p.at);
-      const mine = this.homes.filter((h) => h.kind === p.kind && f.dist[h.at] < Infinity);
-      if (!mine.length) {
+      const mine = this.homes.filter((h) => this.goes(h, p) && f.dist[h.at] < Infinity);
+      if (!mine.length && !(this.mixed && !this.homes.length && this.arms[p.at])) {
         cutPlaces++;
         loose.push(p.at);
       }
@@ -1441,6 +1730,8 @@ export class TownSim {
       welcomed: this.welcomed,
       shown: this.shown,
       districts: this.districts || undefined,
+      mixed: this.mixed || undefined,
+      away: this.away || undefined,
       greens: this.greens.size ? [...this.greens] : undefined,
       resting: this.resting,
       woke: this.woke,
@@ -1456,6 +1747,9 @@ export class TownSim {
     this.welcomed = s.welcomed;
     this.districts = s.districts ?? 0;
     this.greens = new Map(s.greens);
+    this.mixed = s.mixed ?? false;
+    if (this.mixed) this.natures = naturesOf(this.seed);
+    this.away = s.away ?? 0;
     this.rng = s.rng;
     for (const h of s.homes) {
       const home: Home = { ...h, cars: carsOf(h.level) };

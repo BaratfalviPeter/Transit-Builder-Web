@@ -17,6 +17,7 @@ import { TransitStage } from './TransitStage';
 import { Ways } from './ways';
 import { CityShow } from './CityShow';
 import { Districts } from './districts';
+import { Flows } from './flows';
 
 /** What the mouse is about to do. */
 export interface Mark {
@@ -27,6 +28,8 @@ export interface Mark {
 }
 
 const ROOF: Record<string, string> = { market: '#d9614c', office: '#5a92c9', works: '#e9b04a', school: '#64a86f', cinema: '#9b78c2' };
+/** Mixed towns: cars and people in all sorts of colours. */
+const CARS = ['#c9584a', '#4f83b5', '#e0b04c', '#f1ece0', '#6c9a72', '#5b6270', '#a9b4bd', '#8d6f9e'];
 const SHEET = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
 const FLAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
 const WATER = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.05 });
@@ -78,6 +81,8 @@ export class TownStage {
   readonly transit: TransitStage;
   /** The town hall, the building site, the holiday. */
   readonly show: CityShow;
+  /** Which districts people want to get between. */
+  readonly flows: Flows;
   private readonly districts: Districts;
   private laid = -1;
   private stood = '';
@@ -143,6 +148,7 @@ export class TownStage {
     this.transit = new TransitStage(town, root);
     this.show = new CityShow(town, root, sky, sun);
     this.districts = new Districts(town, root);
+    this.flows = new Flows(town, root);
     this.plant();
   }
 
@@ -304,9 +310,19 @@ export class TownStage {
     this.putLamps();
     this.show.frame(step);
     this.ways.frame(step);
-    this.transit.frame(step, clamp((performance.now() - t.steppedAt) / t.stepGap), (kind) => ROOF[kind]);
+    this.transit.frame(step, clamp((performance.now() - t.steppedAt) / t.stepGap), (home, id) => this.tint(home, id));
+    this.flows.frame(step);
   }
 
+  private roof(h: Home): string {
+    if (h.kind) return ROOF[h.kind];
+    const { roofs } = this.town.natureOf(this.town.zone[h.at])!;
+    return roofs[(h.look * 5 + h.id) % roofs.length];
+  }
+  /** The colour of somebody from a home (their car). */
+  private tint(h: Home, n: number): string {
+    return h.kind ? ROOF[h.kind] : CARS[(n * 5 + h.id) % CARS.length];
+  }
   private putHomes(step: number, first: boolean): void {
     for (const row of this.homes) for (const s of row) s.clear();
     for (const s of this.roofs) s.clear();
@@ -329,7 +345,7 @@ export class TownStage {
       }
       const k = pop(this.time - s.at), l = Math.min(HOME_LEVELS, h.level) - 1, x = wx(h.at), z = wz(h.at);
       this.homes[l][h.look % M.LOOKS].put(x, 0, z, s.a, k);
-      this.roofs[l].put(x, 0, z, s.a, k, ROOF[h.kind]);
+      this.roofs[l].put(x, 0, z, s.a, k, this.roof(h));
     }
     for (const row of this.homes) for (const s of row) s.done();
     for (const s of this.roofs) s.done();
@@ -346,7 +362,7 @@ export class TownStage {
       const x = this.at[0] + OX, y = this.at[1] + FOOT, z = this.at[2] + OZ, a = this.at[3];
       if (c.gate) this.vans.put(x, y, z, a);
       else {
-        this.paint.put(x, y, z, a, 1, ROOF[c.home!.kind]);
+        this.paint.put(x, y, z, a, 1, this.tint(c.home!, c.id));
         this.rest.put(x, y, z, a);
       }
     }
@@ -381,6 +397,7 @@ export class TownStage {
   dispose(): void {
     this.ways.dispose();
     this.districts.dispose();
+    this.flows.dispose();
     this.show.dispose();
     this.transit.dispose();
     for (const g of [...this.geometry, this.roads.geometry, this.flies.geometry, this.ghost.geometry, this.grid.geometry]) g.dispose();

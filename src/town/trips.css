@@ -28,6 +28,14 @@
   font-weight: 700 !important;
   text-align: center;
 }
+.trp-open.is-on {
+  background: var(--ui-accent);
+  color: #fff;
+}
+.trp-open.is-on kbd {
+  border-color: rgba(255, 255, 255, 0.6);
+  color: #fff;
+}
 .trp-worst:hover,
 .trp-open:hover {
   border-color: var(--ui-accent);

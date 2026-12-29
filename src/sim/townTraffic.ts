@@ -41,6 +41,8 @@ const RAILS = 0.07;
 const brake = (room: number, dt: number, to = 0): number => Math.sqrt(DEC * DEC * dt * dt + to * to + 2 * DEC * Math.max(0, room)) - DEC * dt;
 /** So many cars at once on a roundabout. */
 export const RING_MAX = 7;
+/** A cell of a bus lane counts as so much of one in the street: buses rather go there. */
+const LANE_COST = 0.6;
 /** Speed over a plain crossing / at a green light / on a ring / round a sharp bend. */
 const SLOW = 0.7, GREEN = 2.2, RING = 2.2, SHARP = 1.3;
 /** Seconds of green for one direction. */
@@ -250,8 +252,10 @@ export class Traffic {
   // ------------------------------------------------------------------ ways
 
   /** The way from everywhere to a cell (a home's, a car park's, a gate's). */
-  field(target: number): Field {
-    const old = this.fields.get(target);
+  /** (Only a bus may go along the lane in an avenue's middle.) */
+  field(target: number, bus = false): Field {
+    const lanes = bus && this.town.greens.size > 0, key = lanes ? -1 - target : target;
+    const old = this.fields.get(key);
     if (old) return old;
     const t = this.town, n = t.arms.length;
     const f: Field = { dist: new Float32Array(n).fill(Infinity), next: new Int16Array(n).fill(-1) };
@@ -297,14 +301,16 @@ export class Traffic {
       const here = cost + (t.ways(c) > 2 && !t.ringOf(c) ? (t.lights.has(c) ? 0.4 : 0.7) : 0);
       for (let d = 0; d < 8; d++) {
         const from = t.to(c, d);
-        if (from >= 0 && t.arms[from] & (1 << (d ^ 4))) reach(from, c, here + (d % 2 ? 1.414 : 1));
+        if (from < 0 || !(t.arms[from] & (1 << (d ^ 4)))) continue;
+        const lane = t.busOnly(from, c);
+        if (!lane || lanes) reach(from, c, here + (d % 2 ? 1.414 : lane ? LANE_COST : 1));
       }
       for (const y of t.flies) {
         const other = y.a === c ? y.b : y.b === c ? y.a : -1;
         if (other >= 0) reach(other, c, here + 1 + this.flyLength(y) * (SPEED / FLY_SPEED));
       }
     }
-    this.fields.set(target, f);
+    this.fields.set(key, f);
     return f;
   }
   flyLength(f: Fly): number {
@@ -335,8 +341,8 @@ export class Traffic {
     }
     return out;
   }
-  cells(from: number, target: number): number[] | null {
-    const f = this.field(target);
+  cells(from: number, target: number, bus = false): number[] | null {
+    const f = this.field(target, bus);
     if (f.dist[from] === Infinity) return null;
     const out = [from];
     for (let c = from; c !== target && out.length < 999; ) out.push((c = f.next[c]));
@@ -436,15 +442,20 @@ export class Traffic {
       let free = wanted - p.coming - p.riding;
       if (free <= 0) continue;
       const f = this.field(p.at);
+      if (t.mixed) {
+        for (const w of t.waitingFor(p)) {
+          if (free <= 0) break;
+          if (w.home.cars > 0 && this.setOut(w.home, p)) {
+            t.wishes.splice(t.wishes.indexOf(w), 1);
+            free--;
+          }
+        }
+        continue;
+      }
       const homes = t.homes.filter((h) => h.kind === p.kind && h.cars > 0 && f.dist[h.at] < Infinity).sort((a, b) => f.dist[a.at] - f.dist[b.at]);
       for (const h of homes) {
         if (free <= 0) break;
-        // (Nobody sets out into a long jam: they wait at home, and the town doesn't seize up.)
-        if (this.cells(h.at, p.at)!.some((c) => this.jamAt(c) > TOO_LONG)) continue;
-        if (!this.send({ home: h, gate: null, to: p, load: 0 }, h.at, p.at)) continue;
-        h.cars--;
-        p.coming++;
-        free--;
+        if (this.setOut(h, p)) free--;
       }
     }
     // The vans: to the emptiest market they reach.
@@ -459,6 +470,19 @@ export class Traffic {
       p.due += VAN_LOAD;
       t.goods -= VAN_LOAD;
     }
+  }
+
+  private setOut(h: Home, p: Place): boolean {
+    // (Nobody sets out into a long jam: they wait at home, and the town doesn't seize up.)
+    const way = this.cells(h.at, p.at);
+    if (!way || way.some((c) => this.jamAt(c) > TOO_LONG) || !this.send({ home: h, gate: null, to: p, load: 0 }, h.at, p.at)) return false;
+    h.cars--;
+    p.coming++;
+    return true;
+  }
+  /** A home was pulled down: its cars are gone. */
+  homeGone(h: Home): void {
+    for (const c of [...this.cars]) if (c.home === h) this.goHome(c);
   }
 
   // ------------------------------------------------------------------ the roads changed
@@ -908,7 +932,7 @@ export class Traffic {
     c.v = 0;
     if (c.home) {
       c.wait = VISIT;
-      this.town.visited(p);
+      this.town.visited(p, c.home);
     } else {
       c.wait = UNLOAD;
       p.stock += c.load;

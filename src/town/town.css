@@ -133,6 +133,18 @@
   display: none;
 }
 
+/* On a bow between two districts. */
+.fv-pin.twn-flow {
+  display: flex;
+  gap: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 252, 244, 0.95);
+  color: #3a3f47;
+  font-size: 12px;
+  text-shadow: none;
+}
+
 /* ---- lines */
 .twn .fv-tool.is-locked {
   opacity: 0.55;

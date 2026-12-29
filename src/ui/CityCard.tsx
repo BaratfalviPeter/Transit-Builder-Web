@@ -7,7 +7,6 @@
 
 import { play } from '../audio/engine';
 import { CITY_ITEMS, CITY_LEVELS, ITEMS, STEADY_DAYS, cityWindow, guide, useGuide, type CityCheck, type CityDevelopment, type CitySnapshot } from '../sim';
-import { DISTRICTS } from '../sim/town';
 import './cityCard.css';
 
 const n0 = (n: number) => Math.round(n).toLocaleString('hu-HU');
@@ -87,9 +86,10 @@ export function CityProgress({ city, dev }: { city: CitySnapshot; dev: CityDevel
         <LevelSteps level={level} />
         {plan ? (
           <>
-            <div className="cty__cap">{level > 1 ? `Tervezd meg: ${DISTRICTS[level]}` : 'Tervezd meg az utcákat'}</div>
+            <div className="cty__cap">{level > 1 ? `Tervezd meg: ${dev.town.titleOf(level)}` : 'Tervezd meg az utcákat'}</div>
             <PlanRow icon="🏠" label="Házhely" now={plan.plots} need={plan.need} title="Az új rész utcái mellett ennyi helyre épülhet ház" />
-            <PlanRow icon="🚩" label="Zászló" now={plan.sites.filter((s) => s.joined).length} need={plan.sites.length} title="Ezek a nagy épületek helyei: mindegyikhez vezessen út" />
+            {plan.gate !== null && <PlanRow icon="🚐" label="Kapu" now={plan.gate ? 1 : 0} need={1} title="A városkapun jön be az áru: onnan is vezessen út" />}
+            <PlanRow icon={plan.gate === null ? '🚩' : '🏢'} label={plan.gate === null ? 'Zászló' : 'Épület'} now={plan.sites.filter((s) => s.joined).length} need={plan.sites.length} title="Ezek a nagy épületek (vagy a helyük): mindegyikhez vezessen út" />
             <p className="cty__note">🎉 Az ünnep addig tart, ameddig szeretnéd. Amit viszel, azt most is kifizeti, de jegybevétel nincs, és a következő szint sem halad.</p>
           </>
         ) : (
@@ -116,11 +116,13 @@ export function CityProgress({ city, dev }: { city: CitySnapshot; dev: CityDevel
       <div className="cty">
         <LevelSteps level={level} />
         {checks?.map((c) => <CheckRow key={c.id} c={c} founded />)}
-        <p className="cty__note">🧪 Pénz, áram és áru mindig van. {next ? 'A következő szintre bármikor léphetsz.' : 'Ez a legnagyobb szint.'}</p>
+        <p className="cty__note">🧪 Pénz, áram és áru mindig van. {dev.town.away > 0 ? `${n0(Math.ceil(dev.town.away))} embernek még nincs új háza: addig nem léphetsz tovább.` : next ? 'A következő szintre bármikor léphetsz.' : 'Ez a legnagyobb szint.'}</p>
         {next && (
           <button
             type="button"
             className="cty__go"
+            disabled={dev.town.away > 0}
+            title={dev.town.away > 0 ? 'Előbb költözzenek vissza, akiknek lebontottad a házát' : undefined}
             onClick={() => {
               if (!dev.rise()) return;
               dev.town.welcome();

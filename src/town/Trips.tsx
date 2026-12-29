@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { KINDS, type TownSim } from '../sim/town';
 import { tripsOf, type NoRide, type Trip, type Trips } from '../sim/townTrips';
-import { GUIDE } from './guidePages';
+import { GUIDE, MIXED_GUIDE } from './guidePages';
 
 /** Reckoned once a second, not with every picture. */
 const EVERY = 1000;
@@ -157,14 +157,14 @@ export function TripsCard({ town, trips, open, onOpen, onGuide, onClose }: { tow
   );
 }
 
-export function TownGuide({ page, onPage, onClose }: { page: number; onPage: (n: number) => void; onClose: () => void }) {
-  const p = GUIDE[page];
+export function TownGuide({ mixed, page, onPage, onClose }: { mixed: boolean; page: number; onPage: (n: number) => void; onClose: () => void }) {
+  const pages = mixed ? MIXED_GUIDE : GUIDE, p = pages[page];
   return (
     <div className="ui-over">
       <div className="gdp" role="dialog" aria-label="Hogyan működik a város?">
         <nav>
           <b>📖 Hogyan működik?</b>
-          {GUIDE.map((g, i) => (
+          {pages.map((g, i) => (
             <button key={g.title} type="button" className={i === page ? 'is-on' : ''} onClick={() => onPage(i)}>
               {g.title}
             </button>

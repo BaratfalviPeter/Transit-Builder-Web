@@ -15,7 +15,7 @@ import { PARKING, TOO_NEAR, WALK, WALK_FAR, type Leg } from './transit';
 export type NoRide = 'none' | 'near' | 'place' | 'home' | 'apart' | 'broken';
 export interface Trip {
   place: Place;
-  /** Homes of its colour; those with a road there; those who could ride there. */
+  /** Homes of its colour (a mixed town: those most of them come from); those with a road there; those who could ride there. */
   homes: number;
   roads: number;
   rides: number;
@@ -69,7 +69,7 @@ function parts(town: TownSim, h: Home, p: Place, way: { time: number; legs: Leg[
 }
 
 export function tripTo(town: TownSim, p: Place): Trip {
-  const T = town.transit, homes = town.homes.filter((h) => h.kind === p.kind);
+  const T = town.transit, homes = town.visitors(p);
   const all = homes.map((h) => {
     const way = T.route(h, p);
     return { h, drive: T.drive(h, p), line: way && parts(town, h, p, way), legs: way?.legs ?? [] };
@@ -91,7 +91,7 @@ export function tripTo(town: TownSim, p: Place): Trip {
 }
 
 function reasons(town: TownSim, t: Trip, count: Record<NoRide, number>, all: ReadonlyArray<{ h: Home; drive: { go: number; jam: number } | null; legs: Leg[] }>): string[] {
-  const { place: p, car, line } = t, out: string[] = [], T = town.transit, roof = `${KINDS[p.kind].roof.toLowerCase()} ház`;
+  const { place: p, car, line } = t, out: string[] = [], T = town.transit, roof = town.mixed ? 'ház' : `${KINDS[p.kind].roof.toLowerCase()} ház`;
   if (!t.homes) return [`Még nincs ${roof} a városban, ahonnan ide járnának.`];
   if (p.shut !== null) out.push('Bezárt, mert túl sokan vártak hiába. Magától kinyit.');
   if (t.roads < t.homes) out.push(t.roads ? `${t.homes} ${roof}ból ${t.homes - t.roads} nincs úttal bekötve ide.` : `Egyetlen ${roof}ból sem vezet ide út.`);
@@ -159,6 +159,10 @@ export function worstOf(town: TownSim, r: TownReport, t: Trips): { text: string;
   const bare = town.places.find((p) => p.kind === 'market' && p.stock < 1);
   if (bare) return say(`${name(bare)}: ${emptyShelf(town, bare)}`, bare, false);
   if (slow?.car) return say(`${name(slow.place)}: ${Math.round(slow.car.all)} mp az út autóval, ebből ${Math.round(slow.car.jam)} dugó.`, slow.place, false);
+  if (town.mixed && r.flow < 0.8) {
+    const all = town.wishes.length, out = town.wishes.filter((w) => w.home.cars <= 0).length;
+    return say(out > all / 2 ? `🏠 ${out} társaság arra vár, hogy hazaérjen az autójuk.` : 'Sokan nem érnek oda, ahova mennének.', null, false);
+  }
   return { text: '✅ Most nincs nagyobb gond.', place: null, bad: false };
 }
 

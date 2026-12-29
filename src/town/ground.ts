@@ -145,7 +145,8 @@ export function roadSheet(t: TownSim): THREE.BufferGeometry {
     if (!m) continue;
     const x = wx(c), z = wz(c), home = t.homeAt(c) !== null, streets: number[] = [];
     for (let d = 0; d < 8; d++) {
-      if (!(m & (1 << d))) continue;
+      // (Bus lanes: districts.ts.)
+      if (!(m & (1 << d)) || t.busOnly(c, t.to(c, d))) continue;
       if (home || t.homeAt(t.to(c, d))) {
         // A home's drive: narrow, straight.
         const way = bend(x, z, NONE, d, 0, 1);
@@ -153,7 +154,7 @@ export function roadSheet(t: TownSim): THREE.BufferGeometry {
         s.band(way, NARROW, DRIVE, Y_DRIVE);
       } else streets.push(d);
     }
-    if (home) continue;
+    if (home || (!streets.length && t.greens.has(c))) continue;
     for (const f of t.flies) if (f.a === c || f.b === c) streets.push(f.a === c ? f.da : f.db);
     const ends = t.isEnd(c);
     if (streets.length < 2 || ends) {

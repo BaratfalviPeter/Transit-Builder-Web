@@ -84,6 +84,15 @@ export class Mayor {
   prepare(avenues = false): boolean {
     const t = this.t, zone = t.districts, hub = t.places.find((p) => !p.site)!.at;
     const joined = () => t.traffic.field(hub).dist;
+    // (A mixed town begins without a street: the first one goes from its market to the next place.)
+    if (t.mixed && !t.arms[hub]) {
+      const next = t.places.find((p) => p.at !== hub)!.at, way = plan(t, next, (c) => c === hub);
+      if (way) build(t, way);
+      for (const g of t.gates) {
+        const d = joined(), on = plan(t, g.at, (c) => t.isRoad(c) && d[c] < Infinity);
+        if (on) build(t, on);
+      }
+    }
     if (avenues) this.avenue(zone);
     for (const { place } of t.plan()?.sites ?? []) {
       const d = joined(), way = d[place.at] < Infinity ? null : plan(t, place.at, (c) => t.isRoad(c) && d[c] < Infinity);
@@ -95,6 +104,8 @@ export class Mayor {
       const way = this.street(zone, joined());
       if (!way || !build(t, way)) break;
     }
+    // (Its people go all over the town: short cuts pay.)
+    if (t.mixed) for (let i = 0; i < 6 && this.loop(-1); i++);
     return t.plan()?.ok ?? true;
   }
   /** The straight street off those there are that brings most plots for its length. */
@@ -144,6 +155,11 @@ export class Mayor {
     if (way) build(t, way);
     return true;
   }
+  /** Bus lanes along every avenue without a tram. */
+  lanes(): void {
+    const t = this.t;
+    for (const c of t.greens.keys()) if (!t.hasLane(c) && !t.laneProblem(c)) t.lane(c);
+  }
   private pay(n: number): void {
     this.spent += n;
     this.purse -= n;
@@ -180,7 +196,7 @@ export class Mayor {
     const worth = (stops: readonly number[]) => {
       const kinds = t.places.filter((p) => stops.some((s) => far(s, p.at) < walk));
       let n = 0;
-      for (const h of homes) if (stops.some((s) => far(s, h.at) < walk) && kinds.some((p) => p.kind === h.kind && far(p.at, h.at) > 6) && !T.lines.some((l) => had(l, h.at) && t.places.some((p) => p.kind === h.kind && had(l, p.at)))) n += h.level;
+      for (const h of homes) if (stops.some((s) => far(s, h.at) < walk) && kinds.some((p) => t.goes(h, p) && far(p.at, h.at) > 6) && !T.lines.some((l) => had(l, h.at) && t.places.some((p) => t.goes(h, p) && had(l, p.at)))) n += h.level;
       return n;
     };
     const long = { bus: 5, tram: 6.5, metro: 9 }[kind], list: Array<{ stops: number[]; score: number }> = [];
@@ -203,15 +219,15 @@ export class Mayor {
     }
     return null;
   }
-  /** A second way: joins two streets near each other whose way round is long, past the jam. */
+  /** A second way: joins two streets near each other whose way round is long, past the jam (−1: anywhere). */
   private loop(jam: number): boolean {
     const t = this.t, far = (a: number, b: number) => Math.max(Math.abs(cellX(a) - cellX(b)), Math.abs(cellZ(a) - cellZ(b)));
     const roads: number[] = [];
-    for (let c = 0; c < TW * TH; c++) if (t.isRoad(c) && t.land[c] === Land.Grass && !t.ringOf(c) && far(c, jam) > 1 && far(c, jam) < 9) roads.push(c);
+    for (let c = 0; c < TW * TH; c++) if (t.isRoad(c) && t.land[c] === Land.Grass && !t.ringOf(c) && (jam < 0 || (far(c, jam) > 1 && far(c, jam) < 9))) roads.push(c);
     let best: { way: number[]; win: number } | null = null;
     for (let i = 0; i < 40 && roads.length; i++) {
       const a = roads[(i * 7919 + Math.floor(t.day) * 31) % roads.length], f = t.traffic.field(a).dist;
-      const way = plan(t, a, (c) => c !== a && t.isRoad(c) && far(c, jam) > 1 && f[c] > 9 + 2.2 * far(a, c));
+      const way = plan(t, a, (c) => c !== a && t.isRoad(c) && (jam < 0 || far(c, jam) > 1) && f[c] > 9 + 2.2 * far(a, c));
       if (!way) continue;
       const fresh = way.filter((c) => !t.arms[c]).length, win = f[way[way.length - 1]] - way.length - fresh;
       if (fresh > 0 && fresh < 11 && win > (best?.win ?? 0)) best = { way, win };
@@ -239,7 +255,7 @@ export function picture(t: TownSim): string {
     let l = '';
     for (let x = 0; x < TW; x++) {
       const c = x + z * TW, h = t.homeAt(c), p = t.placeAt(c);
-      l += h ? h.kind[0] : p ? (p.at === c ? '@' : p.kind[0].toUpperCase()) : t.ringOf(c) ? 'o' : t.lights.has(c) ? '%' : t.arms[c] ? (t.land[c] === 1 ? '=' : '#') : t.land[c] === 1 ? '~' : t.land[c] === 2 ? 'H' : '.';
+      l += h ? (h.kind?.[0] ?? String(h.level)) : p ? (p.at === c ? '@' : p.kind[0].toUpperCase()) : t.ringOf(c) ? 'o' : t.lights.has(c) ? '%' : t.arms[c] ? (t.land[c] === 1 ? '=' : '#') : t.land[c] === 1 ? '~' : t.land[c] === 2 ? 'H' : '.';
     }
     out.push(l);
   }

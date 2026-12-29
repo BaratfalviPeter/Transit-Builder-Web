@@ -384,7 +384,8 @@ export class CityDevelopment {
   }
   private get ready(): boolean {
     if (this.level >= TOP_LEVEL || this.holiday !== null) return false;
-    if (this.trial) return true;
+    // (Who lost their home there must have one again first.)
+    if (this.trial) return this.town.away <= 0;
     return this.level ? this.steady >= STEADY_DAYS : this.checks().every((c) => c.ok);
   }
   /** The player pressed the button (and paid the price): one level up, and a holiday. False: it isn't ready. */
@@ -408,7 +409,7 @@ export class CityDevelopment {
     this.seed = null;
     this.reset(map);
     this.trial = this.lit = true;
-    this.sides = [];
+    this.sides = ['N'];
     this.rise();
   }
   /** The holiday is over. False: the new district isn't ready yet (town.ts `plan`). */
@@ -423,7 +424,7 @@ export class CityDevelopment {
   private found(): void {
     if (this.level && !this.town.founded && this.sides) {
       // (Planned from its first holiday on; a bigger one from an older save grows by the old rules.)
-      this.town.found(this.seed ?? 1, this.sides, this.people, this.level === 1 && this.holiday !== null);
+      this.town.found(this.seed ?? 1, this.sides, this.people, this.level === 1 && this.holiday !== null, this.trial);
       if (this.holiday !== null) this.town.rest();
     }
   }
@@ -486,7 +487,7 @@ export class CityDevelopment {
     return {
       built: this.people ? Math.min(1, (this.homes * POP_PER_LEVEL) / this.people) : 0,
       level: this.level,
-      population: this.people,
+      population: this.people - Math.round(this.town.away),
       site: this.level ? null : this.building(),
       next: this.level && this.level < TOP_LEVEL ? { level: this.level + 1, checks: this.checks(), days: this.steady } : null,
       ready: this.ready,

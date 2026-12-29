@@ -867,6 +867,7 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - A VÁROS SZINTJEI + ÜNNEP: KÉSZ (a felhasználó kipróbálja). Terv: `docs/tervek/varos-szintek/README.md`. A 6–10. szint és a bányamenedzser a megyékkel jön.
 - „KÖZLEKEDÉS” FÜL: KÉSZ (a felhasználó kipróbálja). Buszsáv nincs eldöntve.
 - MOST EZ JÖN (az MVP vége): mentés fájlba, automatikus grafika, városkártya: KÉSZ → pénz hangolása: 1. kör KÉSZ → külső tesztelők.
+- TESZTELŐI CSOMAG: KÉSZ (2026-12-29): `public/teszt/index.html` (önálló oldal, a játék címe + `/teszt/`; a válaszok csak a tesztelő gépén vannak, ő másolja ki), üzenet és kiértékelés: `docs/tesztelok.md`. A játék gombjainak nevét idézi („Kezdjük!”, „Feljegyzem”, „Letöltés egy fájlba”, M → Energiatakarékos): ha ezek változnak, ott is írd át.
 - PÉNZ HANGOLÁSA, 1. kör: KÉSZ (bérek az adó helyett); a felhasználó kipróbálja, utána finomítjuk.
 - A NAGY CÉL (2026-12-27, a felhasználó ötlete, tetszik neki, „eléggé fontos”): MEGYÉK. Részletes terv: `docs/tervek/megyek.md`, látványterv (40 kép, tíz megye témája: mind maradhat, tetszett neki; a sínt a megyék közt a játékos maga húzza): `docs/tervek/megyek/README.md` — olvasd el, mielőtt a városhoz, a bányához, a mentéshez vagy a térképhez nyúlsz, és tartsd naprakészen (✅ eldöntve / 💡 javaslat / ❓ nyitott).
   Az 1. lépés (gombnyomásos város, ünnep) KÉSZ; a megyéket NE kezdd el, amíg a felhasználó nem mondja. A határidős fuvar („visszatérünk rá”) az `ötletek.md`-ben.

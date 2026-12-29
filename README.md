@@ -26,6 +26,8 @@ npm run bot -- 3 1500 15000 guide # ugyanez, az első négy fejezettel, ahogy eg
 A `smoke` és a modellek renderelése Playwrightot használ; saját gépen egyszer:
 `npx playwright install chromium`.
 
+**Tesztelőknek:** a játék oldalán a `/teszt/` cím (`public/teszt/`) mutatja, hogyan induljanak és mit küldjenek vissza; az átküldhető üzenet: [`docs/tesztelok.md`](docs/tesztelok.md).
+
 ## Első lépések a játékban
 
 A játék 1970-ben indul, egy nap egy másodperc. Új játéknál választhatsz:

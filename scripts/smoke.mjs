@@ -219,6 +219,10 @@ async function chapters(page) {
   check(await page.locator('.gd-card', { hasText: 'Építs rakodót a fatelep mellé' }).waitFor({ timeout: 30_000 }).then(() => true, () => false), 'az első feladat kártyája');
   check((await page.locator('.ui-dock .ui-group').count()) === 4, 'az eszköztárban csak az első fejezet eszközei vannak');
   check((await page.locator('.bicon.is-locked').count()) > 0, 'a későbbi iparágakon lakat van');
+  await page.getByText('átugrom').click();
+  await page.getByText('Csak ezt a fejezetet').click();
+  await page.getByText('Kérem, jöhet a következő').click();
+  check(await page.locator('.gd-card', { hasText: 'Építs rakodót a gyár mellé' }).waitFor({ timeout: 30_000 }).then(() => true, () => false), 'egy fejezet átugrása: jön a következő, nem marad ki mind');
 }
 
 /** A bug report: picture, place, a ring on the picture, a note — and out in a file. */

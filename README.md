@@ -35,12 +35,12 @@ A játék 1970-ben indul, egy nap egy másodperc. Új játéknál választhatsz:
 - **Kezdjük!** – négy rövid fejezet (kb. 20–30 perc), $15 000 kezdőpénzzel: fatelep → gyár → városalapítás → áram a városnak.
   A kártya bal oldalt egyszerre egy feladatot mutat, a „Mutasd” odaviszi a kamerát. Ami később jön, azon lakat van. Minden fejezet
   végén pénzjutalom jár (összesen $35 000), és a fejezetek alatt nem lehet csődbe menni. A végén minden megnyílik.
-- **Mindent nyiss meg** – $50 000 kezdőpénz, semmi nincs lezárva. (A kártyán a „kihagyom” menet közben is ezt teszi.)
+- **Mindent nyiss meg** – $50 000 kezdőpénz, semmi nincs lezárva. (A kártyán az „átugrom” választhatóan csak az aktuális fejezetet hagyja ki, vagy az összes hátralévőt.)
 
 A játék logikájának rövid leírása a Súgóban (H) van. A lépések sorban:
 
 1. **Fatelep:** kijelölés (V) → kattints rá → „Belépés a fatelepre”, és indítsd be (favágó, ló, gépek, ültető): enélkül nem ad deszkát.
-2. **Rakodó** (4) a fatelep és egy gyár oldalára, köztük **út** (1). A rakodó mindkét végéhez kell út.
+2. **Rakodó** (4) a fatelep és egy gyár oldalára, köztük **út** (1). A rakodó egyirányú: az egyik végén behajtanak, a másikon ki, ezért **mindkét végéhez** kell út. Sárga tábla mutatja, melyik vége nincs még bekötve.
 3. **Járat** (J): kattints sorban a két megállóra, és vegyél rá kamiont.
 4. **Gyár:** kijelölés → „Belépés a gyárba”, és rakd össze a gyártósort (lépésről lépésre segít): enélkül nem termel.
 5. Újabb rakodó a gyár másik oldalára és a városhoz, és egy járat, ami az árut a városba viszi.

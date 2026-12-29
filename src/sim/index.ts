@@ -33,6 +33,7 @@ export * from './transport';
 export * from './traffic';
 export * from './depot';
 export * from './truckYard';
+export * from './yardEnds';
 export * from './rail';
 export * from './signals';
 export * from './useTransport';

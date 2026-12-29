@@ -581,6 +581,8 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
   `types` / `tools` / `items` = mi nyílik meg, `reward`, `tasks`). Kezdőpénz `START_MONEY` 15 000 + jutalmak 5 / 12 / 8 / 10 ezer = 50 000, ugyanannyi, mint a „Mindent nyiss meg” (`skip()` a hátralévő jutalmat adja). `over` = minden nyitva (régi mentés: `guide` mező nélkül).
   Kérdezd: `allows(tool)`, `lockText(type)`, `knows(item)`, `hushes(kulcs)` (jelzés, ami most nem kell). ÚJ ESZKÖZ / IPAR: magától a fejezetek után nyílik; ha előbb kell, vedd fel egy fejezetbe. A feladat a játék állapotából pipálódik (`done`), a `keep` jelű nem jön vissza.
   A fejezetek alatt nincs csőd (`closeMonth({ learning })`), nincs szerződés. `placeOf`: melyik fatelepet, gyárat… ajánlja (közel, minden oldalán hely).
+  ÁTUGRÁS (2026-12-29, egy tesztelő jelezte: azt hitte, csak azt az egyet ugorja át, és az egész kimaradt): `pass()` = csak ez a fejezet (jutalom + `claim`, mint a végén), `skip()` = az összes; mivel így a korábbi építkezés hiányozhat, a tippek kiírják, mi kell még (`roadHint`, `noLine`): új feladatnál is gondolj rá.
+  RAKODÓ KÉT VÉGE (2026-12-29, tesztelő: nem volt egyértelmű, hogy egyirányú): `src/sim/yardEnds.ts` (`yardEnds`, `openEnds`, `noWayHint`): a bekötetlen végnél sárga nyíl és tábla a térképen (`Stations.tsx` `YardSigns`, raktárnál is), a feladat számolja a bekötött végeket, a „nincs út” megmondja, melyik megálló melyik vége hiányzik.
   UI: `src/ui/Guide.tsx` (`Welcome`, `GuideCard` bal fent, `GuideWin` a belső nézetek fölött is), `useGuide.ts` (`GuideDriver`), lakat: `BuildingIcons.tsx`. A régi feladatlista és a `resetTutorial` megszűnt; `Tutorial.tsx` = csak az `Intro` leírás a Súgóból (H). Teszt: `tests/guide.test.ts`; a `smoke` új játéka is ezzel indul.
   BOT: `npm run bot -- 3,5 1500 15000 guide` (`PACE` 300 nap fejezetenként, mint egy új játékos): a 2 / 3 / 5 / 6 / 7 / 9 / 11-es térképen kész az 1233–1280. napra (~21 perc), csőd nincs; a 13-ason (fatelep 70 mezőre a várostól) a 4. fejezet 1500 napba sem fér bele.
 - **HIBANAPLÓ (🐞)** (2026-12-28, a felhasználó kérte): gomb a bal szélen minden nézet fölött (vessző billentyű) → kép + hol van (`placeOf`) + adatok (`useFacts`: idő, pénz, eszköz, panel, jelzések, programhibák, verzió) + a játék mentése; a játékos megjegyzést ír, a képre kattintva piros karikát tesz. A lista (IndexedDB, `shelf.ts`)
@@ -840,7 +842,8 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - Mergelve (#136): a bánya apró hibái (a szén útja, fejtőgép, hibajelentő képe).
 - Mergelve (#137): gyorsabb kiadás (a merge utáni második ellenőrzés kivéve).
 - Mergelve (#138): a hibanapló 10 pontja (cica, kanári, kas, fejtőgép szalagja, erőmű szalagja és csövei, gyári áruk) + az autópálya egy vastag út.
-- Folyamatban: a 29 pontos hibanapló: 24 pont kész; a 19–23. („Odaérnek” 98%): megbeszélve, KÉSZ (AZ EMBEREK A HÁZAKBÓL INDULNAK), a felhasználó kipróbálja.
+- Mergelve (#139): a 29 pontos hibanapló + „Odaérnek” (AZ EMBEREK A HÁZAKBÓL INDULNAK; a felhasználó kipróbálja) + tesztelői oldal.
+- Folyamatban: az első tesztelők visszajelzései: egy fejezet átugrása, a rakodó két vége.
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.

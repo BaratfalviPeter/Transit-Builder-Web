@@ -92,7 +92,7 @@ export function GuideCard({ onShow, onLines }: { onShow: () => void; onLines: ()
     fly = false;
     show(g);
   }, [g]);
-  const c = CHAPTERS[g.chapter], t = c?.tasks[g.now];
+  const c = CHAPTERS[g.chapter], next = CHAPTERS[g.chapter + 1], t = c?.tasks[g.now];
   if (!c || !t || !g.begun) return null;
   return (
     <div className="ui-card gd-card">
@@ -119,8 +119,9 @@ export function GuideCard({ onShow, onLines }: { onShow: () => void; onLines: ()
             {`${g.count[0].toLocaleString('hu-HU')} / ${g.count[1].toLocaleString('hu-HU')} ${g.count[2]}`}
           </div>
         )}
-        {open && <p>{g.hint}</p>}
-        {open && money < POOR && <p className="gd-poor">Kevés a pénzed? A Pénz panelen (P) hitelt vehetsz fel{loan > 0 ? ', többet is' : ''}. A fejezetek alatt nem mehetsz csődbe.</p>}
+        {/* (The question about jumping over takes its place: the card stays short.) */}
+        {open && !sure && <p>{g.hint}</p>}
+        {open && !sure && money < POOR && <p className="gd-poor">Kevés a pénzed? A Pénz panelen (P) hitelt vehetsz fel{loan > 0 ? ', többet is' : ''}. A fejezetek alatt nem mehetsz csődbe.</p>}
       </div>
       {open && (
         <div className="gd-foot">
@@ -143,23 +144,38 @@ export function GuideCard({ onShow, onLines }: { onShow: () => void; onLines: ()
           )}
           <span className="gd-dim">Jutalom: {usd(c.reward)}</span>
           <button type="button" className="gd-skip" onClick={() => setSure(!sure)} aria-expanded={sure}>
-            kihagyom
+            átugrom
           </button>
         </div>
       )}
       {open && sure && (
         <div className="gd-sure">
-          Minden azonnal megnyílik, a hátralévő jutalmakat is megkapod.
           <button
             type="button"
-            className="tut-btn"
+            className="tut-btn tut-btn--main"
             onClick={() => {
               setSure(false);
-              game.reward(guide.skip());
+              guide.pass();
             }}
           >
-            Nyiss meg mindent
+            Csak ezt a fejezetet
           </button>
+          <span>{next ? `Jön a ${g.chapter + 2}. fejezet: ${next.title}. A jutalmat így is megkapod.` : 'Ez az utolsó: utána minden nyitva. A jutalmat így is megkapod.'}</span>
+          {next && (
+            <>
+              <button
+                type="button"
+                className="tut-btn"
+                onClick={() => {
+                  setSure(false);
+                  game.reward(guide.skip());
+                }}
+              >
+                Az összes hátralévőt
+              </button>
+              <span>Nincs több feladat, minden megnyílik. A jutalmakat megkapod.</span>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -168,7 +184,7 @@ export function GuideCard({ onShow, onLines }: { onShow: () => void; onLines: ()
 
 export function GuideWin() {
   const g = useGuide();
-  return g.won && CHAPTERS[g.chapter] ? <WinWindow key={g.chapter} chapter={g.chapter} /> : null;
+  return g.won && CHAPTERS[g.chapter] ? <WinWindow key={g.chapter} chapter={g.chapter} passed={!!g.passed} /> : null;
 }
 
 export const CONFETTI = Array.from({ length: 26 }, (_, i) => ({
@@ -178,26 +194,28 @@ export const CONFETTI = Array.from({ length: 26 }, (_, i) => ({
   animationDuration: `${2.2 + ((i * 29) % 12) / 10}s`,
 }));
 
-function WinWindow({ chapter }: { chapter: number }) {
+function WinWindow({ chapter, passed }: { chapter: number; passed: boolean }) {
   const game = useGame();
   usePause();
-  useEffect(() => play('levelUp', { gain: 0.9 }), []);
+  useEffect(() => {
+    if (!passed) play('levelUp', { gain: 0.9 });
+  }, [passed]);
   const c = CHAPTERS[chapter], next = CHAPTERS[chapter + 1];
   return (
     <div className="ui gd-front">
       <div className="ui-over">
         <div className="ui-over__box ui-over__box--goal gd-win">
           <div className="gd-confetti" aria-hidden>
-            {CONFETTI.map((s, i) => (
+            {(passed ? [] : CONFETTI).map((s, i) => (
               <i key={i} style={s} />
             ))}
           </div>
           <div className="gd-win__icon" aria-hidden>
             {c.icon}
           </div>
-          <div className="ui-over__title">Gratulálunk!</div>
+          <div className="ui-over__title">{passed ? (next ? 'Jöhet a következő!' : 'Vége a fejezeteknek') : 'Gratulálunk!'}</div>
           <p>
-            Kész {chapter ? 'a' : 'az'} {chapter + 1}. fejezet: <b>{c.title}</b>
+            {passed ? 'Átugrottad' : 'Kész'} {chapter ? 'a' : 'az'} {chapter + 1}. fejezet{passed ? 'et' : ''}: <b>{c.title}</b>
           </p>
           <div className="gd-win__money">+{usd(c.reward)}</div>
           <div className="ui-over__figs">

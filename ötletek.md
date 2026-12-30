@@ -53,6 +53,9 @@ Alapgondolat: a játék arról szól, hogy **mindenen belül van még egy szint,
 - Félretéve: az egész várost a játékos építi fel házakkal együtt; a cél a tömegközlekedés minősége; nincs belső nézet (tartalék, ha a fejtörő nem válik be).
 - ❓ Mi legyen a mostani városbelsővel (busz, villamos, metró), ha a fejtörő beválik.
 - Látványterv (A, B és az új város): `docs/tervek/varos-fejtoro/README.md`.
+- A felhasználó két ötlete a látványterv után (2026-12-30; későbbre, még megbeszéljük):
+  - Egy autó többféle árut is várhat egyszerre (a tervben ez a 4. szint „vegyes rendelése”).
+  - A város ne legyen ilyen szabályos, kockás.
 
 ## Bemutató videó: „Szereted a micromanagementet?” (a felhasználó ötlete, 2026-12-30; még nincs elkezdve)
 

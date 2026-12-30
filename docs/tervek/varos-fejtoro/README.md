@@ -113,6 +113,8 @@ Ezen a példapályán megszámolva:
 
 - ❓ Mi legyen a mostani városbelsővel (utcák, busz, villamos, metró)? 💡 A régi mentések a régi várossal menjenek tovább, amíg az új be nem válik.
 - ❓ A B végül kell-e, vagy elég az A.
+- ❓ Egy autó többféle árut is várjon (a felhasználó ötlete; később megbeszéljük, hogyan és melyik szinttől).
+- ❓ Kevésbé szabályos város (a felhasználó ötlete): például kanyargós utcák, eltérő háztömbök. Később megbeszéljük.
 
 # Ha mehet: sorrend
 

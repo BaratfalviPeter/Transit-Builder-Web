@@ -867,7 +867,7 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - Mergelve (#140): az első tesztelők visszajelzései: egy fejezet átugrása, a rakodó két vége; az elsőbbségadás táblánál nem állnak meg, ha nem jön senki; a buszok és villamosok egyenletesen járnak; ne legyen pénzspirál (PÉNZ, 2. KÖR). + JÁTÉKIDŐ a Dev fülön.
 - Mergelve (#141): a 2. fejezet út-feladata kettébontva (ÚT A GYÁRHOZ) + a városi járművek mozgása + A VÁROS TERVEZÉSE + PRÓBAVÁROS.
 - Mergelve (#142): ÚJ VÁROSI SZABÁLYOK, CSAK A PRÓBAVÁROSBAN (nem tetszett neki: bonyolult, nem élvezetesebb; a próbában maradhat).
-- Folyamatban: a rendes játék városa VISSZAÁLLÍTVA a #141 előttire.
+- Folyamatban (#143): a rendes játék városa VISSZAÁLLÍTVA a #141 előttire.
 - Mergelve (#132): AZ ELSŐ 30 PERC + ÚJ HUD (a felhasználó jelezte: a Járatok a szélen átláthatatlan, lent nehéz megtalálni, ami kell) + a Bontás egyből a földig bont.
 - Mergelve (#119): új erőmű-modell. Mergelve (#120): ÚJ MODELLEK — vasútállomás, kamionrakodó, gyár, kamion, vonat (a felhasználó az új Claude-modell 3D-tudását akarta
   látni, és kérte a folytatást). (A többi modell: #122.) Felvetve: a kamionok a számozott kapuknál álljanak meg.
@@ -890,6 +890,7 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
+- A VÁROS MINT FEJTÖRŐ (2026-12-30, megbeszélve, tetszik neki; `ötletek.md`): A) elosztóközpont (szortírozó csarnok) először a próbavárosban, B) szűk utcák csak utána; + a bemutató videó ötlete. NE kezdd el, amíg a felhasználó nem mondja.
 - A VÁROS ÚJRATERVEZÉSE és az ÚJ VÁROSI SZABÁLYOK: félretéve, csak a próbavárosban élnek (`ötletek.md`); magadtól ne folytasd.
 - Javasolva, a felhasználó még nem döntött: bővíthető tároló a rakodókon / állomáson (a mentése szerint kevés a kapacitás), utána külső tesztelők.
 - A VÁROS KÍVÜLRŐL: KÉSZ (a felhasználó kipróbálja).

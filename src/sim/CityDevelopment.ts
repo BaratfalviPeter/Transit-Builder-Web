@@ -315,7 +315,7 @@ export class CityDevelopment {
     let full: number;
     if (this.holiday !== null) {
       // (Put aside: what it takes in the days it lasts; a planned town's lasts as long as the player likes.)
-      const had = this.aside[item] ?? 0, days = Math.max(HOLIDAY_DAYS, HOLIDAY_DAYS - this.holiday + MONTH);
+      const had = this.aside[item] ?? 0, days = this.town.districts ? Math.max(HOLIDAY_DAYS, HOLIDAY_DAYS - this.holiday + MONTH) : HOLIDAY_DAYS;
       full = Math.min(n, Math.max(0, (this.demandOf(item) * days) / MONTH - had));
       this.aside[item] = had + n;
     } else {
@@ -423,8 +423,8 @@ export class CityDevelopment {
   }
   private found(): void {
     if (this.level && !this.town.founded && this.sides) {
-      // (Planned from its first holiday on; a bigger one from an older save grows by the old rules.)
-      this.town.found(this.seed ?? 1, this.sides, this.people, this.level === 1 && this.holiday !== null, this.trial);
+      // (Homes turn up by themselves. Only the trial city is planned, and a town saved while all of them were.)
+      this.town.found(this.seed ?? 1, this.sides, this.people, false, this.trial);
       if (this.holiday !== null) this.town.rest();
     }
   }

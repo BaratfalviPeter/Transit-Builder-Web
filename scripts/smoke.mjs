@@ -172,13 +172,13 @@ async function town(page) {
     await pages.nth(i).click();
     titles.add(await view.locator('.gdp h2').innerText());
   }
-  check(titles.size === 8, `közlekedés: a leírás oldalai (${titles.size})`);
+  check(titles.size === 7, `közlekedés: a leírás oldalai (${titles.size})`);
   await page.keyboard.press('Escape');
   await page.keyboard.press('k');
   await page.screenshot({ path: `${out}town.png` });
   await back(view, name);
 }
-/** A city is founded: its first streets are planned in the holiday, and only then life begins. */
+/** A city is founded: its homes and streets are there, and life begins when the player likes. */
 async function founding(page) {
   const view = page.locator('.fv'), seen = (what) => what.waitFor({ timeout: 60_000 }).then(() => true, () => false);
   const raise = page.locator('.citycard .cty__go');
@@ -188,26 +188,10 @@ async function founding(page) {
   check(await seen(page.getByText('Gratulálunk!')), 'városalapítás: gratuláció');
   await page.getByText('Ünnepeljünk!').click();
   const start = view.getByText('Kezdődjön az élet!');
-  check((await seen(start)) && (await start.isDisabled()), 'tervezés: amíg nincs út a zászlóhoz, nem indul az élet');
-  const camera = new PerspectiveCamera(26, 1280 / 760, 1, 260), far = 42, turn = 0.12, tilt = 0.98;
-  camera.position.set(-5 + Math.sin(turn) * Math.cos(tilt) * far, Math.sin(tilt) * far, 0.5 + Math.cos(turn) * Math.cos(tilt) * far);
-  camera.lookAt(-5, 0, 0.5);
-  camera.updateMatrixWorld();
-  const at = (x, z) => {
-    const p = new Vector3(x - 23.5, 0, z - 14.5).project(camera);
-    return [((p.x + 1) / 2) * 1280, ((1 - p.y) / 2) * 760];
-  };
-  // (Again, until the view has glided to its place.)
-  for (let i = 0; i < 12 && (await start.isDisabled()); i++) {
-    await page.waitForTimeout(4000);
-    await page.mouse.move(...at(24, 16));
-    await page.mouse.down();
-    for (const z of [17, 18]) await page.mouse.move(...at(24, z), { steps: 3 });
-    await page.mouse.up();
-    await page.waitForTimeout(1000);
-  }
-  await page.screenshot({ path: `${out}town-plan.png` });
-  if (!check(!(await start.isDisabled()), 'tervezés: út a zászlóhoz, elindítható az élet')) return;
+  check((await seen(start)) && !(await start.isDisabled()), 'városalapítás: az élet bármikor elindítható');
+  check(!(await view.locator('.fv-tool', { hasText: 'Sugárút' }).count()), 'városalapítás: nincs sugárút, nincs tervezés');
+  await page.waitForTimeout(6000);
+  await page.screenshot({ path: `${out}town-founded.png` });
   await start.click();
   check(await seen(view.getByText('A 2. szinthez')), 'az ünnep után: mi kell a 2. szinthez');
   await page.keyboard.press('t');

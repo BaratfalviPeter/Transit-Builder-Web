@@ -40,7 +40,43 @@ Későbbre félretett tervek és irányok. Ami megvalósul, azt innen áthúzzuk
 
 - 💡 **Buszsáv** (a próbavárosban KÉSZ, a sugárút közepén; a rendes játékban nincs eldöntve): a busz kikerüli a dugót, cserébe helyet vagy pénzt kér. Ez vágná el a „lassú a busz, ezért még többen autóznak” kört. Az emberek kedvét általánosan ne növeljük, mert akkor nem számít, jó-e a vonal.
 
-## A város újratervezése (a felhasználó ötlete, 2026-12-29; KÉSZ, kipróbálásra vár)
+## A város belseje mint fejtörő (a felhasználóval megbeszélve, 2026-12-30; mindkettő tetszik neki, még nincs elkezdve)
+
+Alapgondolat: a játék arról szól, hogy **mindenen belül van még egy szint, amit te rendezel be** (megyék → megye → telep / város → …). Mérce: minden szinten van mit kitalálni, de semmit nem kell folyton pátyolgatni; amit jól megépítesz, az magától megy.
+
+- A város magától épül és él; szintlépéskor kapsz egy fejtörőt az **áruk szállításáról**. Ha megoldottad, kész, később nem romlik el. A gyengébb megoldás is továbbenged, a jobb többet fizet. A kinti feltételek (áru, deszka, benzin, áram) maradnának, az „Odaérnek” 80% esne ki.
+- **A) Elosztóközpont (💡 ez legyen az első):** szortírozó csarnok. Az áru összekeverve jön egy szalagon, a kapuknál minden furgon mást kér; szalagokkal és válogatókkal kell szétosztani. Nehézség: szűk hely, oszlopok, keresztező szalagok; a rossz helyre került áru dugót okoz; az arány is számít. Szintenként több áru, több kapu, vegyes rendelés. A gyár szalagjai és a közös csarnok (`hallView.tsx`) jó alap.
+- **B) Szűk utcák:** furgonok a városképen. Egy utca csak pár furgont bír, a boltok csak adott időben vesznek át. Elindítod, lefut egy nap, látod, ki késett el. Veszély: könnyen olyan bonyolult lesz, mint a próbaváros.
+- A kettő egymás alá is illik: a városban a furgonok (B), belépve az elosztóközpontba a szortírozás (A). Egyszerre csak egyet: előbb A a próbavárosban, és csak ha élvezetes, akkor B.
+- **A többi megye:** ne legyen mindenhol ugyanaz a város. A pályát a játék rakja össze (és ellenőrzi, hogy megoldható), megyénként egy saját szabállyal (pl. hűtött áru, ami nem várhat a szalagon). Az első megye öt pályáját kézzel tervezzük, mert ott tanul a játékos.
+- Elvetve: sima körhúzás rakodó és boltok közt („kb. pont és vonal kötögetős”, nincs benne nehézség).
+- Félretéve: az egész várost a játékos építi fel házakkal együtt; a cél a tömegközlekedés minősége; nincs belső nézet (tartalék, ha a fejtörő nem válik be).
+- ❓ Mi legyen a mostani városbelsővel (busz, villamos, metró), ha a fejtörő beválik.
+- Látványterv (A, B és az új város): `docs/tervek/varos-fejtoro/README.md`.
+- A felhasználó két ötlete a látványterv után (2026-12-30; későbbre, még megbeszéljük):
+  - Egy autó többféle árut is várhat egyszerre (a tervben ez a 4. szint „vegyes rendelése”).
+  - A város ne legyen ilyen szabályos, kockás.
+
+## Bemutató videó: „Szereted a micromanagementet?” (a felhasználó ötlete, 2026-12-30; még nincs elkezdve)
+
+Egyetlen folyamatos ráközelítés, 40–50 mp, a végén már vicc:
+
+1. „Szereted a micromanagementet?”: a megyék térképe, köztük vonatok.
+2. „Nagyon?”: egy megye, utak, kamionok, város.
+3. „De tényleg nagyon?”: a fatelep belseje. Eddig a valódi játék.
+4. Egyetlen fa, ugyanolyan kezelőfelülettel: „Fa #214, növekedés: 63%, fejlesztés: $400”.
+5. A fa sejtjei: kis gyárak szalagokkal, „A 7-es sejt áll: nincs víz”.
+6. Tápanyagok: apró kamionok hordják, dugó van.
+7. Atomok: az elektron körbejár, „Járat: veszteséges”.
+8. 💡 Hirtelen vissza a teljes térképig, ahol közben minden áll: „🔔 Nincs út!”
+
+- 💡 Legyen egyértelmű, hol kezdődik a vicc. A végén egy mondat: amit jól megépítesz, az magától megy (a „micromanagement” szó sokakat elriaszt).
+- A megyék még nincsenek kész: vagy megvárjuk őket, vagy az első változat egy megyéről indul.
+
+## A város újratervezése (a felhasználó ötlete, 2026-12-29; csak a PRÓBAVÁROSBAN él)
+
+- **VISSZAVONVA a rendes játékból** (2026-12-29, a felhasználó döntése: „még bonyolultabb lett, semmivel nem élvezetesebb”): a rendes város megint a régi, magától növő; se szünnapos tervezés, se sugárút. A próbavárosban minden maradt, „majd egyszer lesz vele valami”.
+- Ha visszatérünk rá: a mostani, színes városból induljunk, elvenni kell belőle, nem hozzátenni; egyszerre egy változás, mindegyiket kipróbálja a felhasználó. Két ismert gond: a metró előtt szinte mindenki autózik; a házak össze-vissza állnak, ezért a villamos sok utat keresztez.
 
 - Szintlépéskor új, üres városrész nyílik; ünnep alatt utcát, sínt, megállót tervezel; a házak utána az utcáid köré épülnek. Új úttípus: sugárút, középen villamossal.
 - A járművek mozgásának javítása (parkolóba ugrás, oldalazó busz, hirtelen fékezés, egymásba lógó buszok) is ennek a része.

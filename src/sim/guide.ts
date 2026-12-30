@@ -241,8 +241,8 @@ export const CHAPTERS: readonly Chapter[] = [
       },
       {
         id: 'streets',
-        text: 'Lépj be a városba, és vezess utat a kék zászlóhoz',
-        hint: 'Kattints a városra, majd: Belépés a városba. A zászló az irodaház helye: húzz oda utat egy meglévő utcától.',
+        text: 'Lépj be a városba, és kösd be a házakat',
+        hint: ({ town }) => `Kattints a városra, majd: Belépés a városba. ${town.districts ? 'A zászló az irodaház helye: húzz oda utat egy meglévő utcától.' : 'Húzz utat minden háztól ahhoz a helyhez, amelyik ugyanolyan színű.'}`,
         at: 'city',
         tool: 'select',
         keep: true,

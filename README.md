@@ -127,24 +127,19 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 - A 2. szinttől az **áram 80%-a** is kell, és hogy bent az **emberek 80%-a odaérjen**, ahova menne.
 - Mindennek **egyszerre, 30 napig** kell meglennie. Ha valami elmarad, a napok lassan visszacsúsznak; ha megvolt, a gomb ott marad, amíg meg nem nyomod.
 - **A térképen is látszik:** minden szinten más a város, a faluból tornyos megyeszékhely lesz. Szintlépés után a házak egymás után épülnek fel, áramhiánynál sötétek az ablakok, és ha bent van busz vagy villamos, kint is jár.
-- **Ünnep:** minden szintlépés után megáll az élet a városban (kint minden megy tovább). Nem kér semmit, a szállítmányokat viszont rögtön kifizeti, te pedig ilyenkor **tervezel** (lásd: A város belseje). A „▶ Kezdődjön az élet!” indítja újra, ha kész a terv; az ünnep magától nem jár le, de közben nincs jegybevétel, és a következő szint sem halad.
+- **Ünnep:** minden szintlépés után megáll az élet a városban (kint minden megy tovább). Nem kér semmit, a szállítmányokat viszont rögtön kifizeti, te pedig nyugodtan átépítheted az utakat. A „▶ Kezdődjön az élet!” indítja újra, vagy 60 nap után magától.
 - Régi mentésben a lakók maradnak, a város a nekik megfelelő szintet kapja.
 
 ### A város belseje
 
 - **Az alapításkor nyílik meg**, de az üres telket és az építkezést is megnézheted belülről. Kijelölés → városra kattintva **„Belépés a városba”**. A főtér kész utcákkal és házakkal fogad, onnantól minden utat te húzol.
 - **Szintenként új városháza** épül a főtéren, és amíg nincs áram, sötét a város.
-- **Szintenként új, üres városrész nyílik**, összesen öt; a két utolsó a folyó túlpartján, oda híd kell. Az ünnep alatt te húzod meg az utcáit, síneit. A **zászlók** mutatják, hova jön nagy épület (mindegyikhez vezessen út), a **karók**, hova épülhet ház.
-- **A házak az utcáid köré épülnek**, egymás után, magától bekötve, amikor elindítod az életet. Csak akkor derül ki, melyik milyen színű.
-- **🌳 Sugárút** (2. szinttől): egyenesen húzva két út, köztük szabad sáv. Utca csak ott keresztezi, ahol te átvezeted, így a közepén a villamos végig egyenesen mehet.
-- A korábban elkezdett városokban a házak továbbra is maguktól, bárhol bukkannak fel.
-- **Minden háznak színe van**, és a lakói a hozzá illő helyre járnak: piros tető → piac, kék → irodaház, sárga → üzem, zöld → iskola, lila → mozi. Kösd össze őket!
+- **Az épületek maguktól jelennek meg.** Minden háznak színe van, és a lakói a hozzá illő helyre járnak: piros tető → piac, kék → irodaház, sárga → üzem, zöld → iskola, lila → mozi. Kösd össze őket!
 - **Mindent mezőnként, pénzért építesz,** készlet nincs. Az ár nem emelkedik, és bontáskor a teljes árat visszakapod: nyugodtan próbálgasd. Havonta fenntartása is van. A főtér első utcái ingyen vannak.
 
   | | Ár | Fenntartás / hó |
   |---|---|---|
   | 🛣️ Út, mezőnként | $100 | $2 |
-  | 🌳 Sugárút, mezőnként | $260 | $6 |
   | 🌉 Híd | $4000 | $40 |
   | 🚦 Lámpa | $1500 | $30 |
   | 🔄 Körforgalom | $4000 | $40 |
@@ -161,7 +156,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
   | 🚇 Metró | 8000 lakos | 150 | a föld alatt, bármi alatt átmegy, nagyon drága |
 
 - **Az emberek maguk döntenek:** ha a vonallal gyorsabb (a sétát és a várakozást is számolva), otthon hagyják az autót. Átszállni is tudnak. A jegyek a fenntartásnak csak egy részét hozzák vissza: a haszon a kevesebb dugó.
-- **📊 Közlekedés** (K): ki mivel jár, helyenként mennyi idő odaérni autóval és tömegközlekedéssel, miből áll össze, és miért. Az okot megmondja, a megoldást neked kell kitalálni. A „Hogyan működik?” nyolc rövid oldalon leírja a szabályokat.
+- **📊 Közlekedés** (K): ki mivel jár, helyenként mennyi idő odaérni autóval és tömegközlekedéssel, miből áll össze, és miért. Az okot megmondja, a megoldást neked kell kitalálni. A „Hogyan működik?” hét rövid oldalon leírja a szabályokat.
 - **Az árut furgonok hordják** a kapuktól a piacokra. Kapu ott van, ahol kint megálló áll a város oldalán.
 - **Visszahat a térképre:** a következő szinthez az emberek 80%-ának oda kell érnie, ahova menne. Az embereket a házak küldik: több ház, nagyobb forgalom, és akinek a háza nincs bekötve, az sehova nem ér oda. A lakók utazásai pénzt is hoznak.
 
@@ -205,7 +200,7 @@ A város **nem nő magától**: te emeled szintről szintre, egy gombbal a kárt
 - **Város:** árut, deszkát és benzint vesz. A kártyája **havonta** számol (az utolsó két hónap átlaga). Ami a teljes áron vett havi mennyiség fölött van, azért csak a negyed ár jár. 5000 lakos fölött a kereslet és az áramigény már lassabban nő.
 - **Áram:** az erőmű a szenet égeti, a városba vezeték nélkül jut el, és a város havonta fizet érte. Minél nagyobb a város, annál több szén és nagyobb erőmű kell, télen még több.
 - **Hangok és zene**, **grafikai fokozat** (Automatikus / Energiatakarékos / Kiegyensúlyozott / Maximum; az automatikus magától könnyebbre vált, és szól, ha tartósan akad a kép) és **kamera-érzékenység** a Játék panelen (M). Ezt, a statisztikát, a súgót és a visszajelzést a jobb felső ☰ menüben találod.
-- **Próbaváros** (0 → Dev): csak a város belseje, végtelen pénzzel, árammal és áruval; gombnyomásra jön a következő szint. Külön mentése van, a játékod közben változatlanul vár. Itt próbáljuk ki a város ÚJ SZABÁLYAIT: nulláról indul (csak a városháza, a piac és az irodaház áll), a házaknak nincs színük, minden városrésznek más a jellege, háromféle ember lakik benne, a sugárút közepén buszsáv lehet, és büntetésért házat is lehet bontani. „Ki hova járna?” (M): a városrészek közti nagy áramlás.
+- **Próbaváros** (0 → Dev): csak a város belseje, végtelen pénzzel, árammal és áruval; gombnyomásra jön a következő szint. Külön mentése van, a játékod közben változatlanul vár. Itt próbáljuk ki a város ÚJ SZABÁLYAIT: nulláról indul (csak a városháza, a piac és az irodaház áll), a házaknak nincs színük, minden városrésznek más a jellege, háromféle ember lakik benne, a sugárút közepén buszsáv lehet, és büntetésért házat is lehet bontani. Szintenként új, üres városrész nyílik: az ünnep alatt te tervezed meg az utcáit, a házak utána azok köré épülnek. „Ki hova járna?” (M): a városrészek közti nagy áramlás.
 - **Mentés:** percenként és a lap bezárásakor magától a böngészőbe; a Játék panelen (M) kézzel is. Ugyanott **fájlba is mentheted**, és onnan vissza is töltheted: így másik gépen is folytathatod, vagy elküldheted valakinek.
 
 ## Vezérlés
@@ -290,7 +285,7 @@ eszközeivel, percekig futtatja rajtuk a szimulációt, és azt nézi, hogy:
 - járható-e minden, amit az úttervező megépített;
 - azt adja-e a bánya, a fatelep, a gyár, az erőmű és a finomító, amit bent kiépítettek, elfogynak-e a telepek, visszanő-e az erdő;
 - a város szintjei: alapítás, feltételek, ünnep, régi mentés;
-- a városrészek tervezése, a házak helye, a sugárút;
+- a városrészek tervezése, a házak helye, a sugárút (próbaváros);
 - célba érnek-e a város lakói, nem ragad-e be a belső forgalom, segít-e a lámpa és a körforgalom;
 - jól szólnak-e a jelzések, számolnak-e a szerződések;
 - mentés és visszatöltés után ugyanaz-e a játék.

@@ -30,7 +30,7 @@ function Ask() {
   const game = useGame(), dev = useCity(), city = useCitySnapshot();
   const { money } = useGameSnapshot();
   const interiors = useInteriorStore();
-  const planned = !dev.town.founded || dev.town.districts > 0;
+  const planned = dev.town.districts > 0;
   const box = cityBounds(useTerrainStore().getMap());
   const up = CITY_LEVELS[city.level + 1], was = dev.needsWith(city.population), then = dev.needsWith(Math.max(city.population, up.people));
   const short = up.price - money, pay = interiors.production.wages(city.level);

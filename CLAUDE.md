@@ -890,7 +890,7 @@ előbb kérdezd meg. Kivétel, ahol épp a mozgás a játék: a kinti kamionok �
 - A felhasználó nehézségi szintet („mester”) említett, de választó NEM kell, csak az eszközök.
 
 ## Következő lépések
-- A VÁROS MINT FEJTÖRŐ (2026-12-30, megbeszélve, tetszik neki; `ötletek.md`): A) elosztóközpont (szortírozó csarnok) először a próbavárosban, B) szűk utcák csak utána; + a bemutató videó ötlete. NE kezdd el, amíg a felhasználó nem mondja.
+- A VÁROS MINT FEJTÖRŐ (2026-12-30, megbeszélve, tetszik neki; `ötletek.md`): A) elosztóközpont (szortírozó csarnok) először a próbavárosban, B) szűk utcák csak utána; + a bemutató videó ötlete. Látványterv KÉSZ, jóváhagyásra vár: `docs/tervek/varos-fejtoro/README.md`. NE kezdd el, amíg a felhasználó nem mondja.
 - A VÁROS ÚJRATERVEZÉSE és az ÚJ VÁROSI SZABÁLYOK: félretéve, csak a próbavárosban élnek (`ötletek.md`); magadtól ne folytasd.
 - Javasolva, a felhasználó még nem döntött: bővíthető tároló a rakodókon / állomáson (a mentése szerint kevés a kapacitás), utána külső tesztelők.
 - A VÁROS KÍVÜLRŐL: KÉSZ (a felhasználó kipróbálja).

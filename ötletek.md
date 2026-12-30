@@ -52,6 +52,7 @@ Alapgondolat: a játék arról szól, hogy **mindenen belül van még egy szint,
 - Elvetve: sima körhúzás rakodó és boltok közt („kb. pont és vonal kötögetős”, nincs benne nehézség).
 - Félretéve: az egész várost a játékos építi fel házakkal együtt; a cél a tömegközlekedés minősége; nincs belső nézet (tartalék, ha a fejtörő nem válik be).
 - ❓ Mi legyen a mostani városbelsővel (busz, villamos, metró), ha a fejtörő beválik.
+- Látványterv (A, B és az új város): `docs/tervek/varos-fejtoro/README.md`.
 
 ## Bemutató videó: „Szereted a micromanagementet?” (a felhasználó ötlete, 2026-12-30; még nincs elkezdve)
 
